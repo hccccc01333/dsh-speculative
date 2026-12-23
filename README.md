@@ -4,12 +4,12 @@ Local, read-only speculative acceleration for DeepSeek Harness (DSH).
 
 **Status:** 0.2.0 — preview (not yet published). Open source under the MIT License. The bundle targets DSH `^0.3.0-rc.2` (`package.json` → `engines.dsh`).
 
-`dsh-speculative` is a DSH Host + Client bundle. It serves a verified, already-read file result when a qualifying local `read` repeats, using an optional provider FsVersion fast path when available and a bounded SHA-256 fallback otherwise; it also serves a version-checked result when a whitelisted local `pwsh` `git log --oneline` command repeats, and may prefetch files that the current draft, a session's tool history, or an in-progress tool call makes likely to be read next. In-memory per-source feedback weights adjust only which file-prefetch candidates are selected and their order; they do not change cached values, candidate confidence values, or real tool results. A `git.log` draft candidate can also trigger one fixed, read-only `pwsh` git-log prefetch. Prediction, storage, and execution stay local and bounded. Every optimization is best-effort: cache errors and failed prefetches fall back to the real tool call or disappear without affecting it. The Client includes a small status indicator, but no dashboard page.
+`dsh-speculative` is a DSH Host + Client bundle. It serves a verified, already-read file result when a qualifying local `read` repeats, using an optional provider FsVersion fast path when available and a bounded SHA-256 fallback otherwise; it also serves a version-checked result when a whitelisted local `pwsh` `git log --oneline` command repeats, and may prefetch files that the current draft, a session's tool history, or an in-progress tool call makes likely to be read next. In-memory per-source feedback weights adjust only which file-prefetch candidates are selected and their order; they do not change cached values, candidate confidence values, or real tool results. A `git.log` draft candidate can also trigger one fixed, read-only `pwsh` git-log prefetch. Prediction, storage, and execution stay local and bounded. Every optimization is best-effort: cache errors and failed prefetches fall back to the real tool call or disappear without affecting it. The Client includes a small status indicator and a read-only dashboard tab in the Plugins page.
 
 This preview makes no end-to-end performance or speedup claims; reproducible local
 microbenchmarks and their limits are in [docs/BENCHMARKS.md](docs/BENCHMARKS.md). It is not
-a model, an agent, a write path, a general shell cache, an MCP/Skills prewarmer, or a
-dashboard.
+a model, an agent, a write path, a general shell cache, an MCP/Skills prewarmer, or an
+interactive operator console.
 
 ## Capabilities in 0.2.0
 
@@ -67,11 +67,40 @@ The command cache does not generalize to other git commands, revisions, flags, p
 
 `client.js` also registers a visible status component in the same `conversation.composer.dock` slot (`id: "dsh-speculative-status"`, `order: 101`).
 
+Both the status indicator and the dashboard tab described below call the shared `useStatsPoll()` hook. It performs the immediate and 5-second same-origin stats polling, visibility refresh, abort-on-refresh, failure retention, and unmount cleanup; each mounted component gets its own instance.
+
 - After mount it immediately requests same-origin `GET /api/speculative/stats` with JSON accept headers. It polls again on a 5-second timer after each refresh. When `document.visibilityState` becomes `visible`, the `visibilitychange` listener triggers an immediate refresh and restarts the timer. A refresh aborts a still-pending prior request and ignores responses from superseded requests.
 - A failed request, non-OK response, malformed JSON, or fetch exception is silent and leaves the last valid displayed summary in place. When there is no valid data, or a successful snapshot has no positive displayed count, the component returns `null` and shows nothing.
 - The text is `Speculative · reuse N · prefetched M`, where `N = reuse.exactHits + reuse.rangeHits + gitReuse.exactHits` and `M = prefetch.stored + sequencePrefetch.stored + streamPrefetch.stored + gitPrefetch.ok`. Missing, non-numeric, or non-positive values contribute zero; each pointer dereference tolerates absent or `null` buckets.
 - It renders a `<span>` with `role="status"`, `aria-live="polite"`, and `aria-atomic="true"`. Styles inherit `color`, set `opacity: 0.65`, `fontSize: 12px`, `lineHeight: 1.4`, `pointerEvents: none`, `userSelect: none`, and `whiteSpace: nowrap`.
-- The indicator reads only aggregate counters. It is not a dashboard, does not display paths, draft text, session identifiers, or performance ratios, and does not change any configuration.
+- The indicator reads only aggregate counters. It is a compact composer-dock line, separate from the dashboard tab; neither surface displays paths, draft text, session identifiers, or performance ratios, and neither changes any configuration.
+
+### Plugins dashboard tab
+
+`client.js` registers `SpeculativeDashboard` in the Host's `plugins.tab` slot:
+
+```js
+{ name: 'plugins.tab', id: 'dsh-speculative-dashboard', order: 100, label: 'Speculative' }
+```
+
+After the bundle is loaded, open **Plugins** and select **Speculative** in the page's tab row (Plugins → Speculative). The tab is read-only and non-interactive: it has no buttons, inputs, links, configuration editing, write actions, or new routes. It reads only the existing `GET /api/speculative/stats` snapshot through the same `useStatsPoll()` hook as the status indicator. When no snapshot has arrived yet, it shows `Waiting for Host statistics…`; the status indicator returns `null` in that state. A failed poll keeps the last valid snapshot on screen.
+
+When a snapshot is available, the tab renders:
+
+- A header `Speculative acceleration` with `v{stats.version}`.
+- Four summary cards:
+  - **Reuse hits** = `reuse.exactHits + reuse.rangeHits + gitReuse.exactHits`;
+  - **Prefetched results** = `prefetch.stored + sequencePrefetch.stored + streamPrefetch.stored + gitPrefetch.ok`;
+  - **Stale drops** = `reuse.staleDrops + gitReuse.staleDrops`;
+  - **Active jobs** = the sum of `active` over the four prefetchers (`prefetch`, `sequencePrefetch`, `streamPrefetch`, `gitPrefetch`).
+- **Reuse caches** table: the `read` row, plus a `git-log` row when `gitReuse` is a non-null object; columns `Entries`, `Lookups`, `Exact hits`, `Range hits`, `Misses`, `Stores`, `Stale drops`.
+- **Prefetch jobs** table: rows `Draft file`, `Sequence`, and `Stream`, plus a `Git log` row when `gitPrefetch` is a non-null object; columns `Scheduled`, `Stored / ok` (Git log uses `ok`; the others use `stored`), `Skipped`, `Filtered`, `Stale`, `Failed`, `Cancelled`, `Error`, `Active`.
+- **Adaptive feedback** table: one row per tracked feedback source, sorted by source label; columns `Source`, `Stored`, `Hits`, `Score`, `Weight`. When there are no samples, a placeholder row `No feedback samples yet` is shown with `Stored` 0, `Hits` 0, `Score` `0.500`, and `Weight` `1.000`.
+- A footer with `Draft sessions`, `history sessions`, and `sequence sessions` counts, followed by a label for each `features` entry whose value is exactly `true`.
+
+Missing, non-numeric, non-finite, or non-positive counters count as `0`. Integer values render as-is; non-integer numbers render to three decimal places. The tab shows no file paths, draft text, session identifiers, commands, or cached content. It is not an independent main dashboard panel, has no charts or history browser, keeps no persistent metrics store, and adds no stats fields, configuration keys, or feedback attribution.
+
+Its inline styles use `dsw-alias` CSS variables with fallbacks: `--dsw-alias-label-primary` (`inherit`), `--dsw-alias-label-secondary` (`inherit`), `--dsw-alias-border-l1` (`rgba(127, 127, 127, 0.25)`), `--dsw-alias-bg-layer-1` (`transparent`), and `--dsw-alias-brand-primary` (`inherit`). No stylesheet file or third-party dependency is added.
 
 ### Host draft route and memory store
 
@@ -204,14 +233,14 @@ When the Host connection exposes `connection.fetch.register`, `GET /api/speculat
 - `prefetch`, `sequencePrefetch`, `streamPrefetch`: each either `null` (disabled) or counters `scheduled`, `stored`, `skipped`, `filtered`, `stale`, `failed`, `cancelled`, `error`, plus `active`;
 - `gitPrefetch`: `null` when either master prefetch or git prefetch is disabled, otherwise `scheduled`, `ok`, `failed`, `skipped`, `cancelled`, `stale`, `error`, plus `active`.
 
-There are no file paths, command text, draft texts, or session identifiers in the response. The JSON endpoint is consumed by the small status indicator; there is no dashboard page. Provider FsVersion verification adds no stats fields: `reuse` keeps exactly the seven counters listed above.
+There are no file paths, command text, draft texts, or session identifiers in the response. The JSON endpoint is consumed by the small status indicator and the read-only dashboard tab; neither adds fields. Provider FsVersion verification adds no stats fields: `reuse` keeps exactly the seven counters listed above.
 
 ## Install
 
 1. Verify that the DSH installation satisfies `engines.dsh: "^0.3.0-rc.2"`.
 2. Clone or download this repository and keep the local directory intact.
 3. In DSH, open **Plugins** and add the checkout directory as a **local directory / local bundle**. Choose the repository root, which contains `package.json` and `cordis.patch.yml`.
-4. The bundle's actual local package name is `@local/dsh-speculative`. Its patch inserts one Host plugin row: id `dsh-speculative`, name `@local/dsh-speculative`, with the configuration preset from `cordis.patch.yml`. The package's `dsh.client` metadata loads the Client module for the web platform, registering both the draft probe and the status indicator.
+4. The bundle's actual local package name is `@local/dsh-speculative`. Its patch inserts one Host plugin row: id `dsh-speculative`, name `@local/dsh-speculative`, with the configuration preset from `cordis.patch.yml`. The package's `dsh.client` metadata loads the Client module for the web platform, registering the draft probe, the status indicator, and the Plugins dashboard tab. Once loaded, the Plugins page shows a read-only `Speculative` tab; see [Plugins dashboard tab](#plugins-dashboard-tab).
 5. Adjust configuration on that Host plugin row. Setting `enabled: false` makes the Host `apply` return before creating any cache, routes, guards, listeners, or prefetchers. Removing the bundle removes both the Host and Client halves.
 
 There is no separate build step for the plugin and no third-party runtime dependency declared in `package.json`. Local development and tests use Node 24's built-in modules plus the git executable used by the git-log helpers and fixtures.
@@ -263,7 +292,7 @@ Defaults and acceptance ranges come from `readConfig` in `index.js`. Invalid, no
 
 ## Known limits and non-goals
 
-- **No dashboard page.** `GET /api/speculative/stats` remains a raw JSON endpoint. The Client only renders the small `Speculative · reuse N · prefetched M` composer-dock indicator; there is no dashboard, filter controls, history view, or configuration UI.
+- **Read-only dashboard tab, not a full operator surface.** `GET /api/speculative/stats` remains a raw JSON endpoint. The Client renders the small `Speculative · reuse N · prefetched M` composer-dock indicator and a read-only `Speculative` tab in the Plugins page. That tab is aggregate-only and non-interactive over the existing snapshot: there is no independent main dashboard panel, charting, history view, filter control, configuration editing UI, or persistent metrics store.
 - **No write operations.** There is no write, edit, delete, or write prewarming. General shell execution is not offered: the only cached host command shape is the whitelisted `git log --oneline` query, and the only speculative command is the fixed `git log -20 --oneline` prefetch.
 - **No MCP or Skills prewarming.** The plugin does not warm MCP resources or Skills. Executable speculation is only `read` and the whitelisted git-log `pwsh` plan.
 - **Limited git command syntax.** Only `git log --oneline` with one explicit limit in 1–50 (`-n`, `-n <n>`, or `--max-count=<n>`), optional `HEAD`, and no other tokens is eligible. Other git subcommands, revisions, flags such as `--graph`, `-C`, pipes, shell metacharacters, duplicate flags, background mode, explicit timeouts, sandbox permissions, and justifications are not cached or prefetched. For an ordinary real `pwsh` call such arguments still pass through; they simply receive no command-cache benefit.
@@ -272,14 +301,14 @@ Defaults and acceptance ranges come from `readConfig` in `index.js`. Invalid, no
 - **No cache sharing across sessions or restarts.** Read entries and command entries are scoped to the session that produced them and are not shared. The audit file is not reloaded.
 - **Cache scope is structured values only.** `read` reuse accepts only valid read values, exact or covered line windows; command reuse accepts only successful foreground `pwsh` results for the whitelist. Neither caches rendered content, presentation metadata, errors, background or aborted calls, turn-concluding results, or results with additional contexts.
 - **Relative reuse depends on the working-directory service.** Without `workingDirectory.ensure`, relative reads are not eligible (the absolute-only read path still works), git command reuse passes through, and prefetch without cwd is skipped.
-- **Input state is limited.** Cursor position and input-method composition state are not part of the published `InputState` read by the Client draft probe; candidates rely only on draft text, phase, revision, and session history. Candidate generation is keyword/path heuristics, not semantic understanding. The status indicator uses only aggregate stats counters and does not interpret content.
+- **Input state is limited.** Cursor position and input-method composition state are not part of the published `InputState` read by the Client draft probe; candidates rely only on draft text, phase, revision, and session history. Candidate generation is keyword/path heuristics, not semantic understanding. The status indicator and dashboard tab use only aggregate stats counters and do not interpret content.
 - **Prediction is heuristic and best-effort.** N-gram predictions need enough repeated real results and can be wrong. Stream prefetch triggers on the first closed `file_path` string and may read a file the call never uses. Prefetched data expires or is discarded if the draft is not sent or the model does not read a covered window; it can have no user-visible effect. Git prefetch can run even if the draft never becomes a real tool call.
 - **Adaptive feedback is heuristic, in-memory, and shared.** `FeedbackStore` uses a smoothed per-source hit ratio, not a validated probability model or a learned-threshold guarantee. Small samples stay near neutral (`weight 1.0`); frequent hits raise a source's weight, and repeated stores without hits lower it until the fixed `0.35` weighted-confidence threshold can filter its candidates. The nominal weight range is about `0.5–1.5`, but there is no hard upper clamp when hits outpace stores. Feedback counts successful prefetch stores (including git command-cache stores produced by the fixed git prefetcher inside speculation), non-speculative real read cache hits, and non-speculative git command-cache hits; speculative hits and ordinary real read writes do not update feedback. All sources share counters across sessions and agents for the lifetime of the Host plugin instance, so feedback is not isolated per user or session, is lost on restart or reload, and survives individual agent disposal. No performance improvement is claimed or guaranteed.
 - **Different layers apply different path rules.** Read reuse matches normalized paths without symlink unification. File prefetch and the git command cache apply lexical checks followed by `fs.realpath` containment; file prefetch skips nonexistent/unreadable targets, and the git cache rejects symlink or alternate-spelling workdirs whose realpath key differs. `maxFileBytes` governs read-cache versioning, not whether the original tool may read a large file.
 - **TTL is fixed from insertion.** Hits move an entry in recency order but do not extend its TTL. Expired entries are removed lazily during candidate lookup or by capacity eviction on insertion. Git entries are additionally stale when `HEAD` changes.
 - **Provider FsVersion is optional and conservative.** Without `ctx.get('fs')`, a valid non-empty `info.version` for a regular file, or an entry carrying a stored `fsVersion`, read hits use the SHA-256 fallback. A non-null provider-version mismatch drops the entry without hash comparison even when bytes are unchanged. The fast path trusts DSH's filesystem version contract and does not itself prove content identity; it is not used for git-log command entries.
 - **Bounds and cleanup.** N-gram sessions are capped by `maxDraftSessions`, learned edges at 512 per session, and pruning subtracts the removed count from the matching context total and deletes zero totals/empty contexts. Stream buffers are capped at 128 attempts, 64 call slots per attempt, and 32768 argument characters per call; the per-session stream job-key registry has no separate numeric cap, but a buffered attempt's `end` removes its keys and disposal removes the rest. If an attempt buffer is evicted at the 128 cap, its scheduled job keys are no longer tracked and remain in the registry until disposal. Feedback has a fixed default cap of 32 distinct source labels and no agent-disposal cleanup. Prefetchers remove active entries on completion, cancellation, replacement, or composite timeout; git prefetch keeps at most one active job per session. On agent disposal, DraftStore, ReadHistory, n-gram state, read cache entries, command cache entries, active jobs, stream buffers, and stream registry keys for that agent are removed (cache drops do not increment stale-drop counters); feedback counters are process-wide and remain. Counters stay cumulative for the Host process, and the optional audit file grows by append while enabled.
-- **No performance guarantees.** No benchmark, hit-rate, latency, token-savings, or user-count figures are claimed. Read reuse benefits depend on whether a later request reads a covered window of the same unchanged file in the same session. The recorded local microbenchmark measures only the SHA-256 fallback hit path without a DSH fs service; it does not measure the provider FsVersion fast path or real DSH hit latency. Git reuse benefits depend on a repeated whitelisted command in the same session, definition, workdir, and `HEAD`; git prefetch and the status indicator are best-effort and do not promise a speedup.
+- **No performance guarantees.** No benchmark, hit-rate, latency, token-savings, or user-count figures are claimed. Read reuse benefits depend on whether a later request reads a covered window of the same unchanged file in the same session. The recorded local microbenchmark measures only the SHA-256 fallback hit path without a DSH fs service; it does not measure the provider FsVersion fast path or real DSH hit latency. Git reuse benefits depend on a repeated whitelisted command in the same session, definition, workdir, and `HEAD`; git prefetch and the Client status/dashboard polling are best-effort and do not promise a speedup.
 
 ## Development and tests
 
@@ -296,12 +325,12 @@ Run one test file:
 node --test test/reuse.test.mjs
 ```
 
-The 0.2.0 suite contains 64 tests, including dedicated `fs-version`, feedback, git-log/git-reuse/git-prefetch, realpath containment, graph-redaction, store-freezing, bounded-digest, n-gram pruning, and hard-cap tests. Validation on Node v24.19.0 ran the command above with **64 tests, 64 passed, 0 failed**. Tests use temporary directories and synthetic fixtures only. CI runs the same command on `ubuntu-latest` and `windows-latest` with Node 24. This is a test-suite result, not a performance benchmark. See [CONTRIBUTING.md](CONTRIBUTING.md) for change guidelines.
+The 0.2.0 suite contains 65 tests, including dedicated `fs-version`, feedback, git-log/git-reuse/git-prefetch, realpath containment, graph-redaction, store-freezing, bounded-digest, n-gram pruning, hard-cap, and Client stub-React rendering tests for the status indicator and dashboard. Validation on Node v24.19.0 ran the command above with **65 tests, 65 passed, 0 failed**. Tests use temporary directories and synthetic fixtures only. CI runs the same command on `ubuntu-latest` and `windows-latest` with Node 24. This is a test-suite result, not a performance benchmark. See [CONTRIBUTING.md](CONTRIBUTING.md) for change guidelines.
 
 ## Documentation
 
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — Host/Client structure, DSH integration points, data flow, state bounds, and invariants.
-- [docs/DETAIL.md](docs/DETAIL.md) — behavioral and wire-level reference for reuse decisions, git command grammar/cache, draft payloads, adaptive feedback, prefetch outcomes, prediction, streaming extraction, status indicator, and audit events.
+- [docs/DETAIL.md](docs/DETAIL.md) — behavioral and wire-level reference for reuse decisions, git command grammar/cache, draft payloads, adaptive feedback, prefetch outcomes, prediction, streaming extraction, status indicator, dashboard tab, and audit events.
 - [docs/ROADMAP.md](docs/ROADMAP.md) — V0.0–V1.0 milestones with current progress and remaining boundaries.
 - [docs/BENCHMARKS.md](docs/BENCHMARKS.md) — reproducible local microbenchmark instructions, sample output, and interpretation limits.
 - [CHANGELOG.md](CHANGELOG.md) — 0.2.0 preview contents and known boundaries.

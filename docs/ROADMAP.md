@@ -1,6 +1,6 @@
 # Roadmap — dsh-speculative
 
-This roadmap covers V0.0 through V1.0 for local, read-only speculative acceleration in DeepSeek Harness. It is a planning document, not a commitment to dates, performance targets, or release contents. The package version described here is **0.2.0**; it is prepared but not yet published. Some code for later milestone labels (V0.3, V0.4, the V0.5 status indicator subset, and the V0.6 prerequisite) already ships inside the 0.2.0 source tree; those labels describe work areas, not separate releases.
+This roadmap covers V0.0 through V1.0 for local, read-only speculative acceleration in DeepSeek Harness. It is a planning document, not a commitment to dates, performance targets, or release contents. The package version described here is **0.2.0**; it is prepared but not yet published. Some code for later milestone labels (V0.3, V0.4, the V0.5 read-only status/dashboard subset, and the V0.6 prerequisite) already ships inside the 0.2.0 source tree; those labels describe work areas, not separate releases.
 
 Status labels used below:
 
@@ -20,7 +20,7 @@ Status labels used below:
 | V0.2 | 0.2.0 preview | **Complete for the 0.2.0 preview**; not yet published |
 | V0.3 | Intent-graph layer | **Layer complete** |
 | V0.4 | Adaptive prediction and candidate quality | **Partial**; per-source adaptive feedback weights (heuristic) implemented for file prefetch; contextual bandit, learned thresholds, and evaluation remain planned |
-| V0.5 | Operator surface and observability | **Partial**; raw stats plus compact status indicator only; dashboard/controls planned |
+| V0.5 | Operator surface and observability | **Partial**; raw stats, compact status indicator, and read-only Plugins dashboard tab; charts/history, persistent metrics, and controls planned |
 | V0.6 | Streaming-aware prefetch | **Prerequisite complete**; remainder planned |
 | V0.7 | Broader read-only planning | **Planned**; whitelisted git-log prefetch is a separate shipped precursor, not completion |
 | V0.8 | Extensibility | **Planned** |
@@ -70,13 +70,14 @@ Delivered in this preview:
 - Per-session tool n-gram prediction with orders 1–3 and backoff, count/confidence thresholds, bounded edges, context-total pruning kept in sync (subtract removed count, delete zero totals/empty contexts), and hashed audit targets.
 - Streaming tool-call `file_path` extraction with top-level partial-JSON restriction, explicit buffer/call/attempt caps (32768 chars per call, 64 calls per attempt, 128 attempts), block-end fallback, abandoned-attempt cancellation, and per-session job-key cleanup on attempt end.
 - Compact Client status indicator in `conversation.composer.dock` (`dsh-speculative-status`, order 101): immediate and 5-second same-origin stats polls, visibility refresh, failure retention, and the `Speculative · reuse N · prefetched M` display formula.
+- Read-only `SpeculativeDashboard` tab registered in `plugins.tab` (`dsh-speculative-dashboard`, order 100, label `Speculative`, opened as Plugins → Speculative): shares the `useStatsPoll()` hook with the status indicator and renders the versioned header, four summary cards (Reuse hits, Prefetched results, Stale drops, Active jobs), Reuse caches, Prefetch jobs, and Adaptive feedback tables, session counts, and enabled-feature labels from the existing stats payload. It is aggregate-only and non-interactive, with no new routes, configuration keys, or persistent state.
 - Aggregate `GET /api/speculative/stats` endpoint with `features.gitPrefetchEnabled`, `gitReuse`, `gitPrefetch`, and the existing read/prefetch counters; git buckets are `null` unless both git/prefetch gates are true; no paths, raw commands, drafts, or session ids.
 - `GET /api/speculative/stats` also exposes top-level `feedback` as `{ [source]: { stored, hits, score, weight } }` with three-decimal score/weight; it adds no feature switch and no path, draft, command, or session identifier.
 - Graph responses map task ids to opaque `t1…` ids in task lists/dependencies, so responses never expose draft queries, raw paths, or internal task ids. Audit additions `command-hit`, `command-stale`, `command-store`, and `git-prefetch` use canonical plan/hashed targets and no raw command/output; speculative read hit/stale uses hashed `target`, while ordinary read audit keeps raw `file`; relative audit paths escaping `.state` disable audit.
 - Full 25-key configuration surface in `readConfig` and the bundle preset, including `gitPrefetchEnabled: true`, `maxCommandEntries: 256`, and `commandTtlMs: 300000`.
-- Validation on Node v24.19.0: 64 tests, 64 passed, 0 failed, including dedicated `fs-version`, feedback, git-log/git-reuse/git-prefetch, realpath containment, graph redaction, store-freezing, bounded-digest, n-gram total pruning, and hard-cap tests. CI runs `node --test "test/*.test.mjs"` on `ubuntu-latest` and `windows-latest` with Node 24; CI configuration is unchanged.
+- Validation on Node v24.19.0: 65 tests, 65 passed, 0 failed, including dedicated `fs-version`, feedback, git-log/git-reuse/git-prefetch, Client stub-React rendering for the status indicator and dashboard, realpath containment, graph redaction, store-freezing, bounded-digest, n-gram total pruning, and hard-cap tests. CI runs `node --test "test/*.test.mjs"` on `ubuntu-latest` and `windows-latest` with Node 24; CI configuration is unchanged.
 
-The preview intentionally does **not** include a dashboard page or operator controls, write tools, arbitrary shell/pwsh execution or caching, MCP/Skills prewarming, execution of `workspace.resolve`/`files.list`/`files.search`, or arbitrary git syntax. A `git.log` candidate does trigger the one fixed whitelisted prefetch described above; that narrow layer does not make the graph an executor or complete the broader V0.7 programme. These remain outside the shipped scope; later roadmap entries are direction only.
+The preview intentionally does **not** include an interactive dashboard, independent main dashboard panel, persistent metrics store, or operator controls (only the read-only Plugins `Speculative` tab over the existing stats snapshot), write tools, arbitrary shell/pwsh execution or caching, MCP/Skills prewarming, execution of `workspace.resolve`/`files.list`/`files.search`, or arbitrary git syntax. A `git.log` candidate does trigger the one fixed whitelisted prefetch described above; that narrow layer does not make the graph an executor or complete the broader V0.7 programme. These remain outside the shipped scope; later roadmap entries are direction only.
 
 ## V0.3 — Intent-graph layer (layer complete)
 
@@ -111,7 +112,7 @@ Implemented subset in 0.2.0:
 - Weighted file-prefetch selection: draft, sequence, and stream prefetchers compute `confidence * feedback.weight(candidate.source ?? default)` and use fixed `minWeightedConfidence: 0.35`; `createPrefetcher.schedule` filters by the threshold, sorts descending by weighted confidence, and then slices to `maxPerDraft`/`maxPrefetch`. Candidate confidence values and draft responses are unchanged; feedback affects only which candidates prefetch and their order.
 - `GET /api/speculative/stats` reports top-level `feedback` with `stored`, `hits`, `score`, and `weight` per tracked source, rounded to three decimals for the latter two, without paths, draft text, commands, or session identifiers.
 
-Prerequisite note: the whitelisted git-log cache/prefetch and the status indicator are fixed, deterministic 0.2.0 additions, not evidence of a contextual bandit or learned policy. Git prefetch is selected by candidate capability and a hard-coded plan; it does not consult `feedback.weight('git')`, score candidate quality, or tune thresholds. Git command hits/stores are recorded under source `git` for aggregate observability, but `gitReuse` and `gitPrefetch` counters are not predictors. The new per-source weighting is a heuristic smoothed ratio applied only to file-prefetch candidate selection; n-gram thresholds and graph probabilities remain static.
+Prerequisite note: the whitelisted git-log cache/prefetch, the status indicator, and the read-only dashboard tab are fixed, deterministic 0.2.0 additions, not evidence of a contextual bandit or learned policy. Git prefetch is selected by candidate capability and a hard-coded plan; it does not consult `feedback.weight('git')`, score candidate quality, or tune thresholds. Git command hits/stores are recorded under source `git` for aggregate observability, but `gitReuse` and `gitPrefetch` counters are not predictors. The new per-source weighting is a heuristic smoothed ratio applied only to file-prefetch candidate selection; n-gram thresholds and graph probabilities remain static.
 
 Planned remainder (not implemented):
 
@@ -124,22 +125,24 @@ Planned remainder (not implemented):
 
 ## V0.5 — Operator surface and observability (partial)
 
-**Status:** Partial; raw stats plus the compact Client status indicator ship in 0.2.0. No dashboard page, controls, or persistent metrics store exists.
+**Status:** Partial; raw stats, the compact Client status indicator, and the read-only Plugins `Speculative` dashboard tab ship in 0.2.0. No independent main dashboard panel, interactive controls, charts/history, or persistent metrics store exists.
 
 Implemented subset in 0.2.0:
 
 - Raw aggregate `GET /api/speculative/stats` JSON endpoint with no paths, raw commands, drafts, or session ids.
 - `dsh-speculative-status` in the composer dock: polls immediately and every 5 seconds, refreshes on visible `visibilitychange`, retains the last valid summary on failure, returns `null` without valid/positive data, and shows `Speculative · reuse N · prefetched M` using the documented hit and prefetched formulas.
+- Read-only `Speculative` dashboard tab registered as `SpeculativeDashboard` in `plugins.tab` (`dsh-speculative-dashboard`, order 100, label `Speculative`): shares the `useStatsPoll()` hook with the status indicator (immediate and 5-second same-origin polls, visibility refresh, abort-on-refresh, silent failure retention, cleanup on unmount) and renders the versioned header, four summary cards (Reuse hits, Prefetched results, Stale drops, Active jobs), Reuse caches, Prefetch jobs, and Adaptive feedback tables, the placeholder row `No feedback samples yet`, session counts, and labels for enabled features. It is aggregate-only and non-interactive — no paths, draft text, session ids, configuration editing, buttons, new routes, or persistent state.
 - Optional local JSONL audit with read, draft, graph-adjacent candidate, n-gram, stream, file-prefetch, command-cache, and git-prefetch events.
 
 Planned remainder (not implemented):
 
-- A dashboard page over the stats snapshot, including charts/history and operator-facing views.
+- An independent main dashboard panel or expanded operator views over the stats snapshot, including charts and history browsing.
+- Persistent metrics storage or history beyond the component's in-memory polled snapshot.
 - Operator-facing controls for feature switches, bounded budgets, and cache/prefetch configuration.
 - Richer local diagnostics and audit inspection without exposing draft text, file contents, raw commands, or session identifiers.
 - Health and configuration-check views.
 
-Any future operator surface must preserve the content-minimization rules: stats contain no paths/drafts/session ids or raw commands, and draft text never enters the audit file. The 0.2.0 status indicator is a counter line, not a dashboard.
+Any future operator surface must preserve the content-minimization rules: stats contain no paths/drafts/session ids or raw commands, and draft text never enters the audit file. The 0.2.0 status indicator is a counter line and the Plugins `Speculative` tab is a read-only view over the same snapshot; neither is an interactive or persistent operator surface.
 
 ## V0.6 — Streaming-aware prefetch (prerequisite complete)
 
@@ -201,8 +204,8 @@ Prerequisites present in 0.2.0 (not completion):
 
 - Deterministic git-log command parser/workdir planner, local-only checks, HEAD-versioned cache with bounded LRU/TTL, fail-open behavior, foreground-success-only storage, and narrow speculation allow-list.
 - Optional provider FsVersion fast path for verified read reuse, with conservative stale/drop on a non-null mismatch, store-time SHA-256 plus pre/post provider sampling, and bounded streaming SHA-256 fallback when no provider version is usable. This is a shipped 0.2.0 prerequisite, not evidence that V0.9 hardening is complete.
-- 64-test suite including dedicated `fs-version`, feedback, git-log/reuse/prefetch, and hardening tests, with unchanged CI on Ubuntu/Windows with Node 24.
-- Status indicator failure retention and no-content stats/audit contracts.
+- 65-test suite including dedicated `fs-version`, feedback, git-log/reuse/prefetch, Client stub-React rendering, and hardening tests, with unchanged CI on Ubuntu/Windows with Node 24.
+- Status indicator and dashboard failure retention, read-only dashboard rendering, and no-content stats/audit contracts.
 - README/CONTRIBUTING/SECURITY/architecture/detail updates for the new boundaries.
 
 Planned remainder (not implemented or not yet established):
@@ -223,13 +226,13 @@ Vision for a stable release:
 
 - A stable, documented configuration, HTTP summary, and audit-event contract with migration guidance across releases.
 - Complete operating documentation, troubleshooting, and a maintained compatibility statement.
-- Production-quality test coverage for verified reuse, bounded memory behavior, draft ingress, planned graphs, all prefetch sources (including the whitelisted git path), failure fallback, and the compact status indicator.
+- Production-quality test coverage for verified reuse, bounded memory behavior, draft ingress, planned graphs, all prefetch sources (including the whitelisted git path), failure fallback, the compact status indicator, and the read-only Plugins dashboard tab.
 - Optional operator-facing observability only if it ships without compromising privacy invariants.
 - A clear scope boundary: local, memory-only, allow-listed read acceleration with explicit non-goals. Persistent cache, write actions, arbitrary shell access, and general tool execution are not implied by reaching V1.0; changing them would require a separate design and roadmap revision.
 
 ## Out of scope for the 0.2.0 preview
 
-- No dashboard page or operator controls (only raw stats and the compact status indicator).
+- No interactive dashboard, independent main panel, persistent metrics store, or operator controls (only raw stats, the compact status indicator, and the read-only Plugins `Speculative` tab).
 - No write operations or write prewarming.
 - No arbitrary shell/pwsh caching or speculation; only the documented whitelisted local git-log plan.
 - No MCP or Skills prewarming.

@@ -9,7 +9,7 @@ draft text.
 
 ## Security model in brief
 
-- The plugin runs inside the local DeepSeek Harness Host and ships one Client module. The Client registers a headless draft probe and a small status indicator that polls aggregate stats.
+- The plugin runs inside the local DeepSeek Harness Host and ships one Client module. The Client registers a headless draft probe, a small status indicator, and a read-only `Speculative` dashboard tab in the Plugins page; the status indicator and dashboard share one stats polling hook over the aggregate stats route.
 - The draft route `POST /api/speculative/draft` and the stats route
   `GET /api/speculative/stats` are registered through the Host connection and inherit its
   authentication. The Client uses same-origin requests for both.
@@ -78,6 +78,21 @@ draft text.
   text, commands, payloads, or session/user identifiers. Counters are shared across
   sessions and agents in one Host process, are not cleared by agent disposal, and are
   lost on restart or reload.
+- The Client's read-only dashboard tab (`SpeculativeDashboard`, registered in `plugins.tab`
+  as `dsh-speculative-dashboard`, order 100, label `Speculative`) and the status indicator
+  share `useStatsPoll()`: same-origin `GET /api/speculative/stats`, an immediate request on
+  mount, 5000 ms polling, refresh on visible `visibilitychange` with a timer reset, abort of
+  the previous request on each refresh, cleanup on unmount, and silent retention of the
+  last valid snapshot on failure. The dashboard is non-interactive: it renders only
+  aggregate fields already in the stats payload (version, enabled-feature labels, session
+  counts, reuse/prefetch counters, and per-source feedback `stored`/`hits`/`score`/`weight`)
+  as four summary cards and three tables, with a placeholder row when there is no feedback.
+  It exposes no file paths, draft text, session identifiers, raw commands, stdout/stderr, or
+  cached content; adds no stats fields, routes, configuration keys, feedback attribution,
+  third-party dependencies, or CSS files; and cannot mutate state or edit configuration.
+  Missing or non-numeric counters render as zero; styling uses `dsw-alias` CSS variables
+  with `inherit`/`rgba` fallbacks. Stats shape, the 25 configuration keys, and feedback
+  attribution are unchanged.
 - Draft graph responses map internal task ids to opaque `t1`, `t2`, … ids in all
   `tasks`, branch task lists, and dependencies; the response never contains draft
   queries, raw file paths, or task arguments. Stream buffers are capped at 128 attempts,
@@ -99,8 +114,11 @@ draft text.
 ## Out of scope for V0.2
 
 Writing tools, arbitrary shell or `pwsh` execution/caching, network prefetch,
-MCP/Skills warmup, transaction/rollback execution, a dashboard page, and process
-sandboxing are not implemented. Persistent or learned feedback models are also out of
-scope; the in-memory per-source weighting is heuristic. The only speculative actions
+MCP/Skills warmup, transaction/rollback execution, an interactive dashboard, an
+independent main dashboard panel, persistent metrics storage, and dashboard configuration
+controls are not implemented; the shipped dashboard surface is limited to the read-only
+`Speculative` tab in the Plugins page. Process sandboxing is also not implemented.
+Persistent or learned feedback models are out of scope; the in-memory per-source weighting
+is heuristic. The only speculative actions
 are `read` and the fixed whitelisted git-log plan. See [README.md](README.md) and
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the exact boundaries.
