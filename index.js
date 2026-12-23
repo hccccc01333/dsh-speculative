@@ -103,6 +103,7 @@ export function apply(ctx, rawConfig) {
   const workingDirectory = getService('workingDirectory');
   const agents = getService('agents');
   const connection = getService('connection');
+  const fsService = getService('fs');
   const history = new ReadHistory({
     maxSessions: config.maxDraftSessions,
     maxPerSession: config.historyPerSession
@@ -127,6 +128,21 @@ export function apply(ctx, rawConfig) {
         return path.resolve(cwd, filePath);
       }
     : undefined;
+  const fsVersion = fsService
+    ? async (agent, filePath, signal) => {
+        try {
+          const target = await fsService.resolve(filePath, signal ? { signal } : undefined);
+          const info = await fsService.stat(target, signal);
+          if (!info || info.type !== 'file' || typeof info.version !== 'string' || info.version.length === 0) {
+            return null;
+          }
+          return String(info.version);
+        } catch (error) {
+          if (signal?.aborted) throw error;
+          return null;
+        }
+      }
+    : undefined;
 
   const service = createReuseService({
     store,
@@ -134,6 +150,7 @@ export function apply(ctx, rawConfig) {
     maxValueChars: config.maxValueChars,
     audit,
     resolvePath,
+    fsVersion,
     onRead: (agentId, filePath) => {
       history.record(agentId, filePath);
     },

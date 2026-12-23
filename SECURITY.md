@@ -22,13 +22,33 @@ draft text.
   `approval/request` rejects approval requests from the matching speculative agent scope.
   Prefetch never opens an approval prompt.
 - Speculative calls omit `log` and `toolStep`, so they never add events to a Session.
-- Cached reads are keyed by session, tool definition fingerprint, normalized path,
-  canonical arguments, and a SHA-256 of the file bytes. A hit re-verifies the current
-  bytes with a bounded streaming digest (64 KiB chunks; `stat` and cumulative byte
-  checks against `maxFileBytes`). Read reuse accepts only local calls whose arguments
-  contain no keys beyond `file_path`/`offset`/`limit`, and never caches errors,
-  turn-concluding results, or results with additional contexts. Stored values are
-  deep-frozen clones where cloning succeeds.
+- Cached read entries are scoped by session, tool definition fingerprint, normalized
+  path, and canonical arguments, and hold a deep-frozen structured value where cloning
+  succeeds. Each entry records both `version` (a streaming SHA-256 of the file) and
+  `fsVersion` (a provider FsVersion string or `null`). Read reuse accepts only local
+  calls whose arguments contain no keys beyond `file_path`/`offset`/`limit`, and never
+  caches errors, turn-concluding results, or results with additional contexts.
+- `createReuseService` accepts an optional `fsVersion(agent, filePath, signal)`
+  callback. When the Host exposes `ctx.get('fs')`, `index.js` wires it to
+  `fs.resolve(filePath, { signal })` and `fs.stat(target, signal)`, returning
+  `String(info.version)` only when `info.type === 'file'` and `info.version` is a
+  non-empty string. A missing service or callback, invalid info, or ordinary provider
+  error supplies no provider version (`null`/`undefined`); errors propagate when
+  the execution signal is aborted. The git-log command cache does not use this
+  callback.
+- On a read hit with a non-empty stored `fsVersion`, the current provider version is
+  checked first. A non-null equal value verifies the hit; a non-null unequal value
+  drops the candidate as stale without a SHA-256 fallback, even when the bytes are
+  unchanged. Only when the entry has no provider version, the callback is unavailable,
+  or the current provider value is `null` does lookup fall back to the bounded
+  streaming digest (64 KiB chunks; `stat` and cumulative byte checks against
+  `maxFileBytes`) compared with `version`. `remember` always computes SHA-256 before a
+  store; it samples the provider version before digest and, only if that sample is
+  non-null, again after digest. `fsVersion` is stored only when both non-null samples
+  are equal, otherwise it is `null`. Provider FsVersion is DSH's filesystem
+  stale-guard contract, not a content-hash proof; a provider returning an erroneous or
+  stale version is a DSH fs contract issue. Multiple candidates for one canonical path
+  share one provider-version read and one fallback digest per lookup via local `Map`s.
 - Cached git-log command results are separate and local-only (`exec.host === undefined`).
   The cache wrapper is created and registered only when both `prefetchEnabled` and
   `gitPrefetchEnabled` are true. Entries are keyed by session `agentId`, `pwsh`

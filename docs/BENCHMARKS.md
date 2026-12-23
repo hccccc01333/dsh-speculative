@@ -4,6 +4,8 @@
 
 These measurements describe isolated local operations only. They are **not** a DSH end-to-end benchmark, a user-facing latency or throughput measurement, a cold-storage test, or a promise of speedup. No benchmark result here should be read as a universal performance claim.
 
+`read.reuse-hit` in this harness measures **only the SHA-256 fallback hit path**. The script calls `fileDigest` and `projectReadValue` directly, with no DSH `fs` service, no `fsVersion` callback, and no `createReuseService` lookup. It does not exercise the provider FsVersion fast path (`fs.resolve` + `fs.stat` version comparison). The captured `0.4418 ms` median and every other number below must not be quoted as real DSH hit latency, provider fast-path cost, or an overall performance conclusion.
+
 ## Running
 
 Requirements: Node.js 24 (the captured run used v24.19.0). There are no third-party dependencies and no install step.
@@ -32,13 +34,13 @@ node bench/run.mjs --help
 
 ### `read.reuse-hit`
 
-This is the local cache-hit minimum, using the real APIs from `src/version.js` and `src/derive.js`.
+This is the local SHA-256 fallback cache-hit minimum, using the real APIs from `src/version.js` and `src/derive.js`. It is not a measurement of the provider FsVersion fast path: the harness has no DSH fs service and never invokes `createReuseService` or `fsVersion`.
 
 - Fixture: 2,000 LF-terminated lines, each 42 ASCII characters plus its newline, for 86,000 bytes total.
 - Setup (outside timing): the fixture is read once and a real full value `{ path, offset: 1, lines, totalLines }` is constructed, validated with `isReadValue`, and digested once to obtain the cached version.
 - Each timed iteration: `await fileDigest(filePath, { maxBytes: 4194304, signal })`, compare the returned SHA-256 digest with the cached version, then call `projectReadValue(cached, { file_path, offset: 1101, limit: 120 })`. The returned projection is checked for offset, 120 lines, total lines, and first/last line numbers.
 - Included: file open/stat/read/close in `fileDigest`, SHA-256 hashing, digest comparison, `projectReadValue`'s internal `isReadValue`/`isReadArgs` validation over the cached value, range scan, and construction of the 120-line result.
-- Excluded: the DSH tool pipeline, path resolution, `ReuseStore` candidate lookup/LRU/TTL bookkeeping, deep-frozen cloning done by the store, audit events, speculative prefetch, error fallbacks, and content rendering.
+- Excluded: the provider FsVersion fast path (`fs.resolve`, `fs.stat`, and version comparison), the DSH tool pipeline, path resolution, `ReuseStore` candidate lookup/LRU/TTL bookkeeping, deep-frozen cloning done by the store, audit events, speculative prefetch, error fallbacks, and content rendering.
 
 ### `read.uncached-full`
 
@@ -78,6 +80,7 @@ Please review docs/ROADMAP.md and check the related tests
 - Warm page cache and JIT effects make these figures unsuitable for describing first-use, cold-start, or end-to-end user latency. No confidence intervals, memory measurements, or cross-machine claims are produced.
 - The intent benchmark uses five fixed drafts. Its rate characterises those regex/graph paths, not every possible draft, request mix, or real-time typing/debounce workload.
 - The read pair compares different amounts of returned data and excludes the surrounding tool pipeline. A faster or slower result here is not evidence of a user-visible speedup or slowdown.
+- `read.reuse-hit` always runs `fileDigest` followed by a SHA-256 comparison. It covers the fallback path used when no provider FsVersion is available, not the provider fast path that compares DSH `fs` versions after `resolve` and `stat`. Results from this benchmark therefore cannot be used to estimate fast-path hit latency or overall DSH reuse performance.
 - The harness reports observations, not performance guarantees. Re-run it locally when comparing changes under the same machine, Node version, power conditions, and measurement settings.
 
 ## Captured run
@@ -97,4 +100,4 @@ The following is a summary of one real local execution of `node bench/run.mjs` (
 | `file-digest.throughput` | 201 | 50 | 2.7434 | 3.0153 | 364.51 | 2743.4 | 382.218 |
 | `intent-graph.throughput` | 1001 | 100 | 0.0077 | 0.0161 | 129870.13 | 7.7 | — |
 
-In this particular run, the local reuse-hit path (median 0.4418 ms) was slower than the minimal uncached-full path (median 0.2942 ms), despite projecting only 120 lines from the cached value. The digest verification and projection/validation work dominate on this warm, small file. This is an observation about these isolated steps on this machine only; it is neither a claim of end-to-end slowdown nor evidence that the higher-level reuse mechanism is ineffective. It illustrates why these microbenchmarks must not be presented as user-facing speedup results.
+In this particular run, the measured SHA-256 fallback path (median 0.4418 ms) was slower than the minimal uncached-full path (median 0.2942 ms), despite projecting only 120 lines from the cached value. The digest verification and projection/validation work dominate on this warm, small file. This is an observation about these isolated steps on this machine only; `0.4418 ms` is not a real DSH hit latency, does not measure the provider FsVersion fast path, and is neither a claim of end-to-end slowdown nor evidence that the higher-level reuse mechanism is ineffective. It illustrates why these microbenchmarks must not be presented as user-facing speedup results or overall performance conclusions.

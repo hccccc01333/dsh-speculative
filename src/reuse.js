@@ -35,6 +35,7 @@ export function createReuseService({
   maxValueChars = 524288,
   audit = () => {},
   digestFile = defaultFileDigest,
+  fsVersion,
   resolvePath,
   onRead = () => {},
   onHit = () => {},
@@ -43,6 +44,17 @@ export function createReuseService({
   async function digest(exec, filePath) {
     try {
       return await digestFile(filePath, { maxBytes: maxFileBytes, signal: exec.signal });
+    } catch (error) {
+      if (exec.signal?.aborted) throw error;
+      return null;
+    }
+  }
+
+  async function providerVersion(exec, filePath) {
+    if (typeof fsVersion !== 'function') return null;
+    try {
+      const version = await fsVersion(exec.agent, filePath, exec.signal);
+      return typeof version === 'string' && version.length > 0 ? version : null;
     } catch (error) {
       if (exec.signal?.aborted) throw error;
       return null;
@@ -76,17 +88,33 @@ export function createReuseService({
 
     const argKey = canonicalArgs(args);
     const digests = new Map();
+    const providerVersions = new Map();
     for (const entry of candidates) {
       if (!sameCanonicalPath(requested, entry.canonicalPath)) {
         store.drop(entry.id);
         continue;
       }
 
-      if (!digests.has(entry.canonicalPath)) {
-        digests.set(entry.canonicalPath, await digest(exec, entry.canonicalPath));
+      let verified = false;
+      let currentProvider = null;
+      if (typeof entry.fsVersion === 'string' && entry.fsVersion.length > 0) {
+        if (!providerVersions.has(entry.canonicalPath)) {
+          providerVersions.set(
+            entry.canonicalPath,
+            await providerVersion(exec, entry.canonicalPath),
+          );
+        }
+        currentProvider = providerVersions.get(entry.canonicalPath);
+        if (currentProvider !== null) verified = currentProvider === entry.fsVersion;
       }
-      const current = digests.get(entry.canonicalPath);
-      if (current === null || current !== entry.version) {
+      if (currentProvider === null) {
+        if (!digests.has(entry.canonicalPath)) {
+          digests.set(entry.canonicalPath, await digest(exec, entry.canonicalPath));
+        }
+        const current = digests.get(entry.canonicalPath);
+        verified = current !== null && current === entry.version;
+      }
+      if (!verified) {
         store.drop(entry.id);
         audit({ event: 'stale', tool: 'read', ...fileField });
         continue;
@@ -148,8 +176,14 @@ export function createReuseService({
     }
     if (bytes > maxValueChars) return false;
 
+    const beforeProvider = await providerVersion(exec, value.path);
     const version = await digest(exec, value.path);
     if (version === null) return false;
+    let storedFsVersion = null;
+    if (beforeProvider !== null) {
+      const afterProvider = await providerVersion(exec, value.path);
+      if (afterProvider === beforeProvider) storedFsVersion = beforeProvider;
+    }
 
     store.add({
       tool: 'read',
@@ -159,6 +193,7 @@ export function createReuseService({
       argsCanonical: canonicalArgs(args),
       canonicalPath: value.path,
       version,
+      fsVersion: storedFsVersion,
       value,
       source
     });
@@ -225,7 +260,7 @@ export function createReuseService({
     if (!isReadArgs(args) || !path.isAbsolute(args.file_path)) return false;
     const schemaId = definitionFingerprint(definition);
     try {
-      return await remember({ signal }, args, schemaId, agentId, result, false, source);
+      return await remember({ agent, signal }, args, schemaId, agentId, result, false, source);
     } catch {
       return false;
     }

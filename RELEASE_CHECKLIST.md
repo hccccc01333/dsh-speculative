@@ -7,12 +7,13 @@
 - [x] Open-source docs: `README.md`, `CONTRIBUTING.md`, `CHANGELOG.md`, `SECURITY.md`,
   `docs/ARCHITECTURE.md`, `docs/DETAIL.md`, `docs/ROADMAP.md`, `docs/BENCHMARKS.md`
 - [x] CI workflow `.github/workflows/ci.yml` for `ubuntu-latest` and `windows-latest`, Node 24
-- [x] Full local suite: `node --test "test/*.test.mjs"` → 63 tests, 63 passed, 0 failed
+- [x] Full local suite: `node --test "test/*.test.mjs"` → 64 tests, 64 passed, 0 failed
 - [x] Local DSH install: bundle loaded in the `desktop` profile with `application: applied`
 - [x] Git repository initialized on `main` with an initial commit
 - [x] Whitelisted git-log read cache and draft-driven `pwsh` prefetch, with speculation guards
 - [x] Client status readout (`dsh-speculative-status`) over `GET /api/speculative/stats`
 - [x] Adaptive per-source feedback weighting for file-prefetch candidate selection
+- [x] Optional DSH `fs` provider FsVersion hit verification with bounded SHA-256 fallback
 - [x] Reproducible microbenchmark harness (`node bench/run.mjs`)
 
 ## Maintainer steps before/after pushing
