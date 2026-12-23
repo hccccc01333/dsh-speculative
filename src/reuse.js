@@ -1,0 +1,207 @@
+import path from 'node:path';
+import { canonicalArgs, isReadArgs, isReadValue, projectReadValue } from './derive.js';
+import { sha256Text } from './hash.js';
+import { fileDigest as defaultFileDigest } from './version.js';
+import { speculation } from './prefetch.js';
+
+export function definitionFingerprint(definition) {
+  return sha256Text(
+    canonicalArgs({
+      name: definition.name,
+      description: definition.description,
+      parameters: definition.parameters ?? null,
+      output: definition.output?.schema ?? null,
+      host: definition.host ?? null
+    })
+  );
+}
+
+function sameCanonicalPath(requested, canonical) {
+  if (typeof requested !== 'string' || typeof canonical !== 'string') return false;
+  if (!path.isAbsolute(requested) || !path.isAbsolute(canonical)) return false;
+  const a = path.normalize(requested);
+  const b = path.normalize(canonical);
+  return process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b;
+}
+
+function pathKey(filePath) {
+  const normalized = path.normalize(filePath);
+  return process.platform === 'win32' ? normalized.toLowerCase() : normalized;
+}
+
+export function createReuseService({
+  store,
+  maxFileBytes = 4194304,
+  maxValueChars = 524288,
+  audit = () => {},
+  digestFile = defaultFileDigest,
+  resolvePath,
+  onRead = () => {}
+}) {
+  async function digest(exec, filePath) {
+    try {
+      return await digestFile(filePath, { maxBytes: maxFileBytes, signal: exec.signal });
+    } catch (error) {
+      if (exec.signal?.aborted) throw error;
+      return null;
+    }
+  }
+
+  async function absolutePathFor(exec, filePath) {
+    if (path.isAbsolute(filePath)) return path.normalize(filePath);
+    if (typeof resolvePath !== 'function') return null;
+    try {
+      const resolved = await resolvePath(exec.agent, exec.signal, filePath);
+      if (typeof resolved !== 'string' || !path.isAbsolute(resolved)) return null;
+      return path.normalize(resolved);
+    } catch {
+      return null;
+    }
+  }
+
+  async function tryServe(exec, args, schemaId, agentId) {
+    const requested = args.file_path;
+    store.noteLookup();
+    const candidates = store.candidates('read', pathKey(requested), schemaId, agentId);
+    if (candidates.length === 0) {
+      store.noteMiss();
+      return null;
+    }
+
+    const argKey = canonicalArgs(args);
+    const digests = new Map();
+    for (const entry of candidates) {
+      if (!sameCanonicalPath(requested, entry.canonicalPath)) {
+        store.drop(entry.id);
+        continue;
+      }
+
+      if (!digests.has(entry.canonicalPath)) {
+        digests.set(entry.canonicalPath, await digest(exec, entry.canonicalPath));
+      }
+      const current = digests.get(entry.canonicalPath);
+      if (current === null || current !== entry.version) {
+        store.drop(entry.id);
+        audit({ event: 'stale', tool: 'read', file: requested });
+        continue;
+      }
+
+      if (argKey === entry.argsCanonical) {
+        store.hit(entry.id, 'exact');
+        audit({ event: 'hit', kind: 'exact', tool: 'read', file: requested });
+        return { isError: false, value: entry.value };
+      }
+
+      const projected = projectReadValue(entry.value, args);
+      if (projected !== null) {
+        store.hit(entry.id, 'range');
+        audit({
+          event: 'hit',
+          kind: 'range',
+          tool: 'read',
+          file: requested,
+          offset: projected.offset,
+          limit: args.limit
+        });
+        return { isError: false, value: projected };
+      }
+    }
+
+    store.noteMiss();
+    return null;
+  }
+
+  async function remember(exec, args, schemaId, agentId, result, auditStore = true) {
+    if (!result || result.isError !== false) return false;
+    if (result.concludesTurn === true) return false;
+    if ((result.additionalContexts?.length ?? 0) > 0) return false;
+
+    const value = result.value;
+    if (!isReadValue(value)) return false;
+    if (!sameCanonicalPath(args.file_path, value.path)) return false;
+
+    let bytes;
+    try {
+      bytes = Buffer.byteLength(JSON.stringify(value), 'utf8');
+    } catch {
+      return false;
+    }
+    if (bytes > maxValueChars) return false;
+
+    const version = await digest(exec, value.path);
+    if (version === null) return false;
+
+    store.add({
+      tool: 'read',
+      agentId,
+      requestedPath: pathKey(args.file_path),
+      schemaId,
+      argsCanonical: canonicalArgs(args),
+      canonicalPath: value.path,
+      version,
+      value
+    });
+    if (auditStore) {
+      audit({ event: 'store', tool: 'read', file: args.file_path, offset: value.offset, lines: value.lines.length });
+    }
+    return true;
+  }
+
+  async function handle(exec, next) {
+    if (!exec || exec.name !== 'read' || exec.host !== undefined) return next();
+    const agentId = exec.agent?.id;
+    if (typeof agentId !== 'string' || agentId.length === 0) return next();
+    const definition = exec.definition;
+    if (!definition || definition.name !== 'read') return next();
+
+    const args = exec.arguments;
+    if (!isReadArgs(args)) return next();
+    const resolved = await absolutePathFor(exec, args.file_path);
+    if (resolved === null) return next();
+    const normalizedArgs =
+      args.file_path === resolved ? args : { ...args, file_path: resolved };
+
+    const speculative = speculation.getStore();
+    if (!speculative) {
+      try {
+        onRead(agentId, normalizedArgs.file_path);
+      } catch {
+        // History recording must never change a tool call's outcome.
+      }
+    }
+
+    const schemaId = definitionFingerprint(definition);
+
+    let served = null;
+    try {
+      served = await tryServe(exec, normalizedArgs, schemaId, agentId);
+    } catch (error) {
+      if (exec.signal?.aborted) return next();
+      served = null;
+    }
+    if (served !== null) return served;
+
+    const result = await next();
+    try {
+      await remember(exec, normalizedArgs, schemaId, agentId, result, !speculative);
+    } catch {
+      // Cache population must never change a tool call's outcome.
+    }
+    return result;
+  }
+
+  async function recordResult({ agent, definition, args, result, signal }) {
+    const agentId = agent?.id;
+    if (typeof agentId !== 'string' || agentId.length === 0) return false;
+    if (!definition || definition.name !== 'read') return false;
+    if (!isReadArgs(args) || !path.isAbsolute(args.file_path)) return false;
+    const schemaId = definitionFingerprint(definition);
+    try {
+      return await remember({ signal }, args, schemaId, agentId, result, false);
+    } catch {
+      return false;
+    }
+  }
+
+  return { handle, stats: () => store.stats(), recordResult };
+}

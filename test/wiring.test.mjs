@@ -1,0 +1,185 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { apply } from '../index.js';
+
+test('plugin wires reuse, draft route and read-only prefetch together', async (t) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'dsh-spec-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const filePath = path.join(dir, 'note.txt');
+  await writeFile(filePath, 'a\nb');
+  const streamPath = path.join(dir, 'stream.txt');
+  await writeFile(streamPath, 'x\ny');
+
+  const definition = {
+    name: 'read',
+    description: 'Read a UTF-8 text file',
+    parameters: {},
+    output: { schema: { type: 'object' } },
+    host: 'bound',
+  };
+  const executed = [];
+  const tools = {
+    get: () => definition,
+    async execute(input) {
+      executed.push(input);
+      return {
+        results: input.calls.map((call) => {
+          const args = JSON.parse(call.arguments);
+          return {
+            callId: call.id,
+            result: {
+              isError: false,
+              value: {
+                path: args.file_path,
+                offset: 1,
+                lines: [{ number: 1, text: 'a' }, { number: 2, text: 'b' }],
+                totalLines: 2,
+              },
+            },
+          };
+        }),
+        additionalContexts: [],
+        concluded: false,
+      };
+    },
+  };
+
+  const listeners = new Map();
+  const routes = [];
+  const services = {
+    connection: {
+      fetch: {
+        register(route) {
+          routes.push(route);
+          return () => {};
+        },
+      },
+    },
+    workingDirectory: { ensure: async () => dir },
+    agents: { get: (id) => (id === 's1' ? { id: 's1' } : undefined) },
+  };
+  const ctx = {
+    tools,
+    get(name) {
+      return services[name];
+    },
+    on(name, listener, options) {
+      if (!listeners.has(name)) listeners.set(name, []);
+      listeners.get(name).push({ listener, options });
+      return () => {};
+    },
+    effect(fn) {
+      return fn();
+    },
+  };
+
+  apply(ctx, {
+    enabled: true,
+    draftEnabled: true,
+    prefetchEnabled: true,
+    auditFile: '',
+  });
+
+  assert.equal(listeners.has('tools/execute'), true);
+  const pre = listeners.get('tools/pre-execute');
+  const approval = listeners.get('approval/request');
+  assert.equal(pre?.length, 1);
+  assert.equal(pre[0].options?.prepend, true);
+  assert.equal(approval?.length, 1);
+  assert.equal(approval[0].options?.prepend, true);
+  assert.equal(routes.length, 2);
+  const draftRoute = routes.find((route) => route.path === '/api/speculative/draft');
+  const statsRoute = routes.find((route) => route.path === '/api/speculative/stats');
+  assert.ok(draftRoute);
+  assert.ok(statsRoute);
+  assert.deepEqual(draftRoute.methods, ['POST']);
+  assert.deepEqual(statsRoute.methods, ['GET']);
+
+  const request = new Request('http://localhost/api/speculative/draft', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      sessionId: 's1',
+      instanceId: 'tab',
+      revision: 1,
+      phase: 'plain',
+      text: `帮我看看 ${filePath} 这个文件`,
+    }),
+  });
+  const response = await draftRoute.fetch(request);
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(body.ok, true);
+  assert.equal(body.candidates[0].capability, 'file.read');
+
+  const started = Date.now();
+  while (executed.length === 0 && Date.now() - started < 1000) {
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  assert.equal(executed.length, 1);
+  assert.equal(JSON.parse(executed[0].calls[0].arguments).file_path, filePath);
+  assert.equal(executed[0].log, undefined);
+
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  const statsResponse = await statsRoute.fetch(new Request('http://localhost/api/speculative/stats'));
+  const stats = await statsResponse.json();
+  assert.equal(statsResponse.status, 200);
+  assert.equal(stats.draft.sessions, 1);
+  assert.equal(stats.prefetch.scheduled, 1);
+  assert.equal(stats.prefetch.stored, 1);
+  assert.equal(stats.reuse.entries, 1);
+  assert.ok(stats.streamPrefetch);
+
+  const streamListeners = listeners.get('agent/assistant-stream');
+  assert.equal(streamListeners?.length, 1);
+  const emitStream = streamListeners[0].listener;
+  const agent = { id: 's1' };
+  const attemptId = 'attempt-1';
+  emitStream({ agent, frame: { type: 'start', attemptId, revision: 1, turn: 1, step: 1 } });
+
+  const full = JSON.stringify({ file_path: streamPath, offset: 1, limit: 2 });
+  const quoted = JSON.stringify(streamPath);
+  const cut = full.indexOf(quoted) + quoted.length;
+  const beforeStream = executed.length;
+  emitStream({
+    agent,
+    frame: {
+      type: 'chunk',
+      attemptId,
+      revision: 1,
+      index: 0,
+      time: 1,
+      chunk: {
+        type: 'tool-call-delta',
+        index: 0,
+        id: 'call-1',
+        name: 'read',
+        argumentsDelta: full.slice(0, cut),
+      },
+    },
+  });
+
+  const streamStarted = Date.now();
+  while (executed.length === beforeStream && Date.now() - streamStarted < 1000) {
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  assert.equal(executed.length, beforeStream + 1);
+  const streamCall = executed[executed.length - 1];
+  assert.equal(JSON.parse(streamCall.calls[0].arguments).file_path, streamPath);
+  assert.equal(streamCall.log, undefined);
+  assert.equal(listeners.get('tools/pre-execute')?.length, 1);
+
+  emitStream({
+    agent,
+    frame: {
+      type: 'end',
+      attemptId,
+      revision: 1,
+      index: 0,
+      outcome: { kind: 'committed', eventType: 'assistant/message', seq: 1 },
+    },
+  });
+});

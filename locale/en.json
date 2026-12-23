@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Speculative acceleration",
+    "description": "Reuses verified reads, watches composer drafts, and prefetches safe read-only files for DeepSeek Harness.",
+    "detail": "docs/DETAIL.md"
+  }
+}

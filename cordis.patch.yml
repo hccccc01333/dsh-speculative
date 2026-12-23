@@ -1,0 +1,26 @@
+- insert:
+    - id: dsh-speculative
+      name: '@local/dsh-speculative'
+      config:
+        enabled: true
+        maxEntries: 512
+        ttlMs: 600000
+        maxFileBytes: 4194304
+        maxValueChars: 524288
+        draftEnabled: true
+        maxCandidates: 3
+        maxDraftChars: 8192
+        maxDraftSessions: 64
+        prefetchEnabled: true
+        maxPrefetch: 2
+        prefetchTimeoutMs: 3000
+        historyEnabled: true
+        historyLimit: 2
+        historyPerSession: 16
+        sequenceEnabled: true
+        sequenceMinCount: 2
+        sequenceMinConfidence: 0.5
+        ngramOrder: 2
+        streamPrefetchEnabled: true
+        graphEnabled: true
+        auditFile: reuse-audit.jsonl

@@ -1,0 +1,92 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { DraftStore } from '../src/draft-store.js';
+import { createDraftIngress } from '../src/draft-ingress.js';
+
+const SESSION = 'session-1';
+
+test('draft store accepts a snapshot and rejects a stale revision from the same instance', () => {
+  const store = new DraftStore({ maxChars: 100, now: () => 1 });
+  const first = store.update({ sessionId: SESSION, instanceId: 'tab-a', revision: 5, phase: 'plain', text: 'hello' });
+  assert.equal(first.accepted, true);
+  assert.equal(first.snapshot.text, 'hello');
+
+  const stale = store.update({ sessionId: SESSION, instanceId: 'tab-a', revision: 4, phase: 'plain', text: 'old' });
+  assert.equal(stale.accepted, false);
+  assert.equal(stale.reason, 'stale-revision');
+  assert.equal(store.get(SESSION).text, 'hello');
+
+  const otherTab = store.update({ sessionId: SESSION, instanceId: 'tab-b', revision: 1, phase: 'plain', text: 'fresh tab' });
+  assert.equal(otherTab.accepted, true);
+  assert.equal(store.get(SESSION).instanceId, 'tab-b');
+  assert.equal(store.get(SESSION).text, 'fresh tab');
+});
+
+test('draft store clears text and candidates when the input phase leaves plain', () => {
+  const store = new DraftStore({ now: () => 1 });
+  store.update({ sessionId: SESSION, instanceId: 'tab-a', revision: 1, phase: 'plain', text: 'check the project' });
+  store.setCandidates(SESSION, 1, [{ id: 'files.list' }]);
+  assert.equal(store.get(SESSION).candidates.length, 1);
+
+  const busy = store.update({ sessionId: SESSION, instanceId: 'tab-a', revision: 2, phase: 'busy', text: 'check the project' });
+  assert.equal(busy.accepted, true);
+  assert.equal(busy.snapshot.phase, 'busy');
+  assert.equal(busy.snapshot.text, '');
+  assert.deepEqual(busy.snapshot.candidates, []);
+});
+
+test('draft store bounds text and session count and is idempotent for repeats', () => {
+  const store = new DraftStore({ maxChars: 5, maxSessions: 2, now: () => 1 });
+  const long = store.update({ sessionId: 'a', instanceId: 'x', revision: 1, phase: 'plain', text: '123456789' });
+  assert.equal(long.snapshot.text, '12345');
+  assert.equal(long.snapshot.charCount, 9);
+
+  const repeat = store.update({ sessionId: 'a', instanceId: 'x', revision: 1, phase: 'plain', text: '123456789' });
+  assert.equal(repeat.unchanged, true);
+
+  store.update({ sessionId: 'b', instanceId: 'x', revision: 1, phase: 'plain', text: 'b' });
+  store.update({ sessionId: 'c', instanceId: 'x', revision: 1, phase: 'plain', text: 'c' });
+  assert.equal(store.size(), 2);
+  assert.equal(store.get('a'), undefined);
+});
+
+test('draft ingress derives candidates and audits no draft text', () => {
+  const store = new DraftStore({ now: () => 1 });
+  const audit = [];
+  const ingest = createDraftIngress({ store, audit: (event) => audit.push(event), maxCandidates: 2 });
+
+  const response = ingest({
+    sessionId: SESSION,
+    instanceId: 'tab-a',
+    revision: 7,
+    phase: 'plain',
+    text: '帮我看看这个项目最近的提交'
+  });
+  assert.equal(response.status, 200);
+  assert.equal(response.body.ok, true);
+  assert.equal(response.body.candidates.length, 2);
+  assert.equal(response.body.candidates[0].id, 'git.log');
+  assert.equal(store.get(SESSION).candidates.length, 2);
+  assert.equal(audit.length, 1);
+  assert.equal(JSON.stringify(audit[0]).includes('帮我看看'), false);
+
+  const repeat = ingest({ sessionId: SESSION, instanceId: 'tab-a', revision: 7, phase: 'plain', text: '帮我看看这个项目最近的提交' });
+  assert.equal(repeat.body.unchanged, true);
+  assert.equal(audit.length, 1);
+});
+
+test('draft ingress validates requests and clears candidates outside plain phase', () => {
+  const store = new DraftStore({ now: () => 1 });
+  const ingest = createDraftIngress({ store });
+
+  assert.equal(ingest(null).status, 400);
+  assert.equal(ingest([]).status, 400);
+
+  const short = ingest({ sessionId: SESSION, instanceId: 'tab-a', revision: 1, phase: 'plain', text: '嗯' });
+  assert.equal(short.body.candidates.length, 0);
+
+  const busy = ingest({ sessionId: SESSION, instanceId: 'tab-a', revision: 2, phase: 'busy', text: '帮我看看这个项目的提交' });
+  assert.equal(busy.body.phase, 'busy');
+  assert.deepEqual(busy.body.candidates, []);
+  assert.equal(store.get(SESSION).text, '');
+});

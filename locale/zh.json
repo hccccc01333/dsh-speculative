@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "推测式加速",
+    "description": "为 DeepSeek Harness 复用已验证的读取结果、监听输入草稿，并提前安全地预热只读文件。",
+    "detail": "docs/DETAIL.md"
+  }
+}

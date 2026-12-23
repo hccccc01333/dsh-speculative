@@ -1,0 +1,42 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { deriveCandidates } from '../src/intent-rules.js';
+
+test('short or empty drafts produce no candidates', () => {
+  assert.deepEqual(deriveCandidates(''), []);
+  assert.deepEqual(deriveCandidates('嗯'), []);
+  assert.deepEqual(deriveCandidates(null), []);
+});
+
+test('project and git language produces ordered read-only candidates', () => {
+  const candidates = deriveCandidates('帮我看看这个项目最近的提交有没有问题');
+  assert.deepEqual(candidates.map((item) => item.id).sort(), ['files.list', 'git.log', 'workspace.resolve']);
+  assert.equal(candidates[0].id, 'git.log');
+  for (const candidate of candidates) {
+    assert.equal(typeof candidate.capability, 'string');
+    assert.equal(typeof candidate.confidence, 'number');
+  }
+});
+
+test('an explicit file path wins and caps the candidate list', () => {
+  const candidates = deriveCandidates('帮我看看项目里 D:\\repo\\src\\main.ts 的提交');
+  assert.equal(candidates.length, 3);
+  assert.equal(candidates[0].id, 'file.read');
+  assert.deepEqual(candidates[0].arguments, { path: 'D:\\repo\\src\\main.ts' });
+});
+
+test('relative file paths and search requests are recognized', () => {
+  const file = deriveCandidates('检查 src/app.js 的报错');
+  assert.equal(file[0].id, 'file.read');
+  assert.deepEqual(file[0].arguments, { path: 'src/app.js' });
+
+  const search = deriveCandidates('搜索 TODO 标记');
+  assert.equal(search[0].id, 'files.search');
+  assert.equal(typeof search[0].arguments.query, 'string');
+});
+
+test('the same candidate is never emitted twice', () => {
+  const candidates = deriveCandidates('项目 项目 项目 仓库 仓库');
+  const keys = candidates.map((item) => `${item.id}:${JSON.stringify(item.arguments)}`);
+  assert.equal(new Set(keys).size, keys.length);
+});

@@ -1,0 +1,225 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+import path from 'node:path';
+import { sha256Text } from './hash.js';
+
+export const speculation = new AsyncLocalStorage();
+
+export function createSpeculationGuard() {
+  return {
+    async preExecute(exec, next) {
+      const active = speculation.getStore();
+      if (!active || active.agentId !== exec.agent?.id) return next();
+      if (exec.name !== 'read') {
+        return {
+          kind: 'deny',
+          reason: 'speculative execution permits read only',
+          info: { name: 'SpeculativePrefetch', code: 'SPEC_NOT_ALLOWED' },
+        };
+      }
+      const decision = await next();
+      if (decision && decision.kind === 'ask') {
+        return {
+          kind: 'deny',
+          reason: 'speculative execution does not request approval',
+          info: { name: 'SpeculativePrefetch', code: 'SPEC_APPROVAL_REQUIRED' },
+        };
+      }
+      return decision;
+    },
+
+    async approval(request, next) {
+      const active = speculation.getStore();
+      if (active && active.agentId === request.agent?.id) return 'rejected';
+      return next();
+    },
+  };
+}
+
+function isInside(root, target) {
+  const relative = path.relative(root, target);
+  return (
+    relative === '' ||
+    (relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative))
+  );
+}
+
+export function createPrefetcher({
+  tools,
+  getAgent,
+  workingDirectory,
+  recordResult,
+  audit = () => {},
+  maxPerDraft = 2,
+  timeoutMs = 3000,
+  now = () => Date.now(),
+}) {
+  const active = new Map();
+  let sequence = 0;
+  const counters = {
+    scheduled: 0,
+    stored: 0,
+    skipped: 0,
+    filtered: 0,
+    stale: 0,
+    failed: 0,
+    cancelled: 0,
+    error: 0,
+  };
+
+  function report(event) {
+    if (event && typeof event.outcome === 'string' && Object.hasOwn(counters, event.outcome)) {
+      counters[event.outcome] += 1;
+    }
+    audit(event);
+  }
+
+  function finish(jobKey, controller) {
+    const current = active.get(jobKey);
+    if (current && current.controller === controller) active.delete(jobKey);
+  }
+
+  function cancel(jobKey) {
+    const current = active.get(jobKey);
+    if (!current) return;
+    active.delete(jobKey);
+    current.controller.abort();
+  }
+
+  function schedule(snapshot, candidates) {
+    const sessionId = snapshot?.sessionId;
+    if (typeof sessionId !== 'string' || sessionId.length === 0) return;
+    const jobKey = typeof snapshot.jobKey === 'string' && snapshot.jobKey.length > 0 ? snapshot.jobKey : sessionId;
+    cancel(jobKey);
+
+    const targets = (candidates ?? [])
+      .filter(
+        (candidate) =>
+          candidate.capability === 'file.read' &&
+          typeof candidate.arguments?.path === 'string' &&
+          candidate.arguments.path.length > 0,
+      )
+      .slice(0, maxPerDraft);
+    if (targets.length === 0) return;
+    if (!tools || !workingDirectory || typeof workingDirectory.ensure !== 'function') return;
+
+    const agent = getAgent?.(sessionId);
+    if (!agent) return;
+
+    const controller = new AbortController();
+    active.set(jobKey, { controller, revision: snapshot.revision, instanceId: snapshot.instanceId });
+    counters.scheduled += 1;
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(timeoutMs)]);
+    void run(snapshot, agent, targets, signal, controller, jobKey).catch(() => {
+      finish(jobKey, controller);
+    });
+  }
+
+  async function run(snapshot, agent, targets, signal, controller, jobKey) {
+    const sessionId = snapshot.sessionId;
+    const startedAt = now();
+    let cwd;
+    try {
+      cwd = await workingDirectory.ensure(agent, signal);
+    } catch {
+      cwd = null;
+    }
+    if (signal.aborted || typeof cwd !== 'string' || cwd.length === 0) {
+      report({
+        event: 'prefetch',
+        outcome: signal.aborted ? 'cancelled' : 'skipped',
+        reason: signal.aborted ? 'aborted' : 'no-cwd',
+      });
+      finish(jobKey, controller);
+      return;
+    }
+
+    const readable = [];
+    for (const target of targets) {
+      const raw = target.arguments.path;
+      const absolute = path.isAbsolute(raw) ? path.normalize(raw) : path.resolve(cwd, raw);
+      if (!isInside(cwd, absolute)) continue;
+      readable.push({ absolute, target });
+    }
+    if (readable.length === 0) {
+      report({ event: 'prefetch', outcome: 'filtered', reason: 'outside-workspace' });
+      finish(jobKey, controller);
+      return;
+    }
+
+    const definition = tools.get?.('read', agent);
+    if (!definition || definition.name !== 'read') {
+      report({ event: 'prefetch', outcome: 'skipped', reason: 'no-read-definition' });
+      finish(jobKey, controller);
+      return;
+    }
+
+    const calls = readable.map(({ absolute }) => ({
+      type: 'tool-call',
+      id: `spec_read_${++sequence}_${Date.now()}`,
+      name: 'read',
+      arguments: JSON.stringify({ file_path: absolute }),
+    }));
+
+    let batch;
+    try {
+      batch = await speculation.run({ agentId: agent.id }, () =>
+        tools.execute({ calls, signal, maxParallelToolCalls: 1, agent }),
+      );
+    } catch (error) {
+      report({
+        event: 'prefetch',
+        outcome: signal.aborted ? 'cancelled' : 'error',
+        reason: error?.name ?? 'error',
+        ms: now() - startedAt,
+      });
+      finish(jobKey, controller);
+      return;
+    }
+
+    if (controller.signal.aborted) {
+      report({ event: 'prefetch', outcome: 'stale', ms: now() - startedAt });
+      finish(jobKey, controller);
+      return;
+    }
+
+    for (let index = 0; index < readable.length; index += 1) {
+      const absolute = readable[index].absolute;
+      const item = batch?.results?.[index];
+      if (!item || item.result?.isError !== false) {
+        report({
+          event: 'prefetch',
+          outcome: 'failed',
+          target: sha256Text(absolute).slice(0, 12),
+          ms: now() - startedAt,
+        });
+        continue;
+      }
+      let stored = false;
+      try {
+        stored = await recordResult({
+          agent,
+          definition,
+          args: { file_path: absolute },
+          result: item.result,
+          signal,
+        });
+      } catch {
+        stored = false;
+      }
+      report({
+        event: 'prefetch',
+        outcome: stored ? 'stored' : 'skipped',
+        target: sha256Text(absolute).slice(0, 12),
+        ms: now() - startedAt,
+      });
+    }
+    finish(jobKey, controller);
+  }
+
+  return {
+    schedule,
+    cancel,
+    size: () => active.size,
+    stats: () => ({ ...counters, active: active.size }),
+  };
+}
