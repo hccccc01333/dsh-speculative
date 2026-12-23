@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -127,6 +128,10 @@ test('plugin wires reuse, draft route and read-only prefetch together', async (t
   const statsResponse = await statsRoute.fetch(new Request('http://localhost/api/speculative/stats'));
   const stats = await statsResponse.json();
   assert.equal(statsResponse.status, 200);
+  const packageVersion = JSON.parse(
+    readFileSync(new URL('../package.json', import.meta.url), 'utf8'),
+  ).version;
+  assert.equal(stats.version, packageVersion);
   assert.equal(stats.draft.sessions, 1);
   assert.equal(stats.prefetch.scheduled, 1);
   assert.equal(stats.prefetch.stored, 1);
