@@ -69,6 +69,7 @@ test('a provider FsVersion verifies hits without re-hashing and falls back when 
   assert.equal(firstHit.isError, false);
   assert.equal(nextCalls, 0);
   assert.equal(digestCalls, 1);
+  assert.equal(audit.find((event) => event.event === 'hit' && event.kind === 'exact').verifiedBy, 'fs');
 
   providerVersion = 'v2';
   const refreshed = await service.handle(exec, next);
@@ -84,8 +85,10 @@ test('a provider FsVersion verifies hits without re-hashing and falls back when 
 
   providerVersion = null;
   const fallbackStore = new ReuseStore({ maxEntries: 8, ttlMs: 60000 });
+  const fallbackAudit = [];
   const fallback = createReuseService({
     store: fallbackStore,
+    audit: (event) => fallbackAudit.push(event),
     digestFile: async (filePath, options) => {
       digestCalls += 1;
       return fileDigest(filePath, options);
@@ -103,4 +106,8 @@ test('a provider FsVersion verifies hits without re-hashing and falls back when 
   const fallbackHit = await fallback.handle(exec, next);
   assert.equal(fallbackHit.isError, false);
   assert.equal(digestCalls, beforeHit + 1);
+  assert.equal(
+    fallbackAudit.find((event) => event.event === 'hit' && event.kind === 'exact').verifiedBy,
+    'sha256',
+  );
 });

@@ -96,6 +96,7 @@ export function createReuseService({
       }
 
       let verified = false;
+      let verifiedBy = null;
       let currentProvider = null;
       if (typeof entry.fsVersion === 'string' && entry.fsVersion.length > 0) {
         if (!providerVersions.has(entry.canonicalPath)) {
@@ -105,7 +106,10 @@ export function createReuseService({
           );
         }
         currentProvider = providerVersions.get(entry.canonicalPath);
-        if (currentProvider !== null) verified = currentProvider === entry.fsVersion;
+        if (currentProvider !== null) {
+          verified = currentProvider === entry.fsVersion;
+          if (verified) verifiedBy = 'fs';
+        }
       }
       if (currentProvider === null) {
         if (!digests.has(entry.canonicalPath)) {
@@ -113,6 +117,7 @@ export function createReuseService({
         }
         const current = digests.get(entry.canonicalPath);
         verified = current !== null && current === entry.version;
+        if (verified) verifiedBy = 'sha256';
       }
       if (!verified) {
         store.drop(entry.id);
@@ -122,7 +127,7 @@ export function createReuseService({
 
       if (argKey === entry.argsCanonical) {
         store.hit(entry.id, 'exact');
-        audit({ event: 'hit', kind: 'exact', tool: 'read', ...fileField });
+        audit({ event: 'hit', kind: 'exact', tool: 'read', ...fileField, verifiedBy });
         if (!speculative && entry.source) {
           try {
             onHit(entry.source);
@@ -141,6 +146,7 @@ export function createReuseService({
           kind: 'range',
           tool: 'read',
           ...fileField,
+          verifiedBy,
           offset: projected.offset,
           limit: args.limit
         });
