@@ -1,0 +1,27 @@
+# Release checklist — dsh-speculative 0.2.0
+
+## Done in this repository
+
+- [x] MIT `LICENSE` with `Copyright (c) 2026 dsh-speculative contributors`
+- [x] `package.json`: version `0.2.0`, `license: MIT`, description, keywords, files list
+- [x] Open-source docs: `README.md`, `CONTRIBUTING.md`, `CHANGELOG.md`, `SECURITY.md`,
+  `docs/ARCHITECTURE.md`, `docs/DETAIL.md`, `docs/ROADMAP.md`
+- [x] CI workflow `.github/workflows/ci.yml` for `ubuntu-latest` and `windows-latest`, Node 24
+- [x] Full local suite: `node --test "test/*.test.mjs"` → 49 tests, 49 passed, 0 failed
+- [x] Local DSH install: bundle loaded in the `desktop` profile with `application: applied`
+- [x] Git repository initialized on `main` with an initial commit
+
+## Maintainer steps before/after pushing
+
+- [ ] Create the public repository and add a remote (`git remote add origin <url>`), then push `main`
+- [ ] Optionally add the repository URL to `package.json` and `README.md` once it exists
+- [ ] Confirm GitHub Actions runs both matrix jobs green on the pushed commit
+- [ ] Create tag `v0.2.0` and a GitHub release from `CHANGELOG.md`
+- [ ] Install from a fresh clone into a clean DSH profile and run
+  `POST /api/speculative/draft` plus a repeated `read` as a smoke test
+
+## Not part of 0.2.0
+
+- No npm publish, Dashboard UI, write operations, MCP/Skills prewarming, or execution of
+  `git.log` / `files.list` / `files.search` / `workspace.resolve`
+- No performance, hit-rate, or speedup claims
