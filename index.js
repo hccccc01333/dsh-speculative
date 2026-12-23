@@ -143,6 +143,19 @@ export function apply(ctx, rawConfig) {
         }
       }
     : undefined;
+  const fsIdentity = fsService
+    ? async (agent, filePath, signal) => {
+        try {
+          const target = await fsService.resolve(filePath, signal ? { signal } : undefined);
+          return typeof target?.targetKey === 'string' && target.targetKey.length > 0
+            ? target.targetKey
+            : null;
+        } catch (error) {
+          if (signal?.aborted) throw error;
+          return null;
+        }
+      }
+    : undefined;
 
   const service = createReuseService({
     store,
@@ -151,6 +164,7 @@ export function apply(ctx, rawConfig) {
     audit,
     resolvePath,
     fsVersion,
+    fsIdentity,
     onRead: (agentId, filePath) => {
       history.record(agentId, filePath);
     },

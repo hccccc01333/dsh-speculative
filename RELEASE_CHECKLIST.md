@@ -7,7 +7,7 @@
 - [x] Open-source docs: `README.md`, `CONTRIBUTING.md`, `CHANGELOG.md`, `SECURITY.md`,
   `docs/ARCHITECTURE.md`, `docs/DETAIL.md`, `docs/ROADMAP.md`, `docs/BENCHMARKS.md`
 - [x] CI workflow `.github/workflows/ci.yml` for `ubuntu-latest` and `windows-latest`, Node 24
-- [x] Full local suite: `node --test "test/*.test.mjs"` → 67 tests, 67 passed, 0 failed
+- [x] Full local suite: `node --test "test/*.test.mjs"` → 69 tests, 69 passed, 0 failed
 - [x] Local DSH install: bundle loaded in the `desktop` profile with `application: applied`
 - [x] Git repository initialized on `main` with an initial commit
 - [x] Whitelisted git-log read cache and draft-driven `pwsh` prefetch, with speculation guards
@@ -16,6 +16,8 @@
 - [x] Adaptive per-source feedback weighting for file-prefetch candidate selection
 - [x] Optional DSH `fs` provider FsVersion hit verification with bounded SHA-256 fallback
 - [x] Pre-read provider-version / stat guards prevent caching values that changed during a read
+- [x] Provider target identities prevent case-folded path-key collisions from serving another file
+- [x] Newer page instances (`instanceStartedAt`) reject late drafts from older pages (`stale-instance`)
 - [x] Reproducible microbenchmark harness (`node bench/run.mjs`)
 
 ## Maintainer steps before/after pushing

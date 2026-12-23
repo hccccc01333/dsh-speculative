@@ -37,6 +37,7 @@ export function createReuseService({
   audit = () => {},
   digestFile = defaultFileDigest,
   fsVersion,
+  fsIdentity,
   resolvePath,
   onRead = () => {},
   onHit = () => {},
@@ -56,6 +57,17 @@ export function createReuseService({
     try {
       const version = await fsVersion(exec.agent, filePath, exec.signal);
       return typeof version === 'string' && version.length > 0 ? version : null;
+    } catch (error) {
+      if (exec.signal?.aborted) throw error;
+      return null;
+    }
+  }
+
+  async function providerIdentity(exec, filePath) {
+    if (typeof fsIdentity !== 'function') return null;
+    try {
+      const identity = await fsIdentity(exec.agent, filePath, exec.signal);
+      return typeof identity === 'string' && identity.length > 0 ? identity : null;
     } catch (error) {
       if (exec.signal?.aborted) throw error;
       return null;
@@ -111,10 +123,20 @@ export function createReuseService({
     const argKey = canonicalArgs(args);
     const digests = new Map();
     const providerVersions = new Map();
+    const identities = new Map();
     for (const entry of candidates) {
       if (!sameCanonicalPath(requested, entry.canonicalPath)) {
         store.drop(entry.id);
         continue;
+      }
+      if (typeof entry.identity === 'string' && entry.identity.length > 0 && typeof fsIdentity === 'function') {
+        if (!identities.has(requested)) {
+          identities.set(requested, await providerIdentity(exec, requested));
+        }
+        const currentIdentity = identities.get(requested);
+        if (currentIdentity !== null && currentIdentity !== entry.identity) {
+          continue;
+        }
       }
 
       let verified = false;
@@ -214,6 +236,7 @@ export function createReuseService({
     if (bytes > maxValueChars) return false;
 
     const beforeProvider = await providerVersion(exec, value.path);
+    const identity = await providerIdentity(exec, value.path);
     let version = null;
     let storedFsVersion = null;
     if (beforeProvider !== null) {
@@ -248,6 +271,7 @@ export function createReuseService({
       canonicalPath: value.path,
       version,
       fsVersion: storedFsVersion,
+      identity,
       value,
       source
     });

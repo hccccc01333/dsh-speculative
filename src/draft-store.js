@@ -17,6 +17,12 @@ export class DraftStore {
     }
 
     const instanceId = typeof input.instanceId === 'string' ? input.instanceId.slice(0, 64) : '';
+    const instanceStartedAt =
+      typeof input.instanceStartedAt === 'number' &&
+      Number.isFinite(input.instanceStartedAt) &&
+      input.instanceStartedAt >= 0
+        ? Math.floor(input.instanceStartedAt)
+        : null;
     const revision = Number.isInteger(input.revision) && input.revision >= 0 ? input.revision : 0;
     const phase = input.phase === 'plain' ? 'plain' : 'busy';
     const rawText = typeof input.text === 'string' ? input.text : '';
@@ -25,6 +31,15 @@ export class DraftStore {
     const previous = this.#sessions.get(sessionId);
     if (previous && previous.instanceId === instanceId && revision < previous.revision) {
       return { accepted: false, reason: 'stale-revision' };
+    }
+    if (
+      previous &&
+      previous.instanceId !== instanceId &&
+      instanceStartedAt !== null &&
+      typeof previous.instanceStartedAt === 'number' &&
+      instanceStartedAt < previous.instanceStartedAt
+    ) {
+      return { accepted: false, reason: 'stale-instance' };
     }
     if (
       previous &&
@@ -39,6 +54,7 @@ export class DraftStore {
     const record = {
       sessionId,
       instanceId,
+      instanceStartedAt,
       revision,
       phase,
       text,

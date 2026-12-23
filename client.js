@@ -18,6 +18,7 @@ window.__ModuleLoader__.load({
       accent: 'var(--dsw-alias-brand-primary, inherit)',
     };
     const instanceId = Math.random().toString(36).slice(2) + Date.now().toString(36);
+    const instanceStartedAt = Date.now();
 
     function countOf(value) {
       return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0;
@@ -55,6 +56,7 @@ window.__ModuleLoader__.load({
           sessionId,
           instanceId,
           revision: Number.isInteger(revision) ? revision : 0,
+          instanceStartedAt,
           phase: active ? 'plain' : 'busy',
           text: eligible ? text.slice(0, MAX_TEXT) : '',
         };

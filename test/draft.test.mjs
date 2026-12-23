@@ -119,3 +119,50 @@ test('draft response graph never exposes draft text or raw file paths', () => {
     assert.ok(branch.tasks.every((id) => /^t\d+$/.test(id)));
   }
 });
+
+test('an older page instance cannot overwrite a newer page draft', () => {
+  const store = new DraftStore({ now: () => 100 });
+  const oldPage = store.update({
+    sessionId: 's1',
+    instanceId: 'old',
+    instanceStartedAt: 1000,
+    revision: 4,
+    phase: 'plain',
+    text: 'old page text',
+  });
+  assert.equal(oldPage.accepted, true);
+
+  const newPage = store.update({
+    sessionId: 's1',
+    instanceId: 'new',
+    instanceStartedAt: 2000,
+    revision: 0,
+    phase: 'plain',
+    text: 'new page text',
+  });
+  assert.equal(newPage.accepted, true);
+  assert.equal(store.get('s1').instanceId, 'new');
+
+  const lateOldPage = store.update({
+    sessionId: 's1',
+    instanceId: 'old',
+    instanceStartedAt: 1000,
+    revision: 5,
+    phase: 'plain',
+    text: 'late old page text',
+  });
+  assert.equal(lateOldPage.accepted, false);
+  assert.equal(lateOldPage.reason, 'stale-instance');
+  assert.equal(store.get('s1').text, 'new page text');
+
+  const newPageNext = store.update({
+    sessionId: 's1',
+    instanceId: 'new',
+    instanceStartedAt: 2000,
+    revision: 1,
+    phase: 'plain',
+    text: 'newer new page text',
+  });
+  assert.equal(newPageNext.accepted, true);
+  assert.equal(store.get('s1').text, 'newer new page text');
+});

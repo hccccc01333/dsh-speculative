@@ -13,6 +13,23 @@ draft text.
 - The draft route `POST /api/speculative/draft` and the stats route
   `GET /api/speculative/stats` are registered through the Host connection and inherit its
   authentication. The Client uses same-origin requests for both.
+- Draft snapshots include a Client-generated `instanceStartedAt = Date.now()` captured when
+  the page module loads, alongside the existing `sessionId`, `instanceId`, `revision`,
+  `phase`, and `text`. `DraftStore.update` accepts only a finite non-negative number and
+  stores `Math.floor(value)`, otherwise `null`. The new guard rejects a different
+  `instanceId` with a strictly earlier normalized timestamp than the stored numeric
+  timestamp, returning HTTP 200 `{ "ok": false, "reason": "stale-instance" }` and leaving
+  the record untouched with no audit or prefetch scheduling. This prevents a delayed
+  snapshot from an old page instance from overwriting a newer page's draft under normal
+  wall-clock ordering; a new page may replace the previous instance even at revision 0.
+  Equal or later timestamps may replace, and a missing/`null` timestamp on either side
+  keeps the legacy rule that a different instance may replace. Same-instance
+  `stale-revision` and identical `unchanged` behavior are unchanged. Timestamps are
+  Client-supplied relative ordering hints, not authentication, a nonce, or proof of page
+  freshness. Clock skew, a backwards clock adjustment, or both pages starting in the
+  same millisecond can still let an older instance replace a newer one, and a same-origin
+  client able to claim a later timestamp is not stopped. The normalized timestamp is
+  stored in memory only and is not echoed in HTTP responses, stats, or audit.
 - Speculation is allow-listed, not generally read-only or shell-capable. The guard reads
   `speculation.getStore().allows`, defaulting to `read` when no predicate is supplied.
   The three file prefetchers use that default. The dedicated git prefetcher admits only a
@@ -36,6 +53,30 @@ draft text.
   error supplies no provider version (`null`/`undefined`); errors propagate when
   the execution signal is aborted. The git-log command cache does not use this
   callback.
+- `createReuseService` also accepts an optional `fsIdentity(agent, filePath, signal)`
+  callback. With `ctx.get('fs')`, `index.js` wires it to call
+  `fs.resolve(filePath, { signal })` (options omitted without a signal) and returns
+  `target.targetKey` only for a non-empty string; absent service/callback, invalid
+  targets, and ordinary errors yield `null`, while abort propagates. `remember` records
+  that target-key string or `null` as `identity` in the in-memory read entry; older
+  entries or entries without a provider result have `null` or no identity. The
+  git-log cache does not use this callback.
+- After `sameCanonicalPath` passes, lookup can guard against a cross-case file mismatch.
+  If an entry carries a non-empty `identity`, the optional callback exists, and the
+  requested path has not yet been looked up in this call, `providerIdentity` resolves it
+  once and caches the result in a call-local `identities` `Map` keyed by the requested
+  path. A non-null current identity that differs from `entry.identity` skips the
+  candidate with `continue`: it is not dropped, `staleDrops` does not increase, and no
+  audit event is emitted. Other candidates are still checked. A null current identity
+  (callback absent, invalid result, or ordinary error), a missing/null entry identity,
+  or no callback falls back to the original lexical path and FsVersion/SHA-256 checks.
+  A matching identity must still pass those checks; identity equality alone never serves
+  a hit. This guards the case where Windows lowercasing of `pathKey` places `A.txt` and
+  `a.txt` in the same lookup bucket in a per-directory case-sensitive directory and the
+  provider reports distinct target identities. It does not unify symlink aliases, prove
+  unchanged bytes, authorize access, or guarantee separation when the provider supplies
+  no identity. `identity` is metadata only: it adds no stats, audit fields, HTTP output,
+  or configuration keys.
 - On a read hit with a non-empty stored `fsVersion`, the current provider version is
   checked first. A non-null equal value verifies the hit; a non-null unequal value
   drops the candidate as stale without a SHA-256 fallback, even when the bytes are
