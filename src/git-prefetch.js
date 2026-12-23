@@ -33,6 +33,10 @@ export function createGitPrefetcher({
     cancel(sessionId);
     const target = (candidates ?? []).find((candidate) => candidate?.capability === 'git.log');
     if (!target) return;
+    const requestedLimit =
+      Number.isInteger(target.arguments?.limit) && target.arguments.limit >= 1 && target.arguments.limit <= 50
+        ? target.arguments.limit
+        : 20;
     const agent = getAgent?.(sessionId);
     if (!agent || !tools || !workingDirectory) return;
 
@@ -48,13 +52,13 @@ export function createGitPrefetcher({
       },
       { once: true },
     );
-    void run(sessionId, agent, signal, controller).catch(() => {
+    void run(sessionId, agent, signal, controller, requestedLimit).catch(() => {
       const current = active.get(sessionId);
       if (current && current.controller === controller) active.delete(sessionId);
     });
   }
 
-  async function run(sessionId, agent, signal, controller) {
+  async function run(sessionId, agent, signal, controller, limit) {
     const startedAt = now();
     let cwd = null;
     const finish = () => {
@@ -100,7 +104,7 @@ export function createGitPrefetcher({
 
     const args = {
       description: 'Show recent git commits',
-      command: 'git log -20 --oneline',
+      command: `git log -${limit} --oneline`,
     };
     const allowedPlan = planPwshGitLog(args, cwd);
     if (!allowedPlan) {

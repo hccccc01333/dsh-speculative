@@ -93,4 +93,16 @@ test('git.log candidates prefetch through pwsh without log or toolStep', async (
   assert.equal(active.allows({ name: 'pwsh', arguments: { command: 'git status' } }), false);
   assert.equal(active.allows({ name: 'read', arguments: {} }), false);
   assert.equal(prefetcher.stats().ok, 1);
+
+  prefetcher.schedule(
+    { sessionId: 's1', revision: 2, instanceId: 'tab' },
+    [{ id: 'git.log', capability: 'git.log', arguments: { limit: 5 }, confidence: 0.65 }],
+  );
+  await waitFor(() => audit.filter((event) => event.outcome === 'ok').length === 2);
+  assert.equal(executed.length, 2);
+  assert.equal(JSON.parse(executed[1].calls[0].arguments).command, 'git log -5 --oneline');
+  const activeFive = captured[1];
+  assert.equal(activeFive.allows({ name: 'pwsh', arguments: { command: 'git log --oneline -5' } }), true);
+  assert.equal(activeFive.allows({ name: 'pwsh', arguments: { command: 'git log --oneline -20' } }), false);
+  assert.equal(prefetcher.stats().ok, 2);
 });

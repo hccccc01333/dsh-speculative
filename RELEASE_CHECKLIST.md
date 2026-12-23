@@ -7,10 +7,11 @@
 - [x] Open-source docs: `README.md`, `CONTRIBUTING.md`, `CHANGELOG.md`, `SECURITY.md`,
   `docs/ARCHITECTURE.md`, `docs/DETAIL.md`, `docs/ROADMAP.md`, `docs/BENCHMARKS.md`
 - [x] CI workflow `.github/workflows/ci.yml` for `ubuntu-latest` and `windows-latest`, Node 24
-- [x] Full local suite: `node --test "test/*.test.mjs"` → 70 tests, 70 passed, 0 failed
+- [x] Full local suite: `node --test "test/*.test.mjs"` → 71 tests, 71 passed, 0 failed
 - [x] Local DSH install: bundle loaded in the `desktop` profile with `application: applied`
 - [x] Git repository initialized on `main` with an initial commit
 - [x] Whitelisted git-log read cache and draft-driven `pwsh` prefetch, with speculation guards
+- [x] Draft-parsed git-log prefetch limit (integer 1–50, default 20) with a fixed command template
 - [x] Client status readout (`dsh-speculative-status`) over `GET /api/speculative/stats`
 - [x] Read-only `Speculative` dashboard tab in the Plugins page (`plugins.tab`)
 - [x] Adaptive per-session, per-source feedback weighting for file-prefetch candidate selection

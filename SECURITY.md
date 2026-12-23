@@ -33,11 +33,23 @@ draft text.
 - Speculation is allow-listed, not generally read-only or shell-capable. The guard reads
   `speculation.getStore().allows`, defaulting to `read` when no predicate is supplied.
   The three file prefetchers use that default. The dedicated git prefetcher admits only a
-  local `pwsh` call that passes the git-log whitelist and resolves to the same session
-  cwd and `git-log:oneline:20` plan. `tools/pre-execute` denies calls outside the active
-  predicate, converts an `ask` decision into a denial inside speculation, and
-  `approval/request` rejects approval requests from the matching speculative agent scope.
-  Prefetch never opens an approval prompt.
+  `pwsh` call whose arguments pass the git-log whitelist when planned against the captured
+  session cwd and whose parsed plan key equals that job's `allowedPlan.plan.key`
+  (`git-log:oneline:<limit>`, for example `git-log:oneline:20` or `git-log:oneline:5`).
+  `tools/pre-execute` denies calls outside the active predicate, converts an `ask`
+  decision into a denial inside speculation, and `approval/request` rejects approval
+  requests from the matching speculative agent scope. Prefetch never opens an approval
+  prompt.
+- The git-prefetch limit is bounded numeric data, not draft command text.
+  `gitLimitFromText(input)` in `src/intent-rules.js` tries three fixed case-insensitive
+  patterns in order, adopts only a captured integer 1–50, and otherwise defaults to 20;
+  `deriveCandidates` emits it as the `git.log` candidate's `arguments.limit`. The
+  prefetcher reads the first `git.log` candidate and uses its limit only when it is an
+  integer 1–50, otherwise falling back to 20. It builds the command solely from the fixed
+  template `git log -${limit} --oneline` with description `Show recent git commits`;
+  draft text is never concatenated into or executed as a command. Only the whitelisted
+  `--oneline` plus one-limit shape can be prefetched or cached, and a model call with a
+  different limit does not hit the prefetch entry.
 - Speculative calls omit `log` and `toolStep`, so they never add events to a Session.
 - Cached read entries are scoped by session, tool definition fingerprint, normalized
   path, and canonical arguments, and hold a deep-frozen structured value where cloning
@@ -155,7 +167,7 @@ draft text.
   `weight(source, sessionId)` read it, defaulting to `0.5`/`1.0` without data;
   `delete(sessionId)` removes the entire session bucket. `agent/disposed` calls
   `feedback.delete(agent.id)`, so disposed sessions no longer contribute to memory or
-  stats. Only successful stores (including git command stores written by the fixed git
+  stats. Only successful stores (including git command stores written by the template-built git
   prefetcher), non-speculative real read cache hits, and non-speculative git command
   hits update counters in that session; hits inside `speculation.run` and ordinary real
   read cache writes do not. Feedback callback errors are swallowed and cannot change a
@@ -164,7 +176,7 @@ draft text.
   data) affect only draft/sequence/stream file-prefetch candidate selection after a
   fixed `0.35` filter, using `feedback.weight(source, snapshot?.sessionId)`; they do
   not alter candidate `confidence`, draft responses, cache/HEAD verification, the
-  speculation allow-list, or the fixed git prefetcher. The stats `feedback` object
+  speculation allow-list, or the template-built git prefetcher. The stats `feedback` object
   aggregates `stored` and `hits` across active sessions, recomputes score/weight from
   those totals, and contains only source labels and counts/derived values. It exposes no
   session/user identifiers, paths, draft text, commands, or payloads. Its aggregate
@@ -213,5 +225,6 @@ controls are not implemented; the shipped dashboard surface is limited to the re
 `Speculative` tab in the Plugins page. Process sandboxing is also not implemented.
 Persistent or learned feedback models and cross-session learned policies are out of scope;
 the in-memory per-session, per-source weighting is heuristic. The only speculative actions
-are `read` and the fixed whitelisted git-log plan. See [README.md](README.md) and
+are `read` and the template-built whitelisted git-log plan for its job's validated limit.
+See [README.md](README.md) and
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the exact boundaries.

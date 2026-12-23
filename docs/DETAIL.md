@@ -157,7 +157,7 @@ A successful parse returns exactly:
 { "kind": "git.log", "limit": 20, "oneline": true, "key": "git-log:oneline:20" }
 ```
 
-The key normalizes token order and limit spelling (`-20`, `-n 20`, `--max-count=20`) and ignores whether the optional `HEAD` was written. `description` and any other non-semantic `pwsh` argument fields are not read by the parser. Changing the limit produces a different key and therefore a different cache plan.
+The key normalizes token order and limit spelling (`-20`, `-n 20`, `--max-count=20`) and ignores whether the optional `HEAD` was written. `description` and any other non-semantic `pwsh` argument fields are not read by the parser. Changing the limit produces a different key and therefore a different cache plan. These parser examples describe the command cache and `planPwshGitLog`; draft `git.log` limit extraction and its prefetch template are separate and documented in section 2.4.
 
 Examples that parse: `git log -20 --oneline`, `git log --oneline -n 20`, `git log --oneline --max-count=5`, `git log --oneline -5 HEAD`, `git log HEAD --oneline -n 5`.
 Examples that return `null`: `git log --oneline` (no limit), `git log -20` (no `--oneline`), `git log --oneline --graph -20`, `git log --oneline -0`, `git log --oneline -51`, `git log --oneline -20 -n 10`, `git -C repo log --oneline -20`, `git status --oneline -20`, `git log --oneline -20; rm -rf .`.
@@ -247,31 +247,36 @@ The example shows only identifying fields; the actual `value` is the whole struc
 
 ### 2.4 Git draft prefetch eligibility and execution
 
-`createGitPrefetcher` is created only when `prefetchEnabled` and `gitPrefetchEnabled` are both true. Its constructor receives `tools`, `getAgent`, `workingDirectory`, `audit`, `timeoutMs` (from `prefetchTimeoutMs`), `now`, and `gitHeadFn` (defaults to `gitHead`). Internally it has `active: Map<sessionId, { controller }>`, a sequence number for call ids, and counters `scheduled`, `ok`, `failed`, `skipped`, `cancelled`, `stale`, `error`.
+`createGitPrefetcher` is created only when `prefetchEnabled` and `gitPrefetchEnabled` are both true. Its constructor receives `tools`, `getAgent`, `workingDirectory`, `audit`, `timeoutMs` (from `prefetchTimeoutMs`), `now`, and `gitHeadFn` (defaults to `gitHead`). Internally it has `active: Map<sessionId, { controller }>`, a sequence number for call ids, and counters `scheduled`, `ok`, `failed`, `skipped`, `cancelled`, `stale`, `error`. It does not parse draft text: section 4.2 documents `gitLimitFromText(input)` and the numeric `arguments.limit` already present on the derived `git.log` candidate. `schedule` consumes only that candidate argument, accepting an integer 1–50 or falling back to 20.
 
 `schedule(snapshot, candidates)`:
 
 1. Requires non-empty string `snapshot.sessionId`. Otherwise returns without changing counters.
 2. Calls `cancel(sessionId)` first. If an active job exists for that session, it is deleted from `active` and its controller is aborted.
 3. Finds the first candidate with `candidate?.capability === 'git.log'`. If none exists, returns.
-4. Gets `agent = getAgent(sessionId)`. If `agent`, `tools`, or `workingDirectory` is absent, returns without scheduling.
-5. Creates an `AbortController`; stores `{ controller }` under `sessionId`; increments `scheduled`; builds `AbortSignal.any([controller.signal, AbortSignal.timeout(timeoutMs)])`; registers a one-shot `abort` listener that deletes the active entry if it is still this controller; starts `run(...)` without awaiting. The listener removes the entry immediately on manual cancellation or composite timeout, even if `run` has not unwound. No audit event is emitted at scheduling time.
-6. `run` catches its own outer error only to remove the active entry if it is still current.
+4. For that found target, computes `requestedLimit = (Number.isInteger(target.arguments?.limit) && target.arguments.limit >= 1 && target.arguments.limit <= 50) ? target.arguments.limit : 20`. A missing, `undefined`, non-integer, string, or out-of-range value falls back to 20.
+5. Gets `agent = getAgent(sessionId)`. If `agent`, `tools`, or `workingDirectory` is absent, returns without scheduling.
+6. Creates an `AbortController`; stores `{ controller }` under `sessionId`; increments `scheduled`; builds `AbortSignal.any([controller.signal, AbortSignal.timeout(timeoutMs)])`; registers a one-shot `abort` listener that deletes the active entry if it is still this controller; starts `run(sessionId, agent, signal, controller, requestedLimit)` without awaiting. The listener removes the entry immediately on manual cancellation or composite timeout, even if `run` has not unwound. No audit event is emitted at scheduling time.
+7. `run` catches its own outer error only to remove the active entry if it is still current.
 
-The fixed tool call is:
+`run(sessionId, agent, signal, controller, limit)` builds the tool call from this fixed template, with `limit` bound to the job's validated integer:
 
-```json
-{
-  "type": "tool-call",
-  "id": "spec_git_<sequence>_<timestamp>",
-  "name": "pwsh",
-  "arguments": "{\"description\":\"Show recent git commits\",\"command\":\"git log -20 --oneline\"}"
-}
+```js
+const args = {
+  description: 'Show recent git commits',
+  command: `git log -${limit} --oneline`,
+};
+const call = {
+  type: 'tool-call',
+  id: `spec_git_${sequence}_${Date.now()}`,
+  name: 'pwsh',
+  arguments: JSON.stringify(args),
+};
 ```
 
-The actual `arguments` field is a JSON string; the decoded object has exactly `description: 'Show recent git commits'` and `command: 'git log -20 --oneline'`. `run` first obtains `cwd = await workingDirectory.ensure(agent, signal)` (a failure sets cwd `null`). If the composite signal is aborted, it reports `cancelled` with elapsed `ms` and no target and finishes. If cwd is not a non-empty string, it reports `skipped` with `reason: 'no-cwd'` and finishes.
+The decoded arguments have exactly `description: 'Show recent git commits'` and `command` from `git log -${limit} --oneline`. The template always includes `--oneline` and one limit; `limit` is an integer 1–50 or the fallback 20 and is never draft text. For example, `limit = 20` produces `git log -20 --oneline`, and `limit = 5` produces `git log -5 --oneline`. `run` first obtains `cwd = await workingDirectory.ensure(agent, signal)` (a failure sets cwd `null`). If the composite signal is aborted, it reports `cancelled` with elapsed `ms` and no target and finishes. If cwd is not a non-empty string, it reports `skipped` with `reason: 'no-cwd'` and finishes.
 
-It then reads `head = await gitHeadFn(cwd, signal)`. An abort reported after that call becomes `cancelled` with `target` (12-hex SHA-256 of cwd) and `ms`. A falsy head reports `skipped` with `reason: 'not-a-git-worktree'` and `target`. It requires `tools.get('pwsh', agent)` to exist with `name === 'pwsh'`; otherwise it reports `skipped` with `reason: 'no-pwsh-tool'` and `target`. It recomputes the fixed arguments' plan with `planPwshGitLog(args, cwd)`; failure reports `skipped` with `reason: 'plan-rejected'` and `target`.
+It then reads `head = await gitHeadFn(cwd, signal)`. An abort reported after that call becomes `cancelled` with `target` (12-hex SHA-256 of cwd) and `ms`. A falsy head reports `skipped` with `reason: 'not-a-git-worktree'` and `target`. It requires `tools.get('pwsh', agent)` to exist with `name === 'pwsh'`; otherwise it reports `skipped` with `reason: 'no-pwsh-tool'` and `target`. It computes `allowedPlan = planPwshGitLog(args, cwd)` for the template-built arguments; failure reports `skipped` with `reason: 'plan-rejected'` and `target`. The job's plan key is then the dynamic `git-log:oneline:${limit}` (20 for a default job, 5 for a limit-5 job).
 
 Execution is wrapped as:
 
@@ -287,7 +292,7 @@ speculation.run(
 );
 ```
 
-There is no `log`, `toolStep`, or `maxParallelToolCalls` option on this git `tools.execute` call. The `allows` closure uses the same `cwd` captured for the job and the fixed plan key `git-log:oneline:20`; `planPwshGitLog` still applies argument rejection, the whitelist, and lexical workdir containment. A `read` call or any other tool is not allowed in this scope.
+There is no `log`, `toolStep`, or `maxParallelToolCalls` option on this git `tools.execute` call. The `allows` closure uses the same `cwd` captured for the job and compares the parsed plan key with the job's `allowedPlan.plan.key`, namely `git-log:oneline:${limit}` (`git-log:oneline:20` for a default job or `git-log:oneline:5` for a limit-5 job). This is not a hard-coded 20: the expected key follows the job's validated limit. `planPwshGitLog` still applies argument rejection, the whitelist, and lexical workdir containment. A `read` call or any other tool is not allowed in this scope. A model call with a different limit parses to a different plan key and therefore does not hit the prefetched entry in the command cache; the prefetch scope's `allows` admits only the job's key.
 
 Outcome reporting after `tools.execute`:
 
@@ -305,7 +310,7 @@ The two executable speculative paths are:
 | Source | Scope `allows` | `tools.execute` options |
 |---|---|---|
 | Draft/sequence/stream file prefetch | Default: `exec.name === 'read'` | `{ calls, signal, maxParallelToolCalls: 1, agent }`; no `log`/`toolStep` |
-| Git draft prefetch | `exec.name === 'pwsh'` and parsed same-cwd plan key equals `git-log:oneline:20` | `{ calls, signal, agent }`; no `log`/`toolStep` |
+| Git draft prefetch | `exec.name === 'pwsh'` and `planPwshGitLog(exec.arguments, cwd)?.plan.key === allowedPlan.plan.key` (the job's dynamic `git-log:oneline:<limit>`) | `{ calls, signal, agent }`; no `log`/`toolStep` |
 
 When the guard sees no `allows` function it falls back to `exec.name === 'read'`. Allowed calls still go through `next()`; an `ask` result is converted to a denial. Nothing in either scope can request approval. The git command cache wrapper is separate: it is registered only when both `prefetchEnabled` and `gitPrefetchEnabled` are true, and real local `pwsh` calls reach it on the ordinary `tools/execute` path, where its own whitelist/both-gates/realpath/HEAD/size/foreground checks decide whether to serve or store.
 
@@ -419,11 +424,34 @@ A path scanner recognizes Windows drive paths beginning `[A-Za-z]:\`, Unix-style
 
 1. If `project` or `git`: add `workspace.resolve` with `{}` and confidence `0.5`.
 2. If `project`: add `files.list` with `{ path: '.' }` and confidence `0.5`.
-3. If `git`: add `git.log` with `{ limit: 20 }` and confidence `0.65` when `recent` is true, else `0.55`.
+3. If `git`: add `git.log` with `{ limit: gitLimitFromText(input) }` and confidence `0.65` when `recent` is true, else `0.55`.
 4. For each detected path (up to two): add `file.read` with `{ path }` and confidence `0.7`.
 5. If `search` is true and no path was detected and `git` is false: add `files.search` with `{ query: input.slice(0, 80) }` and confidence `0.4`.
 
-Every candidate in this list carries `source: 'rule'`. The list is deduplicated by `id` plus serialized arguments, sorted by descending confidence, and sliced to 3. Candidate `id` equals the capability name for every rule; multiple `file.read` candidates are distinguished by their arguments. `deriveCandidates` only produces metadata: the `git.log` arguments `{ limit: 20 }` are not executed as an arbitrary task, and the prefetcher issues only its fixed command.
+Every candidate in this list carries `source: 'rule'`. The list is deduplicated by `id` plus serialized arguments, sorted by descending confidence, and sliced to 3. Candidate `id` equals the capability name for every rule; multiple `file.read` candidates are distinguished by their arguments. `deriveCandidates` only produces metadata: the `git.log` arguments `{ limit: <parsed 1..50, default 20> }` are a numeric hint, not command text or an arbitrary task. The dedicated prefetcher reads that bounded integer and issues only the fixed template from section 2.4. All other candidate rules and confidences are unchanged.
+
+#### 4.2.1 `gitLimitFromText(input)` bound extraction
+
+`gitLimitFromText` is an internal, non-exported helper called by `deriveCandidates` after `intentSignals` has produced the trimmed input string. It holds `GIT_LIMIT_PATTERNS` as three fixed, case-insensitive regular expressions, tried in this order:
+
+```regex
+(?:最近|近期|recent|latest|last)\s*(\d{1,2})\s*(?:条|次|个)?\s*(?:提交|commits?|revisions?)
+(?:前|first|top|last)\s*(\d{1,2})\s*(?:条|个)?\s*(?:提交|commits?)
+\bgit\s+log\b[^\r\n]*?(?:-n\s*|-)(\d{1,2})\b
+```
+
+For each pattern, `pattern.exec(input)` is called once. If it matches, `value = Number(match[1])`; the value is returned only when `Number.isInteger(value) && value >= 1 && value <= 50`. A pattern that does not match or captures an out-of-range value does not stop extraction; the next pattern is tried, and the helper returns `20` after the loop if no valid value was found. The third pattern recognizes `git log` followed on the same line by `-n <n>` or `-<n>` (its `[^\r\n]*?` tail cannot cross a line break), not `--max-count=<n>`. No draft substring is passed to a shell or command planner.
+
+Examples:
+
+| Draft text | Extracted `arguments.limit` | Reason |
+|---|---:|---|
+| `最近 5 条提交有什么问题` | 5 | First pattern captures 5. |
+| `last 10 commits` | 10 | First pattern captures 10. |
+| `git log -n 7` | 7 | Third pattern captures 7. |
+| `最近的提交` | 20 | No numeric match. |
+| `最近 99 条提交` | 20 | Captured 99 is above 50. |
+| `git log -0` | 20 | Captured 0 is below 1. |
 
 ### 4.3 Historical candidates
 
@@ -455,7 +483,7 @@ Task id is `capability + '|' + canonicalArgs(arguments ?? {})`. For every task r
 
 If any task has capability `workspace.resolve`, every `files.list` and `git.log` task receives `dependencies: [workspaceTaskId]`. No other dependencies are synthesized. `summarizeGraph` then maps each stored task id, in stored order, to `t1`, `t2`, …; branch `tasks` and task `dependencies` are remapped to the same opaque ids. The response contains only those opaque ids, branch ids/probabilities, and task `capability`, `probability`, `branches`, `dependencies`; it never contains internal `capability|canonicalArgs` ids, task arguments, draft queries, or raw paths.
 
-The graph is descriptive only. Neither `status: 'planned'` nor any branch/task is consumed by an executor. `file.read` candidates can enter file prefetch; a `git.log` candidate separately triggers the fixed git prefetch. `workspace.resolve`, `files.list`, and `files.search` never execute.
+The graph is descriptive only. Neither `status: 'planned'` nor any branch/task is consumed by an executor. `file.read` candidates can enter file prefetch; a `git.log` candidate separately triggers the template-built git prefetch with its validated numeric limit. `workspace.resolve`, `files.list`, and `files.search` never execute.
 
 ## 6. Adaptive feedback reference
 
@@ -522,7 +550,7 @@ The candidate `source` tag is internal metadata. Draft candidate summaries and d
 | Any cache hit inside `speculation.run` | Served and counted in `reuse.exactHits`/`rangeHits` normally, but `onHit` is not called. Speculative prefetch reads do not train feedback. |
 | Ordinary real `read` miss or non-speculative real read writing its own result | `remember` is called with `source = null`; the cache may be populated, but there is no prediction source and no `onStore`. A later hit on such an entry also finds no `entry.source` and reports no feedback. |
 | Git command-cache `command-hit` | Outside speculation, `onHit('git', agentId)` runs after `store.hit` and audit. Inside speculation, the command can hit but feedback is not called. |
-| Git command-cache `command-store` | After a successful add and `command-store` audit, `onStore('git', agentId)` runs. This callback has no speculation guard, so a command store produced by the fixed git prefetcher running inside speculation is counted under `git` in that agent's session. |
+| Git command-cache `command-store` | After a successful add and `command-store` audit, `onStore('git', agentId)` runs. This callback has no speculation guard, so a command store produced by the template-built git prefetcher running inside speculation is counted under `git` in that agent's session. |
 | Stale drops, misses, failed prefetches, errors, command stale drops | No feedback increment. |
 | `onHit`/`onStore` callback throws | `src/reuse.js` and `src/git-reuse.js` catch the callback error at the call site. The served value or real tool result, cache operation, and audit behavior are unchanged. |
 
@@ -552,7 +580,7 @@ The snapshot carrying `sessionId` is the draft's own session for draft prefetch,
 
 Example: in session `s1`, `history` has `stored = 10, hits = 0`, so `score = 1/12 = 0.083333…` and `weight = 0.583333…`; a history candidate with fixed confidence `0.55` has weighted confidence `0.55 × 0.583333… = 0.320833…`, below `0.35`, and is filtered for `s1`. In session `s2`, the same source has no data, so weight `1.0` applies and a `0.55` history candidate survives there. A rule candidate with `confidence = 0.6` and no data in its session has weight `1.0` and weighted confidence `0.6`. Weighting changes selection and order only: it does not rewrite `candidate.confidence`, stored draft candidates, draft HTTP `candidates[].confidence`, intent-graph probabilities, cache verification, or real tool results. Sequence predictions still have to pass the static n-gram `sequenceMinCount`/`sequenceMinConfidence` gates before their fixed predicted confidence is weighted; stream candidates start at fixed `0.75`.
 
-The dedicated git prefetcher does not receive `candidateWeight` or `minWeightedConfidence`. It cancels the prior session job, takes the first `git.log` candidate as before, and runs the single fixed `git log -20 --oneline` plan. `feedback.weight('git', sessionId)` is never consulted for git selection; `git` stores and hits are recorded in the corresponding session bucket for aggregate observability and future experimentation.
+The dedicated git prefetcher does not receive `candidateWeight` or `minWeightedConfidence`. It cancels the prior session job, takes the first `git.log` candidate, reads its integer `arguments.limit` in 1–50 or falls back to 20, and runs the single fixed-template `git log -${limit} --oneline` plan. `feedback.weight('git', sessionId)` is never consulted for git selection; `git` stores and hits are recorded in the corresponding session bucket for aggregate observability and future experimentation.
 
 ### 6.5 Stats aggregation and limits
 
@@ -624,6 +652,8 @@ The dedicated `createGitPrefetcher` has counters exposed as `stats.gitPrefetch`:
 | `active` (stats only) | Current number of active git-prefetch jobs | Not an outcome; at most one per session. |
 
 A throw from `tools.execute` reports `cancelled` when the composite signal is aborted, otherwise `error`; in both cases the reason is the thrown error's `name` when available, else `'error'`. Target is computed from the current `cwd`, or from `''` if no cwd was resolved yet; outcomes that provide no target omit the field. Only `scheduled` and one terminal outcome are counted for a started job; scheduling that returns early due to missing session/target/agent/tools/workingDirectory does not increment `scheduled`.
+
+The job limit is resolved before these outcomes are possible: the first `git.log` candidate's `arguments.limit` selects it only when it is an integer 1–50; a missing, non-integer, or out-of-range value silently falls back to 20 and does not cause `skipped` or `plan-rejected`. The template always uses `--oneline` with that one limit. A later model call with a different limit does not hit the prefetched cache entry.
 
 `ms` is elapsed wall time from just before `workingDirectory.ensure` at the start of `run`. The timeout uses `prefetchTimeoutMs` via `AbortSignal.timeout`. A timeout aborts the composite signal, not the manual controller. The abort listener removes the active entry immediately (if the controller is still current), even if `run` has not unwound. A throw while the composite signal is aborted reports `cancelled`; a normal return while either the manual controller or composite signal is aborted reports `stale` (not `ok`). Thus a timeout can end as `cancelled` (throw path), `stale` (normal return path), or `error`/`failed` depending on where execution stops before observing abort. The finish step and abort listener both check controller identity so an old job cannot delete a newer active entry.
 
@@ -747,7 +777,7 @@ Store/hit/stale audit events from an ordinary real `read` call are distinct from
 
 - Reuse (read): local execution host only; `read` only; strict argument keys `file_path`/`offset`/`limit` (extra keys pass through ineligible); session-private; in-memory only; entries store streaming SHA-256 `version`, provider `fsVersion` (string or `null`), and provider `identity` (non-empty target-key string or `null`; absent on legacy entries). After `sameCanonicalPath`, a candidate with a non-empty stored `identity` is compared against the requested path's provider identity, resolved once per lookup through call-local `identities`; a non-null mismatch skips the candidate without drop, `staleDrops`, or audit, while `null`/callback absence/legacy identity falls back to the original checks. Identity is not content proof, symlink canonicalization, or authorization; it guards the Windows lowercased lookup-bucket collision under the stated conditions and adds no stats/audit/config/response fields. Hit verification is provider-first when `fsVersion` is non-empty and the optional Host callback yields a non-null current version: equality passes, non-null mismatch is stale/dropped without hash fallback; no usable provider version falls back to bounded streaming SHA-256 against `version`. For live store population, an ordinary real `read` miss samples a pre-read guard after lookup misses and before `next()`: provider version first, otherwise a regular-file `{ size, mtimeMs, ctimeMs }` stat; ordinary errors yield `null`, and abort propagates and bypasses caching. `remember` always computes SHA-256 and rejects before adding on a null digest. When post-read `beforeProvider` is non-null, it rejects on a mismatch with a present non-null pre-read `guard.beforeVersion`, on a pre-read stat guard mismatch with current stat in the cross-mode case, or when post-digest `afterProvider` differs from `beforeProvider`; only a matching non-null pair stores `fsVersion: beforeProvider`. When `beforeProvider` is null, it uses a present pre-read stat or an after-read stat as `baseline`, rejects a baseline mismatch when non-null after digest, and stores `fsVersion: null` with SHA-256 fallback on success. Prefetch writes via `recordResult` have no pre-read guard and check only a non-null after-read provider/stat baseline through post-digest, so changes during the prefetched read itself are not covered. Stat guards detect only `size`/`mtimeMs`/`ctimeMs` changes and are not content proof; the guard narrows the race window but does not eliminate all filesystem TOCTOU. Guard rejection only skips caching; it does not alter the tool result, audit shape, stats fields, configuration, or version. One provider lookup and one fallback digest at most per canonical path per lookup through local `Map`s. Provider FsVersion is DSH's stale-guard contract, not content-hash proof; erroneous/stale provider versions are a DSH fs contract issue. Normalized path matching without realpath/symlink unification; TTL fixed from insertion; entries above size/value caps rejected; stored value is a deep-frozen `structuredClone` when cloning succeeds; speculative `hit`/`stale` audit uses hashed `target`; agent disposal drops entries without staleDrops; no new stats fields or config keys.
 - Git command cache: local `pwsh` only; created/registered only when both `prefetchEnabled` and `gitPrefetchEnabled`; one explicit `git log --oneline` whitelist with limit 1–50 and optional `HEAD`; workdir lexical containment then cwd/workdir realpath containment and planned-path-key match (rejects symlink/alias workdirs); rejects background, explicit timeout, sandbox permissions, and justification; session + pwsh definition fingerprint + canonical plan/workdir key + HEAD identity; HEAD checked after realpath gate before lookup and again after execution; only foreground exit-zero self-contained results within `maxValueChars` serialized UTF-8 bytes; stored value is a deep-frozen clone where cloning succeeds; bounded by `maxCommandEntries` and `commandTtlMs`; no raw command/output audit; version is HEAD only; does not use the read `fsVersion` callback; disposal drops entries without staleDrops.
-- Git prefetch: requires both `prefetchEnabled` and `gitPrefetchEnabled`, a plain draft with `git.log`, a session cwd that is a readable git worktree, and a `pwsh` definition. One fixed `git log -20 --oneline` call; same-cwd same-plan `pwsh` is the only allowed tool in its scope; one active job per session; timeout/cancellation/disposal apply; local only; no session events.
+- Git prefetch: requires both `prefetchEnabled` and `gitPrefetchEnabled`, a plain draft with `git.log`, a session cwd that is a readable git worktree, and a `pwsh` definition. `schedule` takes the first `git.log` candidate's `arguments.limit` when it is an integer 1–50, otherwise 20; `run(..., limit)` builds the only command from the fixed template `git log -${limit} --oneline`, never from draft text. The command still contains `--oneline` plus one validated limit; a model call with a different limit does not hit the prefetch. `allows` requires `exec.name === 'pwsh'` and `planPwshGitLog(exec.arguments, cwd)?.plan.key === allowedPlan.plan.key`, the job's dynamic `git-log:oneline:<limit>` planned against captured cwd, and no other tool is allowed in the scope. One active job per session; timeout/cancellation/disposal apply; local only; no session events.
 - Draft: memory-only, bounded session/text; same-instance `revision` ordering and idempotency unchanged; cross-instance ordering uses Client `instanceStartedAt = Date.now()` captured when the page module loads. The Host accepts only finite non-negative numbers and floors them, otherwise stores `null`. A different instance with both timestamps numeric and a strictly earlier incoming value is rejected as `stale-instance` with HTTP 200 `{ "ok": false, "reason": "stale-instance" }`, record untouched; equality or later may replace, and missing/`null` on either side permits the old different-instance replacement. Timestamps are client-generated, same-origin ordering heuristics, not authentication; clock skew, backwards clock adjustments, or same-millisecond ties can let an older actual page replace a newer one. `instanceStartedAt` is stored in memory only and is not echoed in responses, audit, or stats. Text-free outputs; no cursor or IME state; rule keywords and path patterns only; identical repeat returns stored candidates/graph without recomputation, audit, or callback. Graph response tasks/branches/dependencies use opaque `t1…` ids and never expose draft query/path text or internal task keys. Disposal clears the session record.
 - Graph: fixed probabilities, planned tasks, no execution, no scheduler, no learning. `git.log` prefetch is candidate-driven, not graph-driven.
 - File prefetch: `file.read` only from draft, n-gram, and stream sources; lexical cwd containment plus `fs.realpath` containment of cwd/target (nonexistent/unreadable targets skipped; cwd realpath failure `realpath-failed`); no writes, git, list, search, MCP, Skills, or network; best-effort; can waste work on hints the model never uses; abort listener removes active entries on timeout/cancellation; thrown while aborted → `cancelled`, normal returned after abort → `stale`.

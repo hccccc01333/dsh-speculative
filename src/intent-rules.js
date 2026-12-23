@@ -12,6 +12,12 @@ const CONTINUE_PATTERN = /(?:继续|接着|下一步|然后|再看|再检查|刚
 const FILE_PATTERN =
   /(?:[A-Za-z]:\\[^\s"'`<>|]+|\/(?:[\w.-]+\/)+[\w.-]+\.\w+|(?:[\w.-]+\/)*[\w.-]+\.(?:js|mjs|cjs|ts|tsx|jsx|json|md|py|go|rs|java|kt|kts|toml|ya?ml|txt|sh|ps1|css|html|vue|svelte))/gi;
 
+const GIT_LIMIT_PATTERNS = [
+  /(?:最近|近期|recent|latest|last)\s*(\d{1,2})\s*(?:条|次|个)?\s*(?:提交|commits?|revisions?)/i,
+  /(?:前|first|top|last)\s*(\d{1,2})\s*(?:条|个)?\s*(?:提交|commits?)/i,
+  /\bgit\s+log\b[^\r\n]*?(?:-n\s*|-)(\d{1,2})\b/i,
+];
+
 function dedupe(candidates) {
   const seen = new Set();
   const out = [];
@@ -36,6 +42,16 @@ export function intentSignals(text) {
   };
   const paths = [...new Set(input.match(FILE_PATTERN) ?? [])].slice(0, 2);
   return { input, flags, paths };
+}
+
+function gitLimitFromText(input) {
+  for (const pattern of GIT_LIMIT_PATTERNS) {
+    const match = pattern.exec(input);
+    if (!match) continue;
+    const value = Number(match[1]);
+    if (Number.isInteger(value) && value >= 1 && value <= 50) return value;
+  }
+  return 20;
 }
 
 export function deriveCandidates(text) {
@@ -68,7 +84,7 @@ export function deriveCandidates(text) {
       id: 'git.log',
       capability: 'git.log',
       title: '读取 Git 历史',
-      arguments: { limit: 20 },
+      arguments: { limit: gitLimitFromText(input) },
       confidence: flags.recent ? 0.65 : 0.55,
       source: 'rule',
     });

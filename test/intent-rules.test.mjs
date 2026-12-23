@@ -40,3 +40,13 @@ test('the same candidate is never emitted twice', () => {
   const keys = candidates.map((item) => `${item.id}:${JSON.stringify(item.arguments)}`);
   assert.equal(new Set(keys).size, keys.length);
 });
+
+test('git.log candidate limit follows an explicit bounded count', () => {
+  const findGit = (text) => deriveCandidates(text).find((item) => item.id === 'git.log');
+  assert.equal(findGit('最近 5 条提交有什么问题').arguments.limit, 5);
+  assert.equal(findGit('last 10 commits').arguments.limit, 10);
+  assert.equal(findGit('git log -n 7').arguments.limit, 7);
+  assert.equal(findGit('最近的提交').arguments.limit, 20);
+  assert.equal(findGit('最近 99 条提交').arguments.limit, 20);
+  assert.equal(findGit('git log -0').arguments.limit, 20);
+});
