@@ -3,6 +3,7 @@ import { canonicalArgs, isReadArgs, isReadValue, projectReadValue } from './deri
 import { sha256Text } from './hash.js';
 import { fileDigest as defaultFileDigest } from './version.js';
 import { speculation } from './prefetch.js';
+import { stat as fsStat } from 'node:fs/promises';
 
 export function definitionFingerprint(definition) {
   return sha256Text(
@@ -59,6 +60,27 @@ export function createReuseService({
       if (exec.signal?.aborted) throw error;
       return null;
     }
+  }
+
+  async function fileStatGuard(exec, filePath) {
+    try {
+      const info = await fsStat(filePath);
+      if (!info.isFile()) return null;
+      return { size: info.size, mtimeMs: info.mtimeMs, ctimeMs: info.ctimeMs };
+    } catch (error) {
+      if (exec.signal?.aborted) throw error;
+      return null;
+    }
+  }
+
+  function sameStat(a, b) {
+    return Boolean(
+      a &&
+        b &&
+        a.size === b.size &&
+        a.mtimeMs === b.mtimeMs &&
+        a.ctimeMs === b.ctimeMs,
+    );
   }
 
   async function absolutePathFor(exec, filePath) {
@@ -165,7 +187,16 @@ export function createReuseService({
     return null;
   }
 
-  async function remember(exec, args, schemaId, agentId, result, auditStore = true, source = null) {
+  async function remember(
+    exec,
+    args,
+    schemaId,
+    agentId,
+    result,
+    auditStore = true,
+    source = null,
+    guard = null,
+  ) {
     if (!result || result.isError !== false) return false;
     if (result.concludesTurn === true) return false;
     if ((result.additionalContexts?.length ?? 0) > 0) return false;
@@ -183,12 +214,29 @@ export function createReuseService({
     if (bytes > maxValueChars) return false;
 
     const beforeProvider = await providerVersion(exec, value.path);
-    const version = await digest(exec, value.path);
-    if (version === null) return false;
+    let version = null;
     let storedFsVersion = null;
     if (beforeProvider !== null) {
+      if (guard?.beforeVersion !== null && guard?.beforeVersion !== undefined) {
+        if (beforeProvider !== guard.beforeVersion) return false;
+      } else if (guard?.beforeStat) {
+        const nowStat = await fileStatGuard(exec, value.path);
+        if (!sameStat(guard.beforeStat, nowStat)) return false;
+      }
+      version = await digest(exec, value.path);
+      if (version === null) return false;
       const afterProvider = await providerVersion(exec, value.path);
-      if (afterProvider === beforeProvider) storedFsVersion = beforeProvider;
+      if (afterProvider !== beforeProvider) return false;
+      storedFsVersion = beforeProvider;
+    } else {
+      const baseline = guard?.beforeStat ?? (await fileStatGuard(exec, value.path));
+      if (guard?.beforeStat && !sameStat(guard.beforeStat, baseline)) return false;
+      version = await digest(exec, value.path);
+      if (version === null) return false;
+      if (baseline !== null) {
+        const afterStat = await fileStatGuard(exec, value.path);
+        if (!sameStat(baseline, afterStat)) return false;
+      }
     }
 
     store.add({
@@ -250,9 +298,23 @@ export function createReuseService({
     }
     if (served !== null) return served;
 
+    let beforeVersion = null;
+    let beforeStat = null;
+    try {
+      beforeVersion = await providerVersion(exec, normalizedArgs.file_path);
+      if (beforeVersion === null) {
+        beforeStat = await fileStatGuard(exec, normalizedArgs.file_path);
+      }
+    } catch (error) {
+      if (exec.signal?.aborted) return next();
+    }
+
     const result = await next();
     try {
-      await remember(exec, normalizedArgs, schemaId, agentId, result, !speculative);
+      await remember(exec, normalizedArgs, schemaId, agentId, result, !speculative, null, {
+        beforeVersion,
+        beforeStat,
+      });
     } catch {
       // Cache population must never change a tool call's outcome.
     }

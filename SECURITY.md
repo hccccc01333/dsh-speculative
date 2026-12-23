@@ -43,11 +43,47 @@ draft text.
   or the current provider value is `null` does lookup fall back to the bounded
   streaming digest (64 KiB chunks; `stat` and cumulative byte checks against
   `maxFileBytes`) compared with `version`. `remember` always computes SHA-256 before a
-  store; it samples the provider version before digest and, only if that sample is
-  non-null, again after digest. `fsVersion` is stored only when both non-null samples
-  are equal, otherwise it is `null`. Provider FsVersion is DSH's filesystem
-  stale-guard contract, not a content-hash proof; a provider returning an erroneous or
-  stale version is a DSH fs contract issue. Multiple candidates for one canonical path
+  store and writes it as `version`. Freshness checks for store population work as
+  follows:
+  - On an ordinary real `read` miss, `handle` samples a pre-read guard after lookup
+    misses and before `next()`: `beforeVersion = await providerVersion(exec, normalizedArgs.file_path)`;
+    if that is `null`, it sets
+    `beforeStat = await fileStatGuard(exec, normalizedArgs.file_path)`. The stat guard
+    accepts only regular files and captures `{ size, mtimeMs, ctimeMs }`; ordinary
+    stat errors yield `null`, and abort is propagated by the helper, making `handle`
+    bypass caching and call `next()`. `handle` passes `{ beforeVersion, beforeStat }`
+    to `remember`.
+  - `remember` first samples `beforeProvider = await providerVersion(exec, value.path)`.
+    If non-null, a pre-read `guard.beforeVersion` that is present and non-null must
+    equal it; in the rare
+    case where the pre-read provider sample was `null` but `guard.beforeStat` was
+    captured, `remember` stats `value.path` now and requires `sameStat`. It then
+    computes a mandatory non-null digest. After digest it samples `afterProvider`
+    and requires `afterProvider === beforeProvider`; any mismatch returns `false`
+    before caching. Only then is `fsVersion` stored as `beforeProvider`.
+  - If `beforeProvider` is `null`, it sets
+    `baseline = guard?.beforeStat ?? await fileStatGuard(exec, value.path)`. A present
+    `guard.beforeStat` must satisfy `sameStat` against `baseline`; otherwise reject.
+    It computes a mandatory non-null digest. When `baseline` is non-null, it stats
+    `value.path` again after digest and rejects unless
+    `sameStat(baseline, afterStat)`; on success the record stores `fsVersion: null`
+    and its SHA-256 `version` for fallback lookup. `sameStat` compares `size`,
+    `mtimeMs`, and `ctimeMs` for exact equality.
+  - A guard mismatch or failed digest returns `false` before `ReuseStore.add`. The
+    guard adds no audit event, statistics field, or configuration key, leaves the
+    audit/stats shapes unchanged, and never alters the tool result. A rejected store
+    increments neither `reuse.stores` nor `reuse.entries`; ordinary lookup/miss
+    accounting still applies.
+- Prefetch writes through `recordResult` have no pre-read guard. They still compare
+  a non-null after-read provider/stat baseline with the post-digest sample and reject
+  on a mismatch, so changes from read completion through digest are checked. A change
+  during the prefetched read itself is not covered by that guarantee. When provider
+  versions are unavailable, the stat guard detects only `size`, `mtimeMs`, and
+  `ctimeMs` changes; it is not a content proof. These guards narrow the race window
+  but do not claim to eliminate all filesystem TOCTOU; changes after hit verification
+  remain outside the guarantee. Provider FsVersion is DSH's filesystem stale-guard
+  contract, not a content-hash proof; a provider returning an erroneous or stale
+  version is a DSH fs contract issue. Multiple candidates for one canonical path
   share one provider-version read and one fallback digest per lookup via local `Map`s.
 - Cached git-log command results are separate and local-only (`exec.host === undefined`).
   The cache wrapper is created and registered only when both `prefetchEnabled` and

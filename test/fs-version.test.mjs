@@ -111,3 +111,74 @@ test('a provider FsVersion verifies hits without re-hashing and falls back when 
     'sha256',
   );
 });
+
+test('a provider version change during the read prevents caching the stale value', async (t) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'dsh-fs-race-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'a.txt');
+  await writeFile(file, 'a');
+
+  let providerVersion = 'v1';
+  const store = new ReuseStore({ maxEntries: 8, ttlMs: 60000 });
+  const service = createReuseService({
+    store,
+    audit: () => {},
+    fsVersion: async () => providerVersion,
+  });
+  const value = {
+    path: file,
+    offset: 1,
+    lines: [{ number: 1, text: 'a' }],
+    totalLines: 1,
+  };
+  const exec = {
+    name: 'read',
+    host: undefined,
+    agent: { id: 's1' },
+    signal: new AbortController().signal,
+    definition,
+    arguments: { file_path: file },
+  };
+
+  const duringRead = await service.handle(exec, async () => {
+    providerVersion = 'v2';
+    return { isError: false, value };
+  });
+  assert.equal(duringRead.isError, false);
+  assert.equal(store.stats().entries, 0);
+
+  const afterRead = await service.handle(exec, async () => ({ isError: false, value }));
+  assert.equal(afterRead.isError, false);
+  assert.equal(store.stats().entries, 1);
+});
+
+test('a file change during the read prevents caching when no provider version exists', async (t) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'dsh-stat-race-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'a.txt');
+  await writeFile(file, 'a');
+
+  const store = new ReuseStore({ maxEntries: 8, ttlMs: 60000 });
+  const service = createReuseService({ store, audit: () => {} });
+  const value = {
+    path: file,
+    offset: 1,
+    lines: [{ number: 1, text: 'a' }],
+    totalLines: 1,
+  };
+  const exec = {
+    name: 'read',
+    host: undefined,
+    agent: { id: 's1' },
+    signal: new AbortController().signal,
+    definition,
+    arguments: { file_path: file },
+  };
+
+  const result = await service.handle(exec, async () => {
+    await writeFile(file, 'changed during read\n');
+    return { isError: false, value };
+  });
+  assert.equal(result.isError, false);
+  assert.equal(store.stats().entries, 0);
+});
