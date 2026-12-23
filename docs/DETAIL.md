@@ -30,8 +30,8 @@ An extra argument key fails `isReadArgs`, so the call passes through before hist
    - Both requested and stored `canonicalPath` must be absolute and normalize-equal (case-insensitive on Windows). A mismatch calls `store.drop`, which increments `staleDrops` and removes the entry; no separate audit event is emitted for this mismatch case.
    - Digest the stored canonical path with `fileDigest`. It opens a handle, requires `stat.isFile()`, checks `size <= maxFileBytes`, then streams 64 KiB buffers from position 0 through SHA-256; before each read it throws if the signal is aborted, and after each chunk it returns `null` if cumulative bytes exceed `maxFileBytes`. A digest is `null` for a non-file, an oversized (by stat or cumulative bytes) or unreadable file, or an ordinary error. An abort error during lookup propagates to `handle`, which passes through to `next()`.
    - The audit field is `{ file: requested }` outside speculation and `{ target: sha256Text(requested).slice(0, 12) }` inside any speculation scope. A `null` digest or version mismatch drops the entry (`staleDrops += 1`), emits `stale` with `event`, `tool: 'read'`, and that field, and continues with the next candidate.
-   - Build a stable canonical representation of the incoming arguments (object keys sorted, `undefined` object properties omitted, `undefined` array entries as `null`). If it equals the stored `argsCanonical`, touch the entry (move to newest, update `lastUsedAt`), increment `exactHits`, audit `hit` with `kind: 'exact'`, `tool: 'read'`, and the contextual `file`/`target` field, and return `{ isError: false, value: entry.value }`.
-   - Otherwise attempt range projection. On success, touch, increment `rangeHits`, audit `hit` with `kind: 'range'`, `tool: 'read'`, the contextual `file`/`target` field, projected offset, and incoming limit, and return `{ isError: false, value: projected }`.
+   - Build a stable canonical representation of the incoming arguments (object keys sorted, `undefined` object properties omitted, `undefined` array entries as `null`). If it equals the stored `argsCanonical`, touch the entry (move to newest, update `lastUsedAt`), increment `exactHits`, audit `hit` with `kind: 'exact'`, `tool: 'read'`, and the contextual `file`/`target` field, and return `{ isError: false, value: entry.value }`. On a non-speculative hit where `entry.source` is truthy, the service also calls `onHit(entry.source)` inside a `try/catch`; a speculative hit does not report feedback.
+   - Otherwise attempt range projection. On success, touch, increment `rangeHits`, audit `hit` with `kind: 'range'`, `tool: 'read'`, the contextual `file`/`target` field, projected offset, and incoming limit, and return `{ isError: false, value: projected }`. The same non-speculative `onHit(entry.source)` rule applies; a speculative range hit reports no feedback.
 5. If candidates existed but none was served, note a miss and return `null`; `handle` then calls `next()`.
 
 ### 1.3 Definition fingerprint
@@ -76,7 +76,7 @@ A request whose `start + limit - 1` extends past `totalLines` is valid if the cl
 - `Buffer.byteLength(JSON.stringify(value), 'utf8') <= maxValueChars`. Despite the key name, this check is on serialized UTF-8 bytes, not code points or UTF-16 units;
 - a fresh `fileDigest` of `value.path` succeeds within `maxFileBytes`.
 
-The record fields are `{ tool: 'read', agentId, requestedPath, schemaId, argsCanonical, canonicalPath: value.path, version, value }`, plus store-managed `id`, `createdAt`, `lastUsedAt`. Before insertion, `ReuseStore.add` attempts `structuredClone(value)` and recursively `Object.freeze`s the clone; if cloning throws, it keeps the original value. The stored `value` is therefore a deep-frozen copy where cloning succeeds, isolated from mutation of the original result or a projected range object's inputs.
+The record fields are `{ tool: 'read', agentId, requestedPath, schemaId, argsCanonical, canonicalPath: value.path, version, value, source }`, where `source` is the candidate source string for a prefetched write or `null` for an ordinary real write, plus store-managed `id`, `createdAt`, `lastUsedAt`. Before insertion, `ReuseStore.add` attempts `structuredClone(value)` and recursively `Object.freeze`s the clone; if cloning throws, it keeps the original value. The stored `value` is therefore a deep-frozen copy where cloning succeeds, isolated from mutation of the original result or a projected range object's inputs.
 
 `ReuseStore.add`:
 
@@ -85,7 +85,7 @@ The record fields are `{ tool: 'read', agentId, requestedPath, schemaId, argsCan
 - evicts the oldest insertion-order record while size exceeds `maxEntries`;
 - increments `reuse.stores` for every accepted write, including prefetch writes.
 
-`recordResult` is the prefetch-facing path. It requires a `read` definition, valid read arguments with an **absolute** `file_path`, and a non-empty agent id. It calls the same `remember` logic with `auditStore = false`, so it never emits the ordinary `store` audit event. On success it still increments `reuse.stores` and updates the `reuse.entries` count (which may replace an existing record or trigger eviction). It returns a boolean and swallows its own errors.
+`recordResult` is the prefetch-facing path. It requires a `read` definition, valid read arguments with an **absolute** `file_path`, and a non-empty agent id. It accepts an optional `source = null` and calls the same `remember` logic with `auditStore = false`, so it never emits the ordinary `store` audit event. On success it still increments `reuse.stores` and updates the `reuse.entries` count (which may replace an existing record or trigger eviction). When a non-null `source` was supplied and the add succeeds, it calls `onStore(source)` inside a `try/catch`; callback errors are ignored. It returns a boolean and swallows its own errors.
 
 ### 1.6 Read reuse counters
 
@@ -102,6 +102,8 @@ The record fields are `{ tool: 'read', agentId, requestedPath, schemaId, argsCan
 | `staleDrops` | A candidate removed by path mismatch, digest failure, or version mismatch. |
 
 Lookup and storage exceptions are contained: lookup falls back to the real tool; post-result caching exceptions are swallowed and the original result is returned. On `agent/disposed`, `ReuseStore.dropAgent(agentId)` directly deletes that agent's entries without incrementing `staleDrops` or any other counter; the `entries` count decreases.
+
+Source feedback for read reuse is tracked separately from these store counters (section 6). A prefetched write that adds an entry calls `onStore(source)`; a real non-speculative exact or range hit on an entry carrying a source calls `onHit(source)`; a hit inside speculation is served and counted in `reuse`/`exactHits`/`rangeHits` but is not reported to feedback. An ordinary real `read` writes with `source = null`, so its cache write does not increment any feedback source.
 
 ## 2. Whitelisted git-log command cache and prefetch reference
 
@@ -180,7 +182,7 @@ The lookup key components are:
 
 The service asks `store.candidates('pwsh.gitlog', planned.key, schemaId, agentId)`. For each returned candidate in recency order:
 
-- if `entry.version === head` and `entry.argsCanonical === planned.key`, call `store.hit(entry.id, 'exact')` (`exactHits += 1`), emit `{ event: 'command-hit', plan: planned.plan.key, target }`, and return `{ isError: false, value: entry.value }` without calling `next()`;
+- if `entry.version === head` and `entry.argsCanonical === planned.key`, call `store.hit(entry.id, 'exact')` (`exactHits += 1`), emit `{ event: 'command-hit', plan: planned.plan.key, target }`, and return `{ isError: false, value: entry.value }` without calling `next()`; when `speculation.getStore()` is falsy, the service also calls `onHit('git')` inside a `try/catch`, while a speculative command hit does not report feedback;
 - otherwise call `store.drop(entry.id)` (`staleDrops += 1` when the entry existed), emit `{ event: 'command-stale', plan: planned.plan.key, target }`, and continue the lookup. In practice a changed `HEAD` is the version mismatch that takes this path.
 
 Lookup and hit-return errors are caught, never change the outcome of the real call, and fall through to `next()`. After `next()` returns, caching is attempted only when all of these hold:
@@ -207,7 +209,7 @@ The record added to the store is:
 }
 ```
 
-The example shows only identifying fields; the actual `value` is the whole structured tool result value, which may include `cwd`, `signal`, `timeoutMs`, stdout/stderr, and truncation fields. `ReuseStore.add` first attempts `structuredClone(value)` and deep-freezes the clone (keeping the original if cloning throws), replaces an entry with the same tool/session/requestedPath/schemaId/argsCanonical, increments `stores`, and evicts the oldest entry above `maxCommandEntries`. After a successful add the service emits `{ event: 'command-store', plan: planned.plan.key, target }`. Any population error is swallowed. The original result of `next()` is always returned.
+The example shows only identifying fields; the actual `value` is the whole structured tool result value, which may include `cwd`, `signal`, `timeoutMs`, stdout/stderr, and truncation fields. `ReuseStore.add` first attempts `structuredClone(value)` and deep-freezes the clone (keeping the original if cloning throws), replaces an entry with the same tool/session/requestedPath/schemaId/argsCanonical, increments `stores`, and evicts the oldest entry above `maxCommandEntries`. After a successful add the service emits `{ event: 'command-store', plan: planned.plan.key, target }` and calls `onStore('git')` inside a `try/catch`. Any population or feedback-callback error is swallowed. The original result of `next()` is always returned.
 
 `gitService.stats()` returns the command store's `entries`, `lookups`, `exactHits`, `rangeHits`, `misses`, `stores`, `staleDrops`. The git wrapper does not call `noteLookup`, `noteMiss`, or range `hit`; therefore `lookups`, `rangeHits`, and `misses` stay at their initial zero for this store while `entries`, `exactHits`, `stores`, and `staleDrops` track the cache. TTL expiry during `candidates` removes entries without incrementing `staleDrops`. A HEAD mismatch removes the candidate on lookup and increments `staleDrops`. Agent disposal calls `dropAgent` on both stores and removes entries without incrementing `staleDrops`. The wrapper, store, and handler do not exist unless both `prefetchEnabled` and `gitPrefetchEnabled` are true.
 
@@ -293,7 +295,7 @@ When the guard sees no `allows` function it falls back to `exec.name === 'read'`
 | Dedupe | The JSON payload signature is compared with the last signature sent; identical signatures schedule nothing. The ref is updated when the timer fires. A non-OK response or fetch rejection clears the ref only if it still equals that request's signature. |
 | Cleanup | Each effect creates an `AbortController`; cleanup clears its timer and aborts its pending fetch. A superseded response/failure cannot clear a newer signature. |
 
-The draft probe does not read cursor position or input-method composition state; only `draft`, `draftRev`, and `phase` are selected from `InputState`. The separate status indicator is documented in section 9.
+The draft probe does not read cursor position or input-method composition state; only `draft`, `draftRev`, and `phase` are selected from `InputState`. The separate status indicator is documented in section 10.
 
 ### 3.2 Request normalization and responses
 
@@ -349,7 +351,7 @@ Accepted response shape:
 }
 ```
 
-The example is illustrative; exact branch/task ordering follows candidate confidence and insertion order. In the real response, `graph` is `null` when graph building is disabled, phase is not plain, or there are no candidates. `summarizeGraph` maps every stored task id (in stored order) to an opaque `t1`, `t2`, … id, and remaps each branch's `tasks` and each task's `dependencies` through the same map. Task summaries contain only opaque `id`, `capability`, `probability`, `branches`, and opaque `dependencies`; stored `title`, `arguments`, and `status` are omitted. Candidate summaries omit `arguments` and `source`; their `title` is the fixed candidate label. The response therefore never contains internal `capability|canonicalArgs` ids, canonical arguments, draft query text, or raw file paths. Stored records retain the full candidate objects and the full internal graph.
+The example is illustrative; exact branch/task ordering follows candidate confidence and insertion order. In the real response, `graph` is `null` when graph building is disabled, phase is not plain, or there are no candidates. `summarizeGraph` maps every stored task id (in stored order) to an opaque `t1`, `t2`, … id, and remaps each branch's `tasks` and each task's `dependencies` through the same map. Task summaries contain only opaque `id`, `capability`, `probability`, `branches`, and opaque `dependencies`; stored `title`, `arguments`, and `status` are omitted. Candidate summaries omit `arguments` and `source`; their `title` is the fixed candidate label. Adaptive feedback never rewrites these candidate `confidence` values; weighted selection happens only inside prefetch scheduling (section 6.4). The response therefore never contains internal `capability|canonicalArgs` ids, canonical arguments, draft query text, or raw file paths. Stored records retain the full candidate objects and the full internal graph.
 
 ## 4. Candidate derivation reference
 
@@ -378,7 +380,7 @@ A path scanner recognizes Windows drive paths beginning `[A-Za-z]:\`, Unix-style
 4. For each detected path (up to two): add `file.read` with `{ path }` and confidence `0.7`.
 5. If `search` is true and no path was detected and `git` is false: add `files.search` with `{ query: input.slice(0, 80) }` and confidence `0.4`.
 
-The list is deduplicated by `id` plus serialized arguments, sorted by descending confidence, and sliced to 3. Candidate `id` equals the capability name for every rule; multiple `file.read` candidates are distinguished by their arguments. `deriveCandidates` only produces metadata: the `git.log` arguments `{ limit: 20 }` are not executed as an arbitrary task, and the prefetcher issues only its fixed command.
+Every candidate in this list carries `source: 'rule'`. The list is deduplicated by `id` plus serialized arguments, sorted by descending confidence, and sliced to 3. Candidate `id` equals the capability name for every rule; multiple `file.read` candidates are distinguished by their arguments. `deriveCandidates` only produces metadata: the `git.log` arguments `{ limit: 20 }` are not executed as an arbitrary task, and the prefetcher issues only its fixed command.
 
 ### 4.3 Historical candidates
 
@@ -412,9 +414,107 @@ If any task has capability `workspace.resolve`, every `files.list` and `git.log`
 
 The graph is descriptive only. Neither `status: 'planned'` nor any branch/task is consumed by an executor. `file.read` candidates can enter file prefetch; a `git.log` candidate separately triggers the fixed git prefetch. `workspace.resolve`, `files.list`, and `files.search` never execute.
 
-## 6. Prefetch outcome reference
+## 6. Adaptive feedback reference
 
-### 6.1 File prefetch
+### 6.1 `FeedbackStore` fields, score, and weight
+
+`src/feedback.js` exports `FeedbackStore`. Its constructor accepts `{ maxSources = 32 } = {}`; `index.js` constructs one store with the defaults per Host `apply`, and no configuration key exposes it. State is a private `Map` from source string to `{ stored, hits }`, both initialized to `0`. The store does not hold files, paths, draft text, payloads, timestamps, session ids, or user ids.
+
+| Method | Behavior |
+|---|---|
+| `noteStore(source)` | Resolves an entry for `source` and increments `stored` by 1 when admitted. |
+| `noteHit(source)` | Resolves an entry for `source` and increments `hits` by 1 when admitted. |
+| `score(source)` | Returns `0.5` when no entry exists; otherwise returns `(hits + 1) / (stored + 2)`. This lookup does not create an entry. |
+| `weight(source)` | Returns `0.5 + score(source)`, therefore exactly `1.0` when no entry exists. This lookup does not create an entry. |
+| `stats()` | Returns a plain object keyed by tracked source string, each value `{ stored, hits, score, weight }`. `score` and `weight` are rounded with `Math.round(value * 1000) / 1000`; `stored` and `hits` are integers. |
+
+Entry resolution in `noteStore` and `noteHit` enforces the source bounds:
+
+- a source must be a string with length at least 1 and at most 64; non-string, empty, or over-64-character values are ignored;
+- an existing tracked source continues to accumulate even when the map is already at `maxSources`;
+- a new source is admitted only while the map size is below `maxSources` (default 32); once full, new source strings are ignored;
+- `score`, `weight`, and `stats` are read-only and never add a source.
+
+The arithmetic is:
+
+```text
+score(source)  = (hits + 1) / (stored + 2)
+weight(source) = 0.5 + score(source)
+```
+
+With no data, the prior `score` is `0.5` and the neutral `weight` is `1.0`. A source's weight rises with hits relative to stores and falls toward `0.5` when stores accumulate without hits. For example, `stored = 2, hits = 2` gives `score = 3/4 = 0.75` and `weight = 1.25`; `stored = 2, hits = 0` gives `score = 1/4 = 0.25` and `weight = 0.75`. The nominal practical range is about `0.5–1.5`: when hits are a large fraction of stores, weight trends upward toward `1.5`. However, `stored` and `hits` are independent monotonic counters, and one stored cache entry can produce multiple real hits. There is no clamp in `weight`, so repeated hits can push a source above `1.5`. `stats()` rounds only its displayed `score` and `weight`; scheduling uses the unrounded values.
+
+### 6.2 Source attribution
+
+Production wiring emits only these five known source labels:
+
+| Source | Origin | `stored` increments on | `hits` increments on |
+|---|---|---|---|
+| `rule` | Every candidate from `deriveCandidates` in `src/intent-rules.js` carries `source: "rule"` | Successful prefetched write whose draft candidate source is `rule` | Non-speculative real exact/range hit on a cached read entry carrying `rule` |
+| `history` | `deriveHistoryCandidates` in `src/intent-rules.js` emits `source: "history"` | Successful prefetched write whose draft candidate source is `history` | Non-speculative real exact/range hit on a cached read entry carrying `history` |
+| `sequence` | `index.js` tags the n-gram prediction's synthetic `file.read` candidate with `source: "sequence"` | Successful prefetched write from that candidate | Non-speculative real exact/range hit on a cached read entry carrying `sequence` |
+| `stream` | `index.js` tags the streamed-call synthetic `file.read` candidate with `source: "stream"` | Successful prefetched write from that candidate | Non-speculative real exact/range hit on a cached read entry carrying `stream` |
+| `git` | `createGitReuseService` invokes `onHit('git')` for non-speculative hits and `onStore('git')` after successful stores | Successful git command-cache `command-store` | Non-speculative git command-cache `command-hit` |
+
+The candidate `source` tag is internal metadata. Draft candidate summaries and draft records still omit `source` from the HTTP response. `FeedbackStore` itself is not an allow-list for those five names: if called directly with another valid non-empty string up to 64 characters, it tracks that string while capacity remains. No production callback supplies such a label, so only the five listed names appear in a normal stats snapshot.
+
+### 6.3 Recording boundaries and fail-open behavior
+
+| Event | Feedback effect |
+|---|---|
+| Draft/sequence/stream prefetch result accepted by `recordResult` and written by `remember` | `onStore(source)` is called after the successful `ReuseStore.add`. `source` comes from the scheduled candidate (`readable[index].target.source ?? null`). `stored += 1`. Prefetch writes still suppress the ordinary `store` audit event, but increment `reuse.stores` and affect `reuse.entries`. |
+| Prefetched result rejected by cache eligibility or size/shape checks | No add and no `onStore`; the prefetcher reports `skipped`. |
+| Real `read` served an exact or covered-range cache hit | When `!speculation.getStore()` and `entry.source` is truthy, `onHit(entry.source)` runs after `store.hit` and audit. `hits += 1`. |
+| Any cache hit inside `speculation.run` | Served and counted in `reuse.exactHits`/`rangeHits` normally, but `onHit` is not called. Speculative prefetch reads do not train feedback. |
+| Ordinary real `read` miss or non-speculative real read writing its own result | `remember` is called with `source = null`; the cache may be populated, but there is no prediction source and no `onStore`. A later hit on such an entry also finds no `entry.source` and reports no feedback. |
+| Git command-cache `command-hit` | Outside speculation, `onHit('git')` runs after `store.hit` and audit. Inside speculation, the command can hit but feedback is not called. |
+| Git command-cache `command-store` | After a successful add and `command-store` audit, `onStore('git')` runs. This callback has no speculation guard, so a command store produced by the fixed git prefetcher running inside speculation is also counted under `git`. |
+| Stale drops, misses, failed prefetches, errors, command stale drops | No feedback increment. |
+| `onHit`/`onStore` callback throws | `src/reuse.js` and `src/git-reuse.js` catch the callback error at the call site. The served value or real tool result, cache operation, and audit behavior are unchanged. |
+
+Feedback recording emits no audit event and writes no file. One stored prefetched entry can be hit multiple times by later non-speculative real reads in its session, so `hits` can exceed `stored` for a source.
+
+### 6.4 Weighted prefetch scheduling
+
+`index.js` applies feedback only to the three file schedulers:
+
+| Prefetcher | `candidateWeight(candidate)` | Default source when `candidate.source` is nullish | `minWeightedConfidence` | `maxPerDraft` |
+|---|---|---|---:|---:|
+| Draft file prefetcher (`prefetch`) | `(numeric candidate.confidence or 0) * feedback.weight(candidate.source ?? 'rule')` | `rule` | `0.35` | `maxPrefetch` (default 2) |
+| Sequence file prefetcher (`sequencePrefetch`) | `(numeric candidate.confidence or 0) * feedback.weight(candidate.source ?? 'sequence')` | `sequence` | `0.35` | `1` |
+| Stream file prefetcher (`streamPrefetch`) | `(numeric candidate.confidence or 0) * feedback.weight(candidate.source ?? 'stream')` | `stream` | `0.35` | `1` |
+
+`0.35` is a fixed code constant, not a configuration key. `createPrefetcher.schedule(snapshot, candidates)` runs these stages in order:
+
+1. Keep candidates with `capability === 'file.read'` and a non-empty string `arguments.path`. Non-file candidates cannot be promoted by any weight.
+2. Map each survivor to `{ candidate, weight: candidateWeight(candidate) }`. A missing or non-numeric confidence yields weighted confidence `0`.
+3. Discard items whose weight is strictly less than `minWeightedConfidence` (`0.35`). Equality survives.
+4. Sort survivors by descending weight (`b.weight - a.weight`).
+5. Slice to `maxPerDraft` targets.
+6. Continue with the existing agent, cwd, lexical containment, realpath, read-definition, speculation-scope, and tool-execution checks. If no weighted target survives, no job starts and the prefetcher's `scheduled` counter is not incremented.
+
+Example: with `history` at `stored = 10, hits = 0`, `score = 1/12 = 0.083333…` and `weight = 0.583333…`; a history candidate with fixed confidence `0.55` has weighted confidence `0.55 × 0.583333… = 0.320833…`, below `0.35`, so it is filtered. A rule candidate with `confidence = 0.6` and no prior data has weight `1.0` and weighted confidence `0.6`, survives, and ranks ahead of lower weighted survivors. Weighting changes selection and order only: it does not rewrite `candidate.confidence`, stored draft candidates, draft HTTP `candidates[].confidence`, intent-graph probabilities, cache verification, or real tool results. Sequence predictions still have to pass the static n-gram `sequenceMinCount`/`sequenceMinConfidence` gates before their fixed predicted confidence is weighted; stream candidates start at fixed `0.75`.
+
+The dedicated git prefetcher does not receive `candidateWeight` or `minWeightedConfidence`. It cancels the prior session job, takes the first `git.log` candidate as before, and runs the single fixed `git log -20 --oneline` plan. `feedback.weight('git')` is never consulted for git selection; `git` stores and hits are recorded only for aggregate observability and future experimentation.
+
+### 6.5 Stats and limits
+
+`GET /api/speculative/stats` always includes an object-valued top-level `feedback`, built from `feedback.stats()`:
+
+```json
+{
+  "feedback": {
+    "rule": { "stored": 2, "hits": 2, "score": 0.75, "weight": 1.25 },
+    "history": { "stored": 10, "hits": 0, "score": 0.083, "weight": 0.583 }
+  }
+}
+```
+
+The object is `{}` until a source's first admitted `noteStore`/`noteHit`. Keys are tracked source strings only; values contain `stored`, `hits`, `score`, and `weight`. There are no paths, raw commands, draft text, file contents, session ids, or user ids. `FeedbackStore` is in-memory: it is created per Host `apply`, shared across all sessions and agents handled by that instance, not cleared on individual `agent/disposed`, and reset on Host restart or plugin reload. It is a heuristic smoothed ratio, not a validated probabilistic model or an online-learning guarantee. Low sample counts stay near neutral; repeated hits can raise a source's weight, and repeated stores without hits can lower it until the fixed `0.35` threshold filters its candidates. No performance improvement is promised.
+
+## 7. Prefetch outcome reference
+
+### 7.1 File prefetch
 
 Each `createPrefetcher` instance has independent counters and an independent active-job map. Its default `allows` is `read`. Outcome names map to `report`.
 
@@ -444,7 +544,7 @@ All three share `prefetchTimeoutMs` and receive `recordResult` and `audit` from 
 
 Audit target prefixes for file prefetch are `sha256Text(absolutePath).slice(0, 12)` — 12 hexadecimal characters. Raw target paths, draft text, and file contents are never placed in file-prefetch audit events.
 
-### 6.2 Git-log prefetch
+### 7.2 Git-log prefetch
 
 The dedicated `createGitPrefetcher` has counters exposed as `stats.gitPrefetch`: `scheduled`, `ok`, `failed`, `skipped`, `cancelled`, `stale`, `error`, `active`. Its report calls `audit({ event: 'git-prefetch', ... })`; the Host wrapper adds `source: 'git'`. Fields other than `event`, `outcome`, `ts`, and `source` are:
 
@@ -466,7 +566,7 @@ A throw from `tools.execute` reports `cancelled` when the composite signal is ab
 
 `ms` is elapsed wall time from just before `workingDirectory.ensure` at the start of `run`. The timeout uses `prefetchTimeoutMs` via `AbortSignal.timeout`. A timeout aborts the composite signal, not the manual controller. The abort listener removes the active entry immediately (if the controller is still current), even if `run` has not unwound. A throw while the composite signal is aborted reports `cancelled`; a normal return while either the manual controller or composite signal is aborted reports `stale` (not `ok`). Thus a timeout can end as `cancelled` (throw path), `stale` (normal return path), or `error`/`failed` depending on where execution stops before observing abort. The finish step and abort listener both check controller identity so an old job cannot delete a newer active entry.
 
-## 7. Tool n-gram reference
+## 8. Tool n-gram reference
 
 `ToolNgramPredictor` constructor defaults: `maxSessions = 64`, `maxOrder = 2` clamped to 1–3, fixed `maxEdgesPerSession = 512`, `minCount = 2`, `minConfidence = 0.5`. `index.js` passes `maxSessions: maxDraftSessions`, `maxOrder: ngramOrder`, `minCount: sequenceMinCount`, `minConfidence: sequenceMinConfidence`.
 
@@ -481,7 +581,7 @@ Prediction iterates order from `min(maxOrder, tokens.length)` down to 1. For eac
 
 The Host's `tools/result` listener only runs for real results outside speculation with a defined, non-null `exec.toolStep`. It ignores predictions that are not read tokens with a string path, and ignores a predicted path identical to the read token just observed. Each accepted prediction schedules one candidate with `{ path: predictedPath }`, confidence from the predictor. The predictor returns counts/confidence only for the current model instance; they are not persisted or exported except aggregate `sessions` and optional n-gram audit entries.
 
-## 8. Streaming argument extraction reference
+## 9. Streaming argument extraction reference
 
 `filePathFromArguments(raw)`:
 
@@ -497,9 +597,9 @@ Consequences: a closed empty string is rejected; a path still streaming or endin
 
 The stream listener only tries extraction when accumulated `name === 'read'`. It reschedules the same per-call job key when the extracted path changes, which aborts the prior active file prefetch. Hard bounds in `index.js`: `MAX_STREAM_ARGS = 32768` UTF-16 characters per call's accumulated arguments, `MAX_STREAM_CALLS = 64` call slots per attempt, and `MAX_STREAM_ATTEMPTS = 128` buffered attempt keys (inserting a new attempt when full evicts the oldest Map key without cancelling its jobs or removing its already registered job keys). A delta is appended only if `args.length + delta.length <= 32768`; otherwise it is dropped and `overflow` is set, stopping partial extraction for that slot. Existing call slots can still accept later name updates, while new indices beyond 64 are ignored. A `block-end` `tool-call` named `read` with string arguments replaces the slot's arguments when their length is ≤32768 and clears `overflow`; an oversized block sets `overflow` without parsing. A malformed/different block leaves buffered state unchanged. On the `end` of a currently buffered attempt, its job keys are deleted from `streamJobsBySession` (deleting the session Set when empty) and its buffer is deleted; an `abandoned` outcome cancels those jobs first, while other outcomes leave them running to completion. Keys belonging to an attempt whose buffer was evicted at the 128 cap are no longer tracked by that buffer and remain in the registry until `agent/disposed`. Disposal cancels all recorded jobs for the session and removes its registry set and all matching buffers.
 
-## 9. Stats endpoint and Client status indicator
+## 10. Stats endpoint and Client status indicator
 
-### 9.1 Route and payload
+### 10.1 Route and payload
 
 When `connection.fetch.register` exists, `GET /api/speculative/stats` responds with JSON (`content-type: application/json; charset=utf-8`, `cache-control: no-store`). The Host builds:
 
@@ -511,15 +611,16 @@ When `connection.fetch.register` exists, `GET /api/speculative/stats` responds w
 | `draft` | `{ sessions }` (0 if draft disabled) |
 | `history` | `{ sessions }` |
 | `sequence` | `{ sessions }` |
+| `feedback` | Object keyed by tracked source label, each value `{ stored, hits, score, weight }` with `score`/`weight` rounded to three decimals; `{}` when no source has been recorded |
 | `prefetch` | File draft prefetcher `{ scheduled, stored, skipped, filtered, stale, failed, cancelled, error, active }` or `null` |
 | `sequencePrefetch` | Sequence file prefetcher same shape or `null` |
 | `streamPrefetch` | Stream file prefetcher same shape or `null` |
 | `gitReuse` | Command store `{ entries, lookups, exactHits, rangeHits, misses, stores, staleDrops }` or `null` unless both `prefetchEnabled` and `gitPrefetchEnabled` are true |
 | `gitPrefetch` | `{ scheduled, ok, failed, skipped, cancelled, stale, error, active }` or `null` unless both `prefetchEnabled` and `gitPrefetchEnabled` are true |
 
-`prefetch` is `null` when `prefetchEnabled` is false. `sequencePrefetch` additionally requires `sequenceEnabled`; `streamPrefetch` additionally requires `streamPrefetchEnabled`; `gitReuse` and `gitPrefetch` both require `prefetchEnabled && gitPrefetchEnabled`. No field contains file paths, raw commands, draft text, stdout/stderr, or session identifiers. Disposal clears the corresponding per-session state, so `draft.sessions`, `history.sessions`, `sequence.sessions`, and cache `entries` decrease.
+`prefetch` is `null` when `prefetchEnabled` is false. `sequencePrefetch` additionally requires `sequenceEnabled`; `streamPrefetch` additionally requires `streamPrefetchEnabled`; `gitReuse` and `gitPrefetch` both require `prefetchEnabled && gitPrefetchEnabled`. `feedback` is always a plain object, is not a feature switch, and has the same shape regardless of those gates; production keys are only `rule`, `history`, `sequence`, `stream`, and `git`. No field contains file paths, raw commands, draft text, stdout/stderr, or session identifiers. Disposal clears the corresponding per-session state, so `draft.sessions`, `history.sessions`, `sequence.sessions`, and cache `entries` decrease; process-wide `feedback` counters are not cleared.
 
-### 9.2 Client status component
+### 10.2 Client status component
 
 `client.js` registers `SpeculativeStatus` as `dsh-speculative-status` (`order: 101`) in `conversation.composer.dock`.
 
@@ -530,7 +631,7 @@ When `connection.fetch.register` exists, `GET /api/speculative/stats` responds w
 - When rendered, the component is a `span` containing exactly `` `Speculative · reuse ${summary.hits} · prefetched ${summary.prefetched}` ``. It has `role: 'status'`, `aria-live: 'polite'`, `aria-atomic: 'true'`, and styles `{ color: 'inherit', opacity: 0.65, fontSize: '12px', lineHeight: 1.4, pointerEvents: 'none', userSelect: 'none', whiteSpace: 'nowrap' }`.
 - It does not display rates or performance; counts are cumulative for the current Host process and reset on restart. No other DOM or route interaction is implemented.
 
-## 10. Audit event catalog
+## 11. Audit event catalog
 
 Audit is disabled when `auditFile` is empty. When enabled, every event is written as one JSON line: `{ ts: <ISO timestamp>, ...event }`. Paths:
 
@@ -558,7 +659,9 @@ The plan key in command events is the normalized `git-log:oneline:<n>`, not the 
 
 Store/hit/stale audit events from an ordinary real `read` call are distinct from prefetcher events. Prefetch-internal reads that reach the reuse wrapper while already cached may still pass through `tryServe`; any hit/stale audit they generate follows the read reuse event shapes above, because those are read reuse-layer events. Read prefetch writes via `recordResult` suppress the `store` event. Draft text, route bodies, session identifiers, and stats payloads are not written to audit. `command-*` events are emitted by the git command cache wrapper when a local `pwsh` call passes through `tools/execute`, not by `git-prefetch` directly; git prefetch emits its own `git-prefetch` event.
 
-## 11. Limits and configuration summary
+`FeedbackStore` emits no audit events and writes no files. Its only observable output is the aggregate `feedback` object in the stats response (section 6.5).
+
+## 12. Limits and configuration summary
 
 - Reuse (read): local execution host only; `read` only; strict argument keys `file_path`/`offset`/`limit` (extra keys pass through ineligible); session-private; in-memory only; verified by bounded streaming SHA-256 before hit; normalized path matching without realpath/symlink unification; TTL fixed from insertion; entries above size/value caps rejected; stored value is a deep-frozen `structuredClone` when cloning succeeds; speculative `hit`/`stale` audit uses hashed `target`; agent disposal drops entries without staleDrops.
 - Git command cache: local `pwsh` only; created/registered only when both `prefetchEnabled` and `gitPrefetchEnabled`; one explicit `git log --oneline` whitelist with limit 1–50 and optional `HEAD`; workdir lexical containment then cwd/workdir realpath containment and planned-path-key match (rejects symlink/alias workdirs); rejects background, explicit timeout, sandbox permissions, and justification; session + pwsh definition fingerprint + canonical plan/workdir key + HEAD identity; HEAD checked after realpath gate before lookup and again after execution; only foreground exit-zero self-contained results within `maxValueChars` serialized UTF-8 bytes; stored value is a deep-frozen clone where cloning succeeds; bounded by `maxCommandEntries` and `commandTtlMs`; no raw command/output audit; version is HEAD only; disposal drops entries without staleDrops.
@@ -568,6 +671,7 @@ Store/hit/stale audit events from an ordinary real `read` call are distinct from
 - File prefetch: `file.read` only from draft, n-gram, and stream sources; lexical cwd containment plus `fs.realpath` containment of cwd/target (nonexistent/unreadable targets skipped; cwd realpath failure `realpath-failed`); no writes, git, list, search, MCP, Skills, or network; best-effort; can waste work on hints the model never uses; abort listener removes active entries on timeout/cancellation; thrown while aborted → `cancelled`, normal returned after abort → `stale`.
 - N-gram: per-session static thresholds; needs repeated observations; order ≤3; fixed 512-edge budget applies to learned edges; pruning subtracts from matching context totals and deletes zero totals/empty contexts; no cross-session or persistent learning; only read-next predictions prefetch; disposal deletes session state.
 - Stream: per-attempt/block buffering; `read` tool name and top-level closed `file_path` JSON string only (partial extraction requires `file_path` as first top key; full JSON accepts any key order); capped at 128 attempt buffers (oldest evicted without cancelling jobs), 64 call slots per attempt, and 32768 UTF-16 chars per call (overflow stops partial extraction until in-bounds `block-end` replaces); early path can be from arguments later abandoned, invalid, or never executed; non-abandoned frames do not cancel already scheduled jobs; every attempt end clears its per-session job keys; disposal removes buffers/registry and cancels jobs.
+- Adaptive feedback: per-source in-memory counters only; default 32-source cap; production sources `rule`/`history`/`sequence`/`stream`/`git`; `score = (hits + 1) / (stored + 2)`, `weight = 0.5 + score`, neutral `1.0` without data; nominal range about `0.5–1.5` with no hard upper clamp when repeated hits outpace stores; fixed `0.35` weighted-confidence threshold applies only to draft/sequence/stream file-prefetch candidate selection and ordering; candidate confidence in draft responses is unchanged; only successful prefetch stores and non-speculative real cache hits/git command hits update counters; callback errors are swallowed; shared across sessions/agents and reset on restart or reload; heuristic, not a validated probability model, learned-threshold implementation, or performance guarantee.
 - Status endpoint/UI: `/api/speculative/stats` is raw JSON with no paths/raw commands/drafts/session ids; the Client shows only the compact status indicator (no dashboard page); optional local JSONL audit as catalogued above, with relative paths confined inside `.state`. Poll failures retain prior valid data; a successful zero/no-positive snapshot hides the indicator.
 - Configuration (25 keys in `readConfig`): `enabled`, `maxEntries`, `ttlMs`, `maxFileBytes`, `maxValueChars`, `draftEnabled`, `maxCandidates`, `maxDraftChars`, `maxDraftSessions`, `prefetchEnabled`, `maxPrefetch`, `prefetchTimeoutMs`, `historyEnabled`, `historyLimit`, `historyPerSession`, `sequenceEnabled`, `sequenceMinCount`, `sequenceMinConfidence`, `ngramOrder`, `streamPrefetchEnabled`, `gitPrefetchEnabled`, `maxCommandEntries`, `commandTtlMs`, `graphEnabled`, `auditFile`. See the README configuration table for defaults and accepted ranges. `gitPrefetchEnabled` defaults to `true`, `maxCommandEntries` to `256`, and `commandTtlMs` to `300000`. Both `prefetchEnabled` and `gitPrefetchEnabled` must be true for git cache/prefetch features.
 - No benchmark, hit-rate, latency, or speedup figures are guaranteed by this document or the code.

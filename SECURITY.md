@@ -43,6 +43,21 @@ draft text.
   `maxValueChars` serialized UTF-8 bytes are stored, and `HEAD` must be unchanged after
   execution before caching. This `HEAD` version boundary does not attest to worktree
   bytes or output changes that leave `HEAD` unchanged.
+- Adaptive feedback is observational and aggregate-only. `FeedbackStore` keeps in-memory
+  `stored`/`hits` counters for `rule`, `history`, `sequence`, `stream`, and `git`
+  (default cap 32 source strings). Only successful stores (including git command
+  stores written by the fixed git prefetcher), non-speculative real read cache hits,
+  and non-speculative git command hits update counters; hits inside `speculation.run`
+  and ordinary real read cache writes do not. Feedback
+  callback errors are swallowed and cannot change a served value or real tool result.
+  Weights (`0.5 + (hits + 1) / (stored + 2)`, neutral `1.0` without data) affect only
+  draft/sequence/stream file-prefetch candidate selection after a fixed `0.35` filter;
+  they do not alter candidate `confidence`, draft responses, cache/HEAD verification,
+  the speculation allow-list, or the fixed git prefetcher. The stats `feedback` object
+  contains source labels and counts/derived score/weight only, with no paths, draft
+  text, commands, payloads, or session/user identifiers. Counters are shared across
+  sessions and agents in one Host process, are not cleared by agent disposal, and are
+  lost on restart or reload.
 - Draft graph responses map internal task ids to opaque `t1`, `t2`, … ids in all
   `tasks`, branch task lists, and dependencies; the response never contains draft
   queries, raw file paths, or task arguments. Stream buffers are capped at 128 attempts,
@@ -58,13 +73,14 @@ draft text.
   of the resolved workdir target; git-prefetch records use hashed targets where
   available. A relative `auditFile` that lexically resolves outside the plugin's `.state`
   directory (for example through `..`) is rejected and audit stays disabled. Draft
-  records, all caches, and runtime counters
+  records, all caches, feedback counters, and other runtime counters
   are in memory only.
 
 ## Out of scope for V0.2
 
 Writing tools, arbitrary shell or `pwsh` execution/caching, network prefetch,
 MCP/Skills warmup, transaction/rollback execution, a dashboard page, and process
-sandboxing are not implemented. The only speculative actions are `read` and the fixed
-whitelisted git-log plan. See [README.md](README.md) and
+sandboxing are not implemented. Persistent or learned feedback models are also out of
+scope; the in-memory per-source weighting is heuristic. The only speculative actions
+are `read` and the fixed whitelisted git-log plan. See [README.md](README.md) and
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the exact boundaries.

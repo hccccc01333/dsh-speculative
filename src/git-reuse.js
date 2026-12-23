@@ -3,6 +3,7 @@ import { realpath } from 'node:fs/promises';
 import path from 'node:path';
 import { gitHead as defaultGitHead, isInside, planPwshGitLog } from './git-log.js';
 import { sha256Text } from './hash.js';
+import { speculation } from './prefetch.js';
 
 function pathKey(filePath) {
   const normalized = path.normalize(filePath);
@@ -15,6 +16,8 @@ export function createGitReuseService({
   workingDirectory,
   gitHead = defaultGitHead,
   maxValueChars = 524288,
+  onHit = () => {},
+  onStore = () => {},
 }) {
   async function handle(exec, next) {
     if (!exec || exec.name !== 'pwsh' || exec.host !== undefined) return next();
@@ -61,6 +64,13 @@ export function createGitReuseService({
         if (entry.version === head && entry.argsCanonical === planned.key) {
           store.hit(entry.id, 'exact');
           audit({ event: 'command-hit', plan: planned.plan.key, target });
+          if (!speculation.getStore()) {
+            try {
+              onHit('git');
+            } catch {
+              // Feedback errors must never change a tool call's outcome.
+            }
+          }
           return { isError: false, value: entry.value };
         }
         store.drop(entry.id);
@@ -107,6 +117,11 @@ export function createGitReuseService({
               value,
             });
             audit({ event: 'command-store', plan: planned.plan.key, target });
+            try {
+              onStore('git');
+            } catch {
+              // Feedback errors must never change a tool call's outcome.
+            }
           }
         }
       }

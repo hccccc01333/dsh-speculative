@@ -56,6 +56,9 @@ export function createPrefetcher({
   now = () => Date.now(),
   allows = (exec) => exec.name === 'read',
   realpathFn = realpath,
+  candidateWeight = (candidate) =>
+    typeof candidate.confidence === 'number' ? candidate.confidence : 0,
+  minWeightedConfidence = 0,
 }) {
   const active = new Map();
   let sequence = 0;
@@ -102,7 +105,11 @@ export function createPrefetcher({
           typeof candidate.arguments?.path === 'string' &&
           candidate.arguments.path.length > 0,
       )
-      .slice(0, maxPerDraft);
+      .map((candidate) => ({ candidate, weight: candidateWeight(candidate) }))
+      .filter((item) => item.weight >= minWeightedConfidence)
+      .sort((a, b) => b.weight - a.weight)
+      .slice(0, maxPerDraft)
+      .map((item) => item.candidate);
     if (targets.length === 0) return;
     if (!tools || !workingDirectory || typeof workingDirectory.ensure !== 'function') return;
 
@@ -246,6 +253,7 @@ export function createPrefetcher({
           args: { file_path: absolute },
           result: item.result,
           signal,
+          source: readable[index].target.source ?? null,
         });
       } catch {
         stored = false;

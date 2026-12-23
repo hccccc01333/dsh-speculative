@@ -19,7 +19,7 @@ Status labels used below:
 | V0.1 | Verified reuse and draft signal | Historical internal baseline; carried into 0.2.0 |
 | V0.2 | 0.2.0 preview | **Complete for the 0.2.0 preview**; not yet published |
 | V0.3 | Intent-graph layer | **Layer complete** |
-| V0.4 | Adaptive prediction and candidate quality | **Partial**; fixed git allow-list work is not adaptive prediction |
+| V0.4 | Adaptive prediction and candidate quality | **Partial**; per-source adaptive feedback weights (heuristic) implemented for file prefetch; contextual bandit, learned thresholds, and evaluation remain planned |
 | V0.5 | Operator surface and observability | **Partial**; raw stats plus compact status indicator only; dashboard/controls planned |
 | V0.6 | Streaming-aware prefetch | **Prerequisite complete**; remainder planned |
 | V0.7 | Broader read-only planning | **Planned**; whitelisted git-log prefetch is a separate shipped precursor, not completion |
@@ -64,15 +64,17 @@ Delivered in this preview:
 - Dedicated `git.log` draft prefetch: fixed `pwsh` command `git log -20 --oneline`, no `log`/`toolStep`, narrow same-cwd `git-log:oneline:20` allow-list, skipped preconditions, cancellation, and outcome counters.
 - Client draft probe (with per-effect abort cleanup) and Host `POST /api/speculative/draft` route with session-scoped in-memory `DraftStore`, package-instance revision checks, idempotent repeats that return stored candidates/graph without recomputation, phase clearing, and text-free audit.
 - Rule candidates for project/Git/file/search signals and history follow-up candidates from real reads.
+- Adaptive per-source feedback: `FeedbackStore` records `stored`/`hits` under `rule`, `history`, `sequence`, `stream`, and `git` (default cap 32 sources), with `score = (hits + 1) / (stored + 2)` and `weight = 0.5 + score`. Draft, sequence, and stream file prefetchers use `confidence * feedback.weight(source)` and fixed `minWeightedConfidence: 0.35`, filtering before descending sort and `maxPerDraft` truncation; candidate confidence and draft responses are unchanged. Only successful prefetch stores (including git command stores from the fixed git prefetcher) and non-speculative real cache hits (including git command hits) update counters.
 - Planned intent graph with project/git/file/followup/search branches, joint task probability, and `workspace.resolve` dependencies for `files.list`/`git.log`.
 - Guarded file prefetch for draft, tool-sequence, and streamed-call hints, plus the dedicated git prefetch. The speculation guard uses the active scope's `allows` predicate with default `read`; `ask` becomes a denial, approval requests are rejected in scope, file targets require lexical plus `fs.realpath` cwd containment, abort/timeouts clean active entries, and no speculative call passes `log`/`toolStep`.
 - Per-session tool n-gram prediction with orders 1–3 and backoff, count/confidence thresholds, bounded edges, context-total pruning kept in sync (subtract removed count, delete zero totals/empty contexts), and hashed audit targets.
 - Streaming tool-call `file_path` extraction with top-level partial-JSON restriction, explicit buffer/call/attempt caps (32768 chars per call, 64 calls per attempt, 128 attempts), block-end fallback, abandoned-attempt cancellation, and per-session job-key cleanup on attempt end.
 - Compact Client status indicator in `conversation.composer.dock` (`dsh-speculative-status`, order 101): immediate and 5-second same-origin stats polls, visibility refresh, failure retention, and the `Speculative · reuse N · prefetched M` display formula.
 - Aggregate `GET /api/speculative/stats` endpoint with `features.gitPrefetchEnabled`, `gitReuse`, `gitPrefetch`, and the existing read/prefetch counters; git buckets are `null` unless both git/prefetch gates are true; no paths, raw commands, drafts, or session ids.
+- `GET /api/speculative/stats` also exposes top-level `feedback` as `{ [source]: { stored, hits, score, weight } }` with three-decimal score/weight; it adds no feature switch and no path, draft, command, or session identifier.
 - Graph responses map task ids to opaque `t1…` ids in task lists/dependencies, so responses never expose draft queries, raw paths, or internal task ids. Audit additions `command-hit`, `command-stale`, `command-store`, and `git-prefetch` use canonical plan/hashed targets and no raw command/output; speculative read hit/stale uses hashed `target`, while ordinary read audit keeps raw `file`; relative audit paths escaping `.state` disable audit.
 - Full 25-key configuration surface in `readConfig` and the bundle preset, including `gitPrefetchEnabled: true`, `maxCommandEntries: 256`, and `commandTtlMs: 300000`.
-- Validation on Node v24.19.0: 60 tests, 60 passed, 0 failed, including dedicated git-log/git-reuse/git-prefetch, realpath containment, graph redaction, store-freezing, bounded-digest, n-gram total pruning, and hard-cap tests. CI runs `node --test "test/*.test.mjs"` on `ubuntu-latest` and `windows-latest` with Node 24; CI configuration is unchanged.
+- Validation on Node v24.19.0: 63 tests, 63 passed, 0 failed, including dedicated feedback, git-log/git-reuse/git-prefetch, realpath containment, graph redaction, store-freezing, bounded-digest, n-gram total pruning, and hard-cap tests. CI runs `node --test "test/*.test.mjs"` on `ubuntu-latest` and `windows-latest` with Node 24; CI configuration is unchanged.
 
 The preview intentionally does **not** include a dashboard page or operator controls, write tools, arbitrary shell/pwsh execution or caching, MCP/Skills prewarming, execution of `workspace.resolve`/`files.list`/`files.search`, or arbitrary git syntax. A `git.log` candidate does trigger the one fixed whitelisted prefetch described above; that narrow layer does not make the graph an executor or complete the broader V0.7 programme. These remain outside the shipped scope; later roadmap entries are direction only.
 
@@ -94,7 +96,7 @@ Not part of the completed layer: graph scheduling, execution of planned tasks, l
 
 ## V0.4 — Adaptive prediction and candidate quality (partial)
 
-**Status:** Partial.
+**Status:** Partial; per-source adaptive feedback weights (heuristic) are implemented, while contextual bandit, learned thresholds, and quality evaluation remain planned.
 
 Implemented subset in 0.2.0:
 
@@ -104,13 +106,18 @@ Implemented subset in 0.2.0:
 - Bounded state: session cap, fixed 512 learned edges per session with lowest-count edge pruning, last `maxOrder` tokens. Pruning subtracts the removed count from the matching context total and deletes zero totals/empty contexts, so totals no longer accumulate independently.
 - Sequence-predicted reads feed the guarded, cwd-scoped read-only file prefetcher; speculative calls do not update counts.
 - Follow-up history candidates from real reads with fixed confidence `0.55`.
+- Per-source `FeedbackStore` for `rule`, `history`, `sequence`, `stream`, and `git`: in-memory `stored`/`hits` counters, default cap 32 source strings, `score = (hits + 1) / (stored + 2)` with a `0.5` prior, and `weight = 0.5 + score` with neutral `1.0` before data. The nominal practical range is about `0.5–1.5`; counters are independent and the weight has no hard upper clamp when repeated hits exceed stores.
+- `createReuseService` callbacks `onHit(source)`/`onStore(source)` and `createGitReuseService` callbacks `onHit('git')`/`onStore('git')`: prefetched successful writes (including git command stores from the fixed git prefetcher) and non-speculative real exact/range or git command-cache hits update feedback, speculative hits do not, ordinary real read writes have no source, and callback errors are swallowed.
+- Weighted file-prefetch selection: draft, sequence, and stream prefetchers compute `confidence * feedback.weight(candidate.source ?? default)` and use fixed `minWeightedConfidence: 0.35`; `createPrefetcher.schedule` filters by the threshold, sorts descending by weighted confidence, and then slices to `maxPerDraft`/`maxPrefetch`. Candidate confidence values and draft responses are unchanged; feedback affects only which candidates prefetch and their order.
+- `GET /api/speculative/stats` reports top-level `feedback` with `stored`, `hits`, `score`, and `weight` per tracked source, rounded to three decimals for the latter two, without paths, draft text, commands, or session identifiers.
 
-Prerequisite note: the whitelisted git-log cache/prefetch and the status indicator are fixed, deterministic 0.2.0 additions, not evidence of adaptive prediction. Git prefetch is selected by candidate capability and a hard-coded plan; it does not score candidate quality, learn from outcomes, or tune thresholds. `gitReuse` and `gitPrefetch` counters are observability only and are not fed back into any predictor.
+Prerequisite note: the whitelisted git-log cache/prefetch and the status indicator are fixed, deterministic 0.2.0 additions, not evidence of a contextual bandit or learned policy. Git prefetch is selected by candidate capability and a hard-coded plan; it does not consult `feedback.weight('git')`, score candidate quality, or tune thresholds. Git command hits/stores are recorded under source `git` for aggregate observability, but `gitReuse` and `gitPrefetch` counters are not predictors. The new per-source weighting is a heuristic smoothed ratio applied only to file-prefetch candidate selection; n-gram thresholds and graph probabilities remain static.
 
 Planned remainder (not implemented):
 
-- Use observed acceptance/hit outcomes as feedback to score candidate sources or adjust thresholds; 0.2.0 has only static thresholds and aggregate counters.
-- Adaptive ordering or weighting across rule, history, and n-gram candidates beyond their fixed confidences and the graph probabilities.
+- Contextual bandit or other outcome-driven online policies beyond the current per-source smoothed ratio, including per-session or per-user modeling; 0.2.0 feedback is shared across sessions and memory-only.
+- Learn or tune thresholds from observed outcomes; `sequenceMinCount`, `sequenceMinConfidence`, the fixed `0.35` weighted-confidence cutoff, and other admission settings remain static.
+- Candidate-quality learning across rule, history, n-gram, and stream features beyond source-level weights, and any adaptive adjustment to intent-graph branch/task probabilities.
 - Richer context features beyond tool-name/read-path tokens.
 - Further metadata bounds: adding a separate numeric cap to per-session stream job-key registries. Attempt-end cleanup, per-attempt call caps, disposal, and n-gram context-total pruning are implemented in 0.2.0; no fixed per-session stream job-key cap exists yet.
 - Reproducible quality evaluation tooling for prediction precision and wasted-prefetch rates; no such evaluation or performance claims are included in 0.2.0.
@@ -193,7 +200,7 @@ The 0.2.0 codebase exposes configuration keys and DSH bundle hooks only; there i
 Prerequisites present in 0.2.0 (not completion):
 
 - Deterministic git-log command parser/workdir planner, local-only checks, HEAD-versioned cache with bounded LRU/TTL, fail-open behavior, foreground-success-only storage, and narrow speculation allow-list.
-- 60-test suite including dedicated git-log/reuse/prefetch and hardening tests, with unchanged CI on Ubuntu/Windows with Node 24.
+- 63-test suite including dedicated feedback, git-log/reuse/prefetch, and hardening tests, with unchanged CI on Ubuntu/Windows with Node 24.
 - Status indicator failure retention and no-content stats/audit contracts.
 - README/CONTRIBUTING/SECURITY/architecture/detail updates for the new boundaries.
 
@@ -228,6 +235,7 @@ Vision for a stable release:
 - No execution of `workspace.resolve`, `files.list`, or `files.search`; `git.log` executes only through its fixed whitelisted prefetch. Graph tasks stay `planned`.
 - No other git syntax: no other subcommands, revisions, extra flags, pipes, background mode, explicit timeout, sandbox override, or justification in the cache/prefetch path.
 - No cross-session or persistent reuse cache.
+- No persistent or per-user adaptive model and no learned thresholds; per-source feedback weighting is heuristic, shared across sessions in memory, and reset on restart.
 - No draft/history persistence to disk.
 - No remote-model transmission of draft text.
 - No benchmark, hit-rate, latency, or speedup promise.

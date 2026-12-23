@@ -50,6 +50,7 @@ export function deriveCandidates(text) {
       title: '定位工作目录',
       arguments: {},
       confidence: 0.5,
+      source: 'rule',
     });
   }
   if (flags.project) {
@@ -59,6 +60,7 @@ export function deriveCandidates(text) {
       title: '读取项目结构',
       arguments: { path: '.' },
       confidence: 0.5,
+      source: 'rule',
     });
   }
   if (flags.git) {
@@ -68,6 +70,7 @@ export function deriveCandidates(text) {
       title: '读取 Git 历史',
       arguments: { limit: 20 },
       confidence: flags.recent ? 0.65 : 0.55,
+      source: 'rule',
     });
   }
   for (const path of paths) {
@@ -77,6 +80,7 @@ export function deriveCandidates(text) {
       title: '读取文件',
       arguments: { path },
       confidence: 0.7,
+      source: 'rule',
     });
   }
   if (flags.search && paths.length === 0 && !flags.git) {
@@ -86,6 +90,7 @@ export function deriveCandidates(text) {
       title: '搜索代码',
       arguments: { query: input.slice(0, 80) },
       confidence: 0.4,
+      source: 'rule',
     });
   }
   return dedupe(candidates)

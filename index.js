@@ -14,6 +14,7 @@ import { sha256Text } from './src/hash.js';
 import { filePathFromArguments } from './src/stream-args.js';
 import { createGitReuseService } from './src/git-reuse.js';
 import { createGitPrefetcher } from './src/git-prefetch.js';
+import { FeedbackStore } from './src/feedback.js';
 
 export const name = 'dsh-speculative';
 export const inject = ['tools'];
@@ -112,6 +113,7 @@ export function apply(ctx, rawConfig) {
     minCount: config.sequenceMinCount,
     minConfidence: config.sequenceMinConfidence
   });
+  const feedback = new FeedbackStore();
   let sequencePrefetcher = null;
   let streamPrefetcher = null;
   let gitPrefetcher = null;
@@ -134,7 +136,9 @@ export function apply(ctx, rawConfig) {
     resolvePath,
     onRead: (agentId, filePath) => {
       history.record(agentId, filePath);
-    }
+    },
+    onHit: (source) => feedback.noteHit(source),
+    onStore: (source) => feedback.noteStore(source)
   });
 
   ctx.on('tools/execute', (exec, next) => service.handle(exec, next));
@@ -150,7 +154,9 @@ export function apply(ctx, rawConfig) {
       store: commandStore,
       audit,
       workingDirectory,
-      maxValueChars: config.maxValueChars
+      maxValueChars: config.maxValueChars,
+      onHit: (source) => feedback.noteHit(source),
+      onStore: (source) => feedback.noteStore(source)
     });
     ctx.on('tools/execute', (exec, next) => gitService.handle(exec, next));
   }
@@ -165,7 +171,11 @@ export function apply(ctx, rawConfig) {
       recordResult: service.recordResult,
       audit,
       maxPerDraft: config.maxPrefetch,
-      timeoutMs: config.prefetchTimeoutMs
+      timeoutMs: config.prefetchTimeoutMs,
+      candidateWeight: (candidate) =>
+        (typeof candidate.confidence === 'number' ? candidate.confidence : 0) *
+        feedback.weight(candidate.source ?? 'rule'),
+      minWeightedConfidence: 0.35
     });
     if (config.sequenceEnabled) {
       sequencePrefetcher = createPrefetcher({
@@ -175,7 +185,11 @@ export function apply(ctx, rawConfig) {
         recordResult: service.recordResult,
         audit: (event) => audit({ ...event, source: 'sequence' }),
         maxPerDraft: 1,
-        timeoutMs: config.prefetchTimeoutMs
+        timeoutMs: config.prefetchTimeoutMs,
+        candidateWeight: (candidate) =>
+          (typeof candidate.confidence === 'number' ? candidate.confidence : 0) *
+          feedback.weight(candidate.source ?? 'sequence'),
+        minWeightedConfidence: 0.35
       });
     }
     if (config.streamPrefetchEnabled) {
@@ -186,7 +200,11 @@ export function apply(ctx, rawConfig) {
         recordResult: service.recordResult,
         audit: (event) => audit({ ...event, source: 'stream' }),
         maxPerDraft: 1,
-        timeoutMs: config.prefetchTimeoutMs
+        timeoutMs: config.prefetchTimeoutMs,
+        candidateWeight: (candidate) =>
+          (typeof candidate.confidence === 'number' ? candidate.confidence : 0) *
+          feedback.weight(candidate.source ?? 'stream'),
+        minWeightedConfidence: 0.35
       });
     }
     if (config.gitPrefetchEnabled) {
@@ -234,8 +252,9 @@ export function apply(ctx, rawConfig) {
             {
               id: 'file.read',
               capability: 'file.read',
-              arguments: { path: prediction.token.path },
-              confidence: prediction.confidence
+                arguments: { path: prediction.token.path },
+                confidence: prediction.confidence,
+                source: 'sequence'
             }
           ]
         );
@@ -286,7 +305,8 @@ export function apply(ctx, rawConfig) {
                 id: 'file.read',
                 capability: 'file.read',
                 arguments: { path },
-                confidence: 0.75
+                confidence: 0.75,
+                source: 'stream'
               }
             ]
           );
@@ -412,6 +432,7 @@ export function apply(ctx, rawConfig) {
       draft: { sessions: drafts ? drafts.size() : 0 },
       history: { sessions: history.size() },
       sequence: { sessions: sequence.size() },
+      feedback: feedback.stats(),
       prefetch: prefetcher ? prefetcher.stats() : null,
       sequencePrefetch: sequencePrefetcher ? sequencePrefetcher.stats() : null,
       streamPrefetch: streamPrefetcher ? streamPrefetcher.stats() : null,

@@ -136,6 +136,8 @@ test('plugin wires reuse, draft route and read-only prefetch together', async (t
   assert.equal(stats.prefetch.scheduled, 1);
   assert.equal(stats.prefetch.stored, 1);
   assert.equal(stats.reuse.entries, 1);
+  assert.equal(stats.feedback.rule.stored, 1);
+  assert.equal(stats.feedback.rule.hits, 0);
   assert.ok(stats.streamPrefetch);
 
   const streamListeners = listeners.get('agent/assistant-stream');

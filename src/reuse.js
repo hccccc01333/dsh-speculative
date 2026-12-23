@@ -36,7 +36,9 @@ export function createReuseService({
   audit = () => {},
   digestFile = defaultFileDigest,
   resolvePath,
-  onRead = () => {}
+  onRead = () => {},
+  onHit = () => {},
+  onStore = () => {}
 }) {
   async function digest(exec, filePath) {
     try {
@@ -93,6 +95,13 @@ export function createReuseService({
       if (argKey === entry.argsCanonical) {
         store.hit(entry.id, 'exact');
         audit({ event: 'hit', kind: 'exact', tool: 'read', ...fileField });
+        if (!speculative && entry.source) {
+          try {
+            onHit(entry.source);
+          } catch {
+            // Feedback errors must never change a tool call's outcome.
+          }
+        }
         return { isError: false, value: entry.value };
       }
 
@@ -107,6 +116,13 @@ export function createReuseService({
           offset: projected.offset,
           limit: args.limit
         });
+        if (!speculative && entry.source) {
+          try {
+            onHit(entry.source);
+          } catch {
+            // Feedback errors must never change a tool call's outcome.
+          }
+        }
         return { isError: false, value: projected };
       }
     }
@@ -115,7 +131,7 @@ export function createReuseService({
     return null;
   }
 
-  async function remember(exec, args, schemaId, agentId, result, auditStore = true) {
+  async function remember(exec, args, schemaId, agentId, result, auditStore = true, source = null) {
     if (!result || result.isError !== false) return false;
     if (result.concludesTurn === true) return false;
     if ((result.additionalContexts?.length ?? 0) > 0) return false;
@@ -143,10 +159,18 @@ export function createReuseService({
       argsCanonical: canonicalArgs(args),
       canonicalPath: value.path,
       version,
-      value
+      value,
+      source
     });
     if (auditStore) {
       audit({ event: 'store', tool: 'read', file: args.file_path, offset: value.offset, lines: value.lines.length });
+    }
+    if (source) {
+      try {
+        onStore(source);
+      } catch {
+        // Feedback errors must never change a tool call's outcome.
+      }
     }
     return true;
   }
@@ -194,14 +218,14 @@ export function createReuseService({
     return result;
   }
 
-  async function recordResult({ agent, definition, args, result, signal }) {
+  async function recordResult({ agent, definition, args, result, signal, source = null }) {
     const agentId = agent?.id;
     if (typeof agentId !== 'string' || agentId.length === 0) return false;
     if (!definition || definition.name !== 'read') return false;
     if (!isReadArgs(args) || !path.isAbsolute(args.file_path)) return false;
     const schemaId = definitionFingerprint(definition);
     try {
-      return await remember({ signal }, args, schemaId, agentId, result, false);
+      return await remember({ signal }, args, schemaId, agentId, result, false, source);
     } catch {
       return false;
     }
