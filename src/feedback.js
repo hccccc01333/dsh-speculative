@@ -1,61 +1,95 @@
 const PRIOR_SCORE = 0.5;
+const GLOBAL_SESSION = '*';
 
 function round3(value) {
   return Math.round(value * 1000) / 1000;
 }
 
+function sessionKey(sessionId) {
+  return typeof sessionId === 'string' && sessionId.length > 0 ? sessionId : GLOBAL_SESSION;
+}
+
 /**
- * Per-source success tracking for speculative predictions.
+ * Per-session, per-source success tracking for speculative predictions.
  * Sources earn a smoothed hit rate from stored prefetch results and later
- * cache hits. The weight is neutral (1.0) with no data and ranges from
- * 0.5 (repeated misses) to 1.5 (repeated hits).
+ * cache hits inside the same session. The weight is neutral (1.0) with no
+ * data and starts at 0.5 for repeated misses; hits can raise it past 1.5.
+ * Sessions are bounded and evicted oldest-first; stats() aggregates across
+ * sessions without exposing session identifiers.
  */
 export class FeedbackStore {
-  #sources = new Map();
+  #sessions = new Map();
+  #maxSources;
+  #maxSessions;
 
-  constructor({ maxSources = 32 } = {}) {
-    this.maxSources = maxSources;
+  constructor({ maxSources = 32, maxSessions = 64 } = {}) {
+    this.#maxSources = maxSources;
+    this.#maxSessions = maxSessions;
   }
 
-  #entry(source) {
+  #entry(source, sessionId) {
     if (typeof source !== 'string' || source.length === 0 || source.length > 64) return null;
-    let entry = this.#sources.get(source);
+    const key = sessionKey(sessionId);
+    let session = this.#sessions.get(key);
+    if (!session) {
+      if (this.#sessions.size >= this.#maxSessions) {
+        const oldest = this.#sessions.keys().next().value;
+        this.#sessions.delete(oldest);
+      }
+      session = new Map();
+      this.#sessions.set(key, session);
+    }
+    let entry = session.get(source);
     if (!entry) {
-      if (this.#sources.size >= this.maxSources) return null;
+      if (session.size >= this.#maxSources) return null;
       entry = { stored: 0, hits: 0 };
-      this.#sources.set(source, entry);
+      session.set(source, entry);
     }
     return entry;
   }
 
-  noteStore(source) {
-    const entry = this.#entry(source);
+  noteStore(source, sessionId) {
+    const entry = this.#entry(source, sessionId);
     if (entry) entry.stored += 1;
   }
 
-  noteHit(source) {
-    const entry = this.#entry(source);
+  noteHit(source, sessionId) {
+    const entry = this.#entry(source, sessionId);
     if (entry) entry.hits += 1;
   }
 
-  score(source) {
-    const entry = this.#sources.get(source);
+  score(source, sessionId) {
+    const session = this.#sessions.get(sessionKey(sessionId));
+    const entry = session?.get(source);
     if (!entry) return PRIOR_SCORE;
     return (entry.hits + 1) / (entry.stored + 2);
   }
 
-  weight(source) {
-    return 0.5 + this.score(source);
+  weight(source, sessionId) {
+    return 0.5 + this.score(source, sessionId);
+  }
+
+  delete(sessionId) {
+    this.#sessions.delete(sessionKey(sessionId));
   }
 
   stats() {
+    const aggregate = new Map();
+    for (const session of this.#sessions.values()) {
+      for (const [source, entry] of session) {
+        const total = aggregate.get(source) ?? { stored: 0, hits: 0 };
+        total.stored += entry.stored;
+        total.hits += entry.hits;
+        aggregate.set(source, total);
+      }
+    }
     const out = {};
-    for (const [source, entry] of this.#sources) {
+    for (const [source, entry] of aggregate) {
       out[source] = {
         stored: entry.stored,
         hits: entry.hits,
-        score: round3(this.score(source)),
-        weight: round3(this.weight(source)),
+        score: round3((entry.hits + 1) / (entry.stored + 2)),
+        weight: round3(0.5 + (entry.hits + 1) / (entry.stored + 2)),
       };
     }
     return out;

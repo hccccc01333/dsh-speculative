@@ -66,7 +66,7 @@ export function createGitReuseService({
           audit({ event: 'command-hit', plan: planned.plan.key, target });
           if (!speculation.getStore()) {
             try {
-              onHit('git');
+              onHit('git', agentId);
             } catch {
               // Feedback errors must never change a tool call's outcome.
             }
@@ -118,7 +118,7 @@ export function createGitReuseService({
             });
             audit({ event: 'command-store', plan: planned.plan.key, target });
             try {
-              onStore('git');
+              onStore('git', agentId);
             } catch {
               // Feedback errors must never change a tool call's outcome.
             }

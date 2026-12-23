@@ -168,8 +168,8 @@ export function apply(ctx, rawConfig) {
     onRead: (agentId, filePath) => {
       history.record(agentId, filePath);
     },
-    onHit: (source) => feedback.noteHit(source),
-    onStore: (source) => feedback.noteStore(source)
+    onHit: (source, sessionId) => feedback.noteHit(source, sessionId),
+    onStore: (source, sessionId) => feedback.noteStore(source, sessionId)
   });
 
   ctx.on('tools/execute', (exec, next) => service.handle(exec, next));
@@ -186,8 +186,8 @@ export function apply(ctx, rawConfig) {
       audit,
       workingDirectory,
       maxValueChars: config.maxValueChars,
-      onHit: (source) => feedback.noteHit(source),
-      onStore: (source) => feedback.noteStore(source)
+      onHit: (source, sessionId) => feedback.noteHit(source, sessionId),
+      onStore: (source, sessionId) => feedback.noteStore(source, sessionId)
     });
     ctx.on('tools/execute', (exec, next) => gitService.handle(exec, next));
   }
@@ -203,9 +203,9 @@ export function apply(ctx, rawConfig) {
       audit,
       maxPerDraft: config.maxPrefetch,
       timeoutMs: config.prefetchTimeoutMs,
-      candidateWeight: (candidate) =>
+      candidateWeight: (candidate, snapshot) =>
         (typeof candidate.confidence === 'number' ? candidate.confidence : 0) *
-        feedback.weight(candidate.source ?? 'rule'),
+        feedback.weight(candidate.source ?? 'rule', snapshot?.sessionId),
       minWeightedConfidence: 0.35
     });
     if (config.sequenceEnabled) {
@@ -217,9 +217,9 @@ export function apply(ctx, rawConfig) {
         audit: (event) => audit({ ...event, source: 'sequence' }),
         maxPerDraft: 1,
         timeoutMs: config.prefetchTimeoutMs,
-        candidateWeight: (candidate) =>
+        candidateWeight: (candidate, snapshot) =>
           (typeof candidate.confidence === 'number' ? candidate.confidence : 0) *
-          feedback.weight(candidate.source ?? 'sequence'),
+          feedback.weight(candidate.source ?? 'sequence', snapshot?.sessionId),
         minWeightedConfidence: 0.35
       });
     }
@@ -232,9 +232,9 @@ export function apply(ctx, rawConfig) {
         audit: (event) => audit({ ...event, source: 'stream' }),
         maxPerDraft: 1,
         timeoutMs: config.prefetchTimeoutMs,
-        candidateWeight: (candidate) =>
+        candidateWeight: (candidate, snapshot) =>
           (typeof candidate.confidence === 'number' ? candidate.confidence : 0) *
-          feedback.weight(candidate.source ?? 'stream'),
+          feedback.weight(candidate.source ?? 'stream', snapshot?.sessionId),
         minWeightedConfidence: 0.35
       });
     }
@@ -495,5 +495,6 @@ export function apply(ctx, rawConfig) {
     sequence.delete(agent.id);
     store.dropAgent(agent.id);
     commandStore?.dropAgent(agent.id);
+    feedback.delete(agent.id);
   });
 }

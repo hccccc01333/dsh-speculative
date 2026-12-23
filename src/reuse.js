@@ -174,7 +174,7 @@ export function createReuseService({
         audit({ event: 'hit', kind: 'exact', tool: 'read', ...fileField, verifiedBy });
         if (!speculative && entry.source) {
           try {
-            onHit(entry.source);
+            onHit(entry.source, agentId);
           } catch {
             // Feedback errors must never change a tool call's outcome.
           }
@@ -196,7 +196,7 @@ export function createReuseService({
         });
         if (!speculative && entry.source) {
           try {
-            onHit(entry.source);
+            onHit(entry.source, agentId);
           } catch {
             // Feedback errors must never change a tool call's outcome.
           }
@@ -280,7 +280,7 @@ export function createReuseService({
     }
     if (source) {
       try {
-        onStore(source);
+        onStore(source, agentId);
       } catch {
         // Feedback errors must never change a tool call's outcome.
       }

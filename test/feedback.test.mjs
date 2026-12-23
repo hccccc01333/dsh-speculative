@@ -50,6 +50,25 @@ test('feedback weight is neutral without data and follows the smoothed hit rate'
   assert.deepEqual(Object.keys(capped.stats()), ['a']);
 });
 
+test('feedback is isolated per session, aggregated in stats, and bounded by maxSessions', () => {
+  const feedback = new FeedbackStore({ maxSessions: 2 });
+  feedback.noteStore('rule', 's1');
+  feedback.noteHit('rule', 's1');
+  feedback.noteStore('rule', 's2');
+  assert.equal(feedback.score('rule', 's1'), 2 / 3);
+  assert.equal(feedback.score('rule', 's2'), 1 / 3);
+  assert.equal(feedback.weight('rule', 's3'), 1);
+  assert.deepEqual(feedback.stats().rule, { stored: 2, hits: 1, score: 0.5, weight: 1 });
+
+  feedback.noteStore('rule', 's3');
+  assert.equal(feedback.weight('rule', 's1'), 1);
+  assert.deepEqual(feedback.stats().rule, { stored: 2, hits: 0, score: 0.25, weight: 0.75 });
+
+  feedback.delete('s2');
+  assert.equal(feedback.weight('rule', 's2'), 1);
+  assert.equal(feedback.stats().rule.stored, 1);
+});
+
 test('a low-scoring source is filtered and the higher weighted candidate wins', async (t) => {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'dsh-feedback-'));
   t.after(() => rm(dir, { recursive: true, force: true }));

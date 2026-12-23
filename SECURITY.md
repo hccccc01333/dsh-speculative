@@ -140,21 +140,37 @@ draft text.
   `maxValueChars` serialized UTF-8 bytes are stored, and `HEAD` must be unchanged after
   execution before caching. This `HEAD` version boundary does not attest to worktree
   bytes or output changes that leave `HEAD` unchanged.
-- Adaptive feedback is observational and aggregate-only. `FeedbackStore` keeps in-memory
-  `stored`/`hits` counters for `rule`, `history`, `sequence`, `stream`, and `git`
-  (default cap 32 source strings). Only successful stores (including git command
-  stores written by the fixed git prefetcher), non-speculative real read cache hits,
-  and non-speculative git command hits update counters; hits inside `speculation.run`
-  and ordinary real read cache writes do not. Feedback
-  callback errors are swallowed and cannot change a served value or real tool result.
-  Weights (`0.5 + (hits + 1) / (stored + 2)`, neutral `1.0` without data) affect only
-  draft/sequence/stream file-prefetch candidate selection after a fixed `0.35` filter;
-  they do not alter candidate `confidence`, draft responses, cache/HEAD verification,
-  the speculation allow-list, or the fixed git prefetcher. The stats `feedback` object
-  contains source labels and counts/derived score/weight only, with no paths, draft
-  text, commands, payloads, or session/user identifiers. Counters are shared across
-  sessions and agents in one Host process, are not cleared by agent disposal, and are
-  lost on restart or reload.
+- Adaptive feedback is observational, isolated per session internally, and only
+  aggregated in public stats. `FeedbackStore` keeps in-memory
+  `stored`/`hits` counters for `rule`, `history`, `sequence`, `stream`, and `git` in a
+  nested Map `sessionId → source → { stored, hits }`. Code defaults are at most 64
+  sessions (`maxSessions = 64`) and 32 distinct source strings per session
+  (`maxSources = 32`); neither is a configuration key. Creating a new session bucket at
+  the session cap evicts the oldest session in Map insertion order. Within a session,
+  invalid or over-64-character source labels are ignored and a new valid source beyond
+  32 is ignored; existing sources continue accumulating. Missing, empty, or non-string
+  session ids use the compatibility bucket `'*'`, while production wiring always passes
+  the non-empty `agentId`. `noteStore(source, sessionId)` and
+  `noteHit(source, sessionId)` update one session bucket; `score(source, sessionId)` and
+  `weight(source, sessionId)` read it, defaulting to `0.5`/`1.0` without data;
+  `delete(sessionId)` removes the entire session bucket. `agent/disposed` calls
+  `feedback.delete(agent.id)`, so disposed sessions no longer contribute to memory or
+  stats. Only successful stores (including git command stores written by the fixed git
+  prefetcher), non-speculative real read cache hits, and non-speculative git command
+  hits update counters in that session; hits inside `speculation.run` and ordinary real
+  read cache writes do not. Feedback callback errors are swallowed and cannot change a
+  served value or real tool result. Weights
+  (`0.5 + (hits + 1) / (stored + 2)` from one session's counters, neutral `1.0` without
+  data) affect only draft/sequence/stream file-prefetch candidate selection after a
+  fixed `0.35` filter, using `feedback.weight(source, snapshot?.sessionId)`; they do
+  not alter candidate `confidence`, draft responses, cache/HEAD verification, the
+  speculation allow-list, or the fixed git prefetcher. The stats `feedback` object
+  aggregates `stored` and `hits` across active sessions, recomputes score/weight from
+  those totals, and contains only source labels and counts/derived values. It exposes no
+  session/user identifiers, paths, draft text, commands, or payloads. Its aggregate
+  values can differ from any single session's weight. Feedback emits no audit event,
+  writes no file, and is lost on restart or reload. The 25 configuration keys, stats and
+  audit field shapes, and version `0.2.0` are unchanged.
 - The Client's read-only dashboard tab (`SpeculativeDashboard`, registered in `plugins.tab`
   as `dsh-speculative-dashboard`, order 100, label `Speculative`) and the status indicator
   share `useStatsPoll()`: same-origin `GET /api/speculative/stats`, an immediate request on
@@ -162,7 +178,7 @@ draft text.
   the previous request on each refresh, cleanup on unmount, and silent retention of the
   last valid snapshot on failure. The dashboard is non-interactive: it renders only
   aggregate fields already in the stats payload (version, enabled-feature labels, session
-  counts, reuse/prefetch counters, and per-source feedback `stored`/`hits`/`score`/`weight`)
+  counts, reuse/prefetch counters, and source-only aggregated feedback `stored`/`hits`/`score`/`weight`)
   as four summary cards and three tables, with a placeholder row when there is no feedback.
   It exposes no file paths, draft text, session identifiers, raw commands, stdout/stderr, or
   cached content; adds no stats fields, routes, configuration keys, feedback attribution,
@@ -176,7 +192,7 @@ draft text.
   64 call slots per attempt, and 32768 characters per call; partial JSON extraction only
   accepts a top-level `file_path` as the first key, and attempt end removes its
   per-session job keys. Agent disposal clears the agent's draft, history, n-gram, read
-  cache, command cache, active jobs, and stream state.
+  cache, command cache, active jobs, stream state, and feedback session bucket.
 - Draft text, raw git commands, stdout/stderr, and file contents never appear in the
   audit file or stats. Non-speculative read `store`/`hit`/`stale` events keep the raw
   requested file path; speculative read `hit`/`stale` events replace it with a 12-hex
@@ -185,7 +201,7 @@ draft text.
   of the resolved workdir target; git-prefetch records use hashed targets where
   available. A relative `auditFile` that lexically resolves outside the plugin's `.state`
   directory (for example through `..`) is rejected and audit stays disabled. Draft
-  records, all caches, feedback counters, and other runtime counters
+  records, all caches, per-session feedback buckets, and other runtime counters
   are in memory only.
 
 ## Out of scope for V0.2
@@ -195,7 +211,7 @@ MCP/Skills warmup, transaction/rollback execution, an interactive dashboard, an
 independent main dashboard panel, persistent metrics storage, and dashboard configuration
 controls are not implemented; the shipped dashboard surface is limited to the read-only
 `Speculative` tab in the Plugins page. Process sandboxing is also not implemented.
-Persistent or learned feedback models are out of scope; the in-memory per-source weighting
-is heuristic. The only speculative actions
+Persistent or learned feedback models and cross-session learned policies are out of scope;
+the in-memory per-session, per-source weighting is heuristic. The only speculative actions
 are `read` and the fixed whitelisted git-log plan. See [README.md](README.md) and
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the exact boundaries.

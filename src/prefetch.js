@@ -105,7 +105,7 @@ export function createPrefetcher({
           typeof candidate.arguments?.path === 'string' &&
           candidate.arguments.path.length > 0,
       )
-      .map((candidate) => ({ candidate, weight: candidateWeight(candidate) }))
+      .map((candidate) => ({ candidate, weight: candidateWeight(candidate, snapshot) }))
       .filter((item) => item.weight >= minWeightedConfidence)
       .sort((a, b) => b.weight - a.weight)
       .slice(0, maxPerDraft)
