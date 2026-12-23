@@ -12,6 +12,8 @@ import { createPrefetcher, createSpeculationGuard, speculation } from './src/pre
 import { deriveHistoryCandidates } from './src/intent-rules.js';
 import { sha256Text } from './src/hash.js';
 import { filePathFromArguments } from './src/stream-args.js';
+import { createGitReuseService } from './src/git-reuse.js';
+import { createGitPrefetcher } from './src/git-prefetch.js';
 
 export const name = 'dsh-speculative';
 export const inject = ['tools'];
@@ -20,6 +22,9 @@ const pluginDir = path.dirname(fileURLToPath(import.meta.url));
 const VERSION = JSON.parse(
   readFileSync(new URL('./package.json', import.meta.url), 'utf8')
 ).version;
+const MAX_STREAM_ARGS = 32768;
+const MAX_STREAM_CALLS = 64;
+const MAX_STREAM_ATTEMPTS = 128;
 
 function integer(value, fallback, min, max) {
   return Number.isInteger(value) && value >= min && value <= max ? value : fallback;
@@ -54,6 +59,9 @@ export function readConfig(raw) {
     sequenceMinConfidence: numberInRange(config.sequenceMinConfidence, 0.5, 0, 1),
     ngramOrder: integer(config.ngramOrder, 2, 1, 3),
     streamPrefetchEnabled: config.streamPrefetchEnabled !== false,
+    gitPrefetchEnabled: config.gitPrefetchEnabled !== false,
+    maxCommandEntries: integer(config.maxCommandEntries, 256, 1, 100000),
+    commandTtlMs: integer(config.commandTtlMs, 300000, 1000, 86400000),
     graphEnabled: config.graphEnabled !== false,
     auditFile: typeof config.auditFile === 'string' ? config.auditFile : ''
   };
@@ -70,14 +78,24 @@ export function apply(ctx, rawConfig) {
 
   let audit = () => {};
   if (config.auditFile.length > 0) {
-    const auditPath = path.isAbsolute(config.auditFile)
-      ? config.auditFile
-      : path.join(pluginDir, '.state', config.auditFile);
-    let chain = mkdir(path.dirname(auditPath), { recursive: true }).catch(() => {});
-    audit = (event) => {
-      const line = `${JSON.stringify({ ts: new Date().toISOString(), ...event })}\n`;
-      chain = chain.then(() => appendFile(auditPath, line, 'utf8')).catch(() => {});
-    };
+    let auditPath = null;
+    if (path.isAbsolute(config.auditFile)) {
+      auditPath = config.auditFile;
+    } else {
+      const stateDir = path.resolve(pluginDir, '.state');
+      const candidate = path.resolve(stateDir, config.auditFile);
+      const relative = path.relative(stateDir, candidate);
+      if (relative === '' || (!relative.startsWith(`..${path.sep}`) && relative !== '..' && !path.isAbsolute(relative))) {
+        auditPath = candidate;
+      }
+    }
+    if (auditPath) {
+      let chain = mkdir(path.dirname(auditPath), { recursive: true }).catch(() => {});
+      audit = (event) => {
+        const line = `${JSON.stringify({ ts: new Date().toISOString(), ...event })}\n`;
+        chain = chain.then(() => appendFile(auditPath, line, 'utf8')).catch(() => {});
+      };
+    }
   }
 
   const getService = (name) => (typeof ctx.get === 'function' ? ctx.get(name) : undefined);
@@ -96,6 +114,7 @@ export function apply(ctx, rawConfig) {
   });
   let sequencePrefetcher = null;
   let streamPrefetcher = null;
+  let gitPrefetcher = null;
   let sequenceRevision = 0;
   let streamRevision = 0;
   const streamStates = new Map();
@@ -120,7 +139,24 @@ export function apply(ctx, rawConfig) {
 
   ctx.on('tools/execute', (exec, next) => service.handle(exec, next));
 
+  let gitService = null;
+  let commandStore = null;
+  if (config.prefetchEnabled && config.gitPrefetchEnabled) {
+    commandStore = new ReuseStore({
+      maxEntries: config.maxCommandEntries,
+      ttlMs: config.commandTtlMs
+    });
+    gitService = createGitReuseService({
+      store: commandStore,
+      audit,
+      workingDirectory,
+      maxValueChars: config.maxValueChars
+    });
+    ctx.on('tools/execute', (exec, next) => gitService.handle(exec, next));
+  }
+
   let prefetcher = null;
+  let drafts = null;
   if (config.prefetchEnabled) {
     prefetcher = createPrefetcher({
       tools: ctx.tools,
@@ -153,12 +189,22 @@ export function apply(ctx, rawConfig) {
         timeoutMs: config.prefetchTimeoutMs
       });
     }
+    if (config.gitPrefetchEnabled) {
+      gitPrefetcher = createGitPrefetcher({
+        tools: ctx.tools,
+        getAgent: (sessionId) => agents?.get?.(sessionId),
+        workingDirectory,
+        audit: (event) => audit({ ...event, source: 'git' }),
+        timeoutMs: config.prefetchTimeoutMs
+      });
+    }
     const guard = createSpeculationGuard();
     ctx.on('tools/pre-execute', (exec, next) => guard.preExecute(exec, next), { prepend: true });
     ctx.on('approval/request', (request, next) => guard.approval(request, next), { prepend: true });
     ctx.on('agent/disposed', ({ agent }) => {
       prefetcher?.cancel(agent.id);
       sequencePrefetcher?.cancel(agent.id);
+      gitPrefetcher?.cancel(agent.id);
       const streamJobs = streamJobsBySession.get(agent.id);
       if (streamJobs) {
         for (const jobKey of streamJobs) streamPrefetcher?.cancel(jobKey);
@@ -171,7 +217,7 @@ export function apply(ctx, rawConfig) {
     if (config.sequenceEnabled && sequencePrefetcher) {
       ctx.on('tools/result', (exec, result) => {
         if (speculation.getStore()) return;
-        if (!exec || exec.toolStep === undefined) return;
+        if (!exec || exec.toolStep === undefined || exec.toolStep === null) return;
         const sessionId = exec.agent?.id;
         if (typeof sessionId !== 'string' || sessionId.length === 0) return;
 
@@ -208,13 +254,17 @@ export function apply(ctx, rawConfig) {
         const attemptKey = `${agent.id}\u0000${frame.attemptId ?? ''}`;
         let state = streamStates.get(attemptKey);
         if (!state) {
+          if (streamStates.size >= MAX_STREAM_ATTEMPTS) {
+            const oldest = streamStates.keys().next().value;
+            streamStates.delete(oldest);
+          }
           state = { sessionId: agent.id, calls: new Map(), jobs: new Set() };
           streamStates.set(attemptKey, state);
         }
 
         const scheduleRead = (index, path) => {
           if (typeof path !== 'string' || path.length === 0) return;
-          const call = state.calls.get(index) ?? { name: '', args: '', scheduledPath: null };
+          const call = state.calls.get(index) ?? { name: '', args: '', scheduledPath: null, overflow: false };
           if (call.scheduledPath === path) return;
           call.scheduledPath = path;
           state.calls.set(index, call);
@@ -247,28 +297,45 @@ export function apply(ctx, rawConfig) {
           const chunk = frame.chunk;
           if (!chunk) return;
           if (chunk.type === 'tool-call-delta') {
-            const call = state.calls.get(chunk.index) ?? { name: '', args: '', scheduledPath: null };
+            if (!state.calls.has(chunk.index) && state.calls.size >= MAX_STREAM_CALLS) return;
+            const call = state.calls.get(chunk.index) ?? { name: '', args: '', scheduledPath: null, overflow: false };
             if (typeof chunk.name === 'string' && chunk.name.length > 0) call.name = chunk.name;
-            if (typeof chunk.argumentsDelta === 'string') call.args += chunk.argumentsDelta;
+            if (typeof chunk.argumentsDelta === 'string' && !call.overflow) {
+              if (call.args.length + chunk.argumentsDelta.length > MAX_STREAM_ARGS) call.overflow = true;
+              else call.args += chunk.argumentsDelta;
+            }
             state.calls.set(chunk.index, call);
-            if (call.name === 'read') {
+            if (call.name === 'read' && !call.overflow) {
               const path = filePathFromArguments(call.args);
               if (path) scheduleRead(chunk.index, path);
             }
           } else if (chunk.type === 'block-end') {
             const block = chunk.block;
             if (block && block.type === 'tool-call' && block.name === 'read' && typeof block.arguments === 'string') {
-              const call = state.calls.get(chunk.index) ?? { name: '', args: '', scheduledPath: null };
+              if (!state.calls.has(chunk.index) && state.calls.size >= MAX_STREAM_CALLS) return;
+              const call = state.calls.get(chunk.index) ?? { name: '', args: '', scheduledPath: null, overflow: false };
               call.name = 'read';
-              call.args = block.arguments;
+              if (block.arguments.length > MAX_STREAM_ARGS) {
+                call.overflow = true;
+              } else {
+                call.overflow = false;
+                call.args = block.arguments;
+              }
               state.calls.set(chunk.index, call);
-              const path = filePathFromArguments(block.arguments);
-              if (path) scheduleRead(chunk.index, path);
+              if (!call.overflow) {
+                const path = filePathFromArguments(block.arguments);
+                if (path) scheduleRead(chunk.index, path);
+              }
             }
           }
         } else if (frame.type === 'end') {
           if (frame.outcome?.kind === 'abandoned') {
             for (const jobKey of state.jobs) streamPrefetcher.cancel(jobKey);
+          }
+          const sessionJobs = streamJobsBySession.get(agent.id);
+          if (sessionJobs) {
+            for (const jobKey of state.jobs) sessionJobs.delete(jobKey);
+            if (sessionJobs.size === 0) streamJobsBySession.delete(agent.id);
           }
           streamStates.delete(attemptKey);
         }
@@ -276,7 +343,6 @@ export function apply(ctx, rawConfig) {
     }
   }
 
-  let drafts = null;
   if (config.draftEnabled) {
     drafts = new DraftStore({
       maxSessions: config.maxDraftSessions,
@@ -292,8 +358,13 @@ export function apply(ctx, rawConfig) {
           ? deriveHistoryCandidates(text, history.recent(sessionId, config.historyLimit))
           : [],
       onSnapshot: (snapshot, candidates) => {
-        if (snapshot.phase === 'plain' && candidates.length > 0) prefetcher?.schedule(snapshot, candidates);
-        else prefetcher?.cancel(snapshot.sessionId);
+        if (snapshot.phase === 'plain' && candidates.length > 0) {
+          prefetcher?.schedule(snapshot, candidates);
+          gitPrefetcher?.schedule(snapshot, candidates);
+        } else {
+          prefetcher?.cancel(snapshot.sessionId);
+          gitPrefetcher?.cancel(snapshot.sessionId);
+        }
       }
     });
     if (connection?.fetch?.register) {
@@ -333,6 +404,7 @@ export function apply(ctx, rawConfig) {
         prefetchEnabled: config.prefetchEnabled,
         sequenceEnabled: config.sequenceEnabled,
         streamPrefetchEnabled: config.streamPrefetchEnabled,
+        gitPrefetchEnabled: config.gitPrefetchEnabled,
         historyEnabled: config.historyEnabled,
         graphEnabled: config.graphEnabled
       },
@@ -342,7 +414,9 @@ export function apply(ctx, rawConfig) {
       sequence: { sessions: sequence.size() },
       prefetch: prefetcher ? prefetcher.stats() : null,
       sequencePrefetch: sequencePrefetcher ? sequencePrefetcher.stats() : null,
-      streamPrefetch: streamPrefetcher ? streamPrefetcher.stats() : null
+      streamPrefetch: streamPrefetcher ? streamPrefetcher.stats() : null,
+      gitReuse: gitService ? gitService.stats() : null,
+      gitPrefetch: gitPrefetcher ? gitPrefetcher.stats() : null
     });
     ctx.effect(
       () =>
@@ -362,4 +436,12 @@ export function apply(ctx, rawConfig) {
       'dsh-speculative:stats-route'
     );
   }
+
+  ctx.on('agent/disposed', ({ agent }) => {
+    drafts?.clear(agent.id);
+    history.delete(agent.id);
+    sequence.delete(agent.id);
+    store.dropAgent(agent.id);
+    commandStore?.dropAgent(agent.id);
+  });
 }

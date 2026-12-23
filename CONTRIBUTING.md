@@ -1,8 +1,8 @@
 # Contributing to dsh-speculative
 
-Thanks for helping improve `dsh-speculative`. The project is a small, local-first DSH Host + Client bundle. Contributions are expected to keep it read-only, bounded, privacy-preserving, and easy to audit.
+Thanks for helping improve `dsh-speculative`. The project is a small, local-first DSH Host + Client bundle. Contributions are expected to keep speculative execution allow-listed, bounded, privacy-preserving, and easy to audit.
 
-This guide applies to the 0.2.0 preview and later versions unless a release note says otherwise.
+This guide applies to the 0.2.0 preview and later versions unless a release note says otherwise. The 0.2.0 preview is not yet published.
 
 ## Before changing code
 
@@ -17,7 +17,7 @@ If a change would alter behavior, a route body, an audit field, a configured def
 
 ## Development environment
 
-- Node 24 is required for local development and tests. The repository uses ES modules and built-in Node APIs; there is no build step and no package-manager install step is needed for the plugin.
+- Node 24 is required for local development and tests. The repository uses ES modules and built-in Node APIs; there is no build step and no package-manager install step is needed for the plugin. Git-related tests and helpers use the local `git` executable and temporary repositories.
 - The Host plugin declares compatibility with DSH `^0.3.0-rc.2` in `package.json` → `engines.dsh`.
 - Do not add a runtime dependency without prior maintainer agreement. The current bundle has no third-party runtime dependency declared in `package.json`; the Client obtains the loader-provided `react` module.
 - Open an issue or discussion in this repository for questions and proposals. Report security or privacy issues privately as described in [SECURITY.md](SECURITY.md); do not put secrets, real paths, or personal data in public issues.
@@ -37,7 +37,7 @@ Run one file while iterating:
 node --test test/reuse.test.mjs
 ```
 
-The 0.2.0 preview suite has 49 tests and uses only synthetic fixtures and temporary directories. Tests must not require network access, real DSH user sessions, real user files, credentials, or external services. Clean up temporary directories with `t.after(...)` as the existing tests do.
+The 0.2.0 preview suite has 60 tests, including dedicated `git-log`, `git-reuse`, `git-prefetch`, realpath containment, graph-redaction, store-freezing, bounded-digest, n-gram pruning, and hardening tests. It uses synthetic fixtures and temporary directories only. Tests must not require network access, real DSH user sessions, real user files, credentials, or external services. Clean up temporary directories with `t.after(...)` as the existing tests do. CI runs the same test command on `ubuntu-latest` and `windows-latest` with Node 24. Validation on Node v24.19.0 ran it with 60 tests, 60 passed, 0 failed.
 
 Every behavior change needs tests. Bug fixes should include a regression test that fails before the fix. Safety-related changes should include negative-path tests showing what is denied, filtered, cancelled, or omitted.
 
@@ -54,34 +54,42 @@ Every behavior change needs tests. Bug fixes should include a regression test th
 - Keep state bounded. New Maps/sets/queues need an explicit cap, eviction rule, and lifecycle cleanup. Prefer wiring session cleanup through the existing `agent/disposed` handling when appropriate.
 - Fail open for real tool calls: lookup, cache-write, history, and audit errors must not change a real tool result. Prefetch failures stay confined to prefetch counters/audit.
 - Never append session events from speculative paths. Prefetch calls to `tools.execute` omit `log` and `toolStep` and run inside `speculation.run`; preserve these properties.
-- Do not execute non-`read` capabilities speculatively. `workspace.resolve`, `files.list`, `git.log`, and `files.search` are metadata/graph hints only in 0.2.0. Any proposal to broaden execution needs a design discussion and docs update before code.
-- Keep path filters and guards conservative. Cwd containment is lexical (`path.resolve`/`path.relative`), not a realpath boundary; do not silently claim otherwise. If you change path handling, add tests for `..`, absolute targets, sibling-prefix directories, and Windows case behavior.
+- Keep speculation allow-listed. The guard must consult `speculation.getStore().allows`, default to `read` when no predicate is supplied, deny an `ask` decision, and reject approvals in scope. The only command predicate is the git prefetcher's local `pwsh` plan matched to the same session cwd and `git-log:oneline:20`; it is not a general shell allow-list. `workspace.resolve`, `files.list`, `files.search`, and arbitrary `git.log` tasks remain candidates/planned graph data only. Any proposal to broaden execution needs a design discussion, negative-path tests, and docs updates before code.
+- Keep git command eligibility exact. `src/git-log.js` accepts only `git log --oneline` with one explicit limit 1–50 and optional `HEAD`, rejects duplicate/extra tokens, resolves `workdir` inside the session cwd, and rejects background, timeout, sandbox-permission, and justification variants. The command cache must stay local, use git `HEAD` as its version, drop mismatched candidates, and store only successful foreground results after rechecking `HEAD`. Do not widen the parser or cache without new limits, audit semantics, and tests.
+- Keep the git cache behind both `prefetchEnabled` and `gitPrefetchEnabled`, enforce `maxValueChars` on serialized command values, and preserve the cwd/workdir realpath containment plus planned-path-key equality check. A realpath failure or alias mismatch passes the real call through uncached.
+- Keep read reuse contract strict: only `file_path`/`offset`/`limit` argument keys are accepted. Do not silently drop extra keys, and preserve `ReuseStore.add` deep-frozen `structuredClone` storage and fail-open behavior on clone errors.
+- Keep path filters and guards conservative. Read reuse uses normalized paths without symlink unification. File prefetch requires lexical cwd containment and then `fs.realpath` on cwd and each target with real containment; nonexistent/unreadable targets are skipped and cwd realpath failure is `filtered`/`realpath-failed`. The git command cache requires the realpath checks above. If you change path handling, add tests for `..`, absolute targets, sibling-prefix directories, Windows case behavior, junctions/symlinks, and missing targets; do not silently weaken either layer.
+- Keep stream and n-gram bounds intact: 128 attempt buffers, 64 call slots per attempt, 32768 argument characters per call; a buffered attempt's `end` clears its per-session job keys (keys from a buffer evicted at 128 remain until disposal). N-gram edge pruning must subtract the removed count from the matching context total and delete zero totals/empty contexts. Partial streamed JSON only accepts top-level `file_path` as the first key; full JSON still parses top-level `file_path` in any order.
 - Treat drafts, streamed arguments, and tool results as untrusted input. Bound strings, validate shapes, and avoid unbounded buffering.
-- Keep helper callbacks defensive where they can influence a real call's outcome (see `onRead` and cache population in `src/reuse.js`).
+- Keep helper callbacks defensive where they can influence a real call's outcome (see `onRead`, cache population, and git command cache population).
+- On `agent/disposed`, clear the session's draft, read history, n-gram state, read cache entries, and command cache entries; when prefetch is wired, also cancel active file/git/stream jobs and remove stream buffers/registries. Cache cleanup must not increment stale-drop counters.
 
 ### Client (`client.js`)
 
 - Keep the module in the loader format (`window.__ModuleLoader__.load(...)`) expected by DSH.
-- The probe stays headless and has one network responsibility: posting the debounced snapshot to `/api/speculative/draft` with `credentials: 'same-origin'`.
+- Keep the draft probe headless. Its network responsibility is posting the debounced snapshot to `/api/speculative/draft` with `credentials: 'same-origin'`.
+- Clean up timers and abort pending draft fetches when the probe effect changes or unmounts; a late non-OK/failure may clear `lastSent` only if it still matches that request's signature.
+- `dsh-speculative-status` is the only visible UI: it may poll same-origin `GET /api/speculative/stats`, render the documented `Speculative · reuse N · prefetched M` text with the documented accessible role/styles, retain its last valid summary on failure, and return `null` when there is no valid or positive summary. Do not turn it into a dashboard page or add configuration controls without a roadmap/security update.
 - Do not read or transmit cursor position, input-method state, or anything beyond the documented `draft`, `draftRev`, and `phase` selectors without an explicit privacy and contract update.
-- Keep the Client cap (currently 8192 characters) and Host `maxDraftChars` clearly distinguished in docs and tests. If the Client cap becomes configurable, document the delivery mechanism rather than assuming it follows Host config.
+- Keep the draft Client cap (currently 8192 characters) and Host `maxDraftChars` clearly distinguished in docs and tests. If the Client cap becomes configurable, document the delivery mechanism rather than assuming it follows Host config.
 - Preserve clear-on-non-plain behavior and the dedupe/retry reset semantics unless a change is intentional and documented.
 
 ### Privacy and diagnostics
 
-- Draft text must never appear in the session log, audit file, stats response, or route response, and must never be sent to a remote model.
-- Do not add file contents to audit, metrics, errors, or counters.
+- Draft text must never appear in the session log, audit file, stats response, or draft route response, and must never be sent to a remote model.
+- Draft responses must keep graph task ids opaque (`t1`, `t2`, …) with branch task lists and dependencies remapped; no internal task ids, canonical task arguments, draft queries, or raw file paths may appear. An unchanged snapshot must return stored candidates/graph without recomputing or rescheduling.
+- Do not add file contents, raw git commands, workdir paths, or stdout/stderr to audit, metrics, errors, or counters.
 - Draft audit events stay limited to phase, revision, character count, candidate ids, and timestamp.
-- Prefetch/stream/n-gram audit targets stay hashed (12-hex-character SHA-256 prefix). Reuse store/hit/stale events intentionally carry the requested path and line metadata; document any change to that disclosure.
-- Stats stay aggregate-only: no paths, draft text, or session identifiers.
-- Tests should assert absence of draft text and raw prefetch paths where relevant (see existing draft, prefetch, and wiring tests).
+- File-prefetch, stream, n-gram, command-cache, and git-prefetch audit targets stay hashed (12-hex-character SHA-256 prefix) or omitted. Command-cache events carry only the canonical plan key (`git-log:oneline:<n>`) and workdir target hash; git-prefetch events may add outcome, reason, and milliseconds. Non-speculative read reuse store/hit/stale events intentionally carry the requested path and line metadata; speculative read hit/stale events must use `target` instead of raw `file`, and speculative reads never emit `store`. Document any change to that disclosure.
+- Relative `auditFile` paths must resolve inside the plugin directory's `.state/`; do not add an escape or fallback that writes outside it. Absolute audit paths remain an explicit operator choice.
+- Stats stay aggregate-only: no paths, raw commands, draft text, or session identifiers. The status indicator may read only aggregate counters and must not expose them as performance claims.
 
 ### Documentation and changelog
 
 - Write in English for README, CONTRIBUTING, CHANGELOG, and roadmap/architecture docs. Keep necessary Chinese terms where they describe actual UI or pattern keywords.
 - Describe implemented behavior and observable contracts, not aspirations, measured speedups, or benchmark claims. Do not invent user counts, hit rates, latency improvements, or citations.
 - Installation docs must reflect the real route: add the local directory/bundle through DSH Plugins. Until public hosting exists, say "this repository (to be published)" rather than fabricating a remote address or package-registry entry.
-- Keep README, `docs/DETAIL.md`, `docs/ARCHITECTURE.md`, defaults in `readConfig`, and the `cordis.patch.yml` preset consistent.
+- Keep README, `docs/DETAIL.md`, `docs/ARCHITECTURE.md`, defaults in `readConfig`, and the `cordis.patch.yml` preset consistent. The current threshold is 25 configuration keys, including `gitPrefetchEnabled`, `maxCommandEntries`, and `commandTtlMs`.
 - Add notable changes to [CHANGELOG.md](CHANGELOG.md) under the appropriate version. Update [docs/ROADMAP.md](docs/ROADMAP.md) status only when the implementation actually supports that status.
 - Tests and docs should stay free of real user data, secrets, and real session identifiers.
 
@@ -113,8 +121,11 @@ A contribution is ready when:
 - [ ] New or changed configuration keys are validated in `readConfig`, reflected in `cordis.patch.yml` when appropriate, and documented in the README table.
 - [ ] State remains bounded and cleaned up; no unbounded draft text, paths, stream buffers, or sessions are introduced.
 - [ ] Real tool calls still fail open to the original tool path on bookkeeping errors.
-- [ ] Speculative execution remains `read`-only and cwd-scoped, never prompts for approval, and never writes session events.
-- [ ] Draft text/file contents remain out of audit, stats, route responses, and remote transmission; prefetch targets stay hashed in prefetch/stream/n-gram audit events.
+- [ ] Speculative execution remains allow-listed and cwd-scoped: only `read` or the documented local `pwsh` git-log plan, never approval prompts, never session-event writes. Any wider git syntax or tool needs explicit design and negative tests.
+- [ ] Git command reuse remains HEAD-versioned and local-only; extra commands, background/timeout/sandbox/justification variants, failed/aborted calls, and non-worktree directories are not cached.
+- [ ] Git cache/prefetch remain behind both `prefetchEnabled` and `gitPrefetchEnabled`; workdir/cwd realpath containment and path-key equality are tested, as are oversized command values.
+- [ ] Read/git values remain deep-frozen clones, read extra argument keys are rejected, stream/ngram hard caps and pruning invariants hold, and agent disposal clears all session state.
+- [ ] Draft text/file contents/raw commands remain out of audit and stats; graph responses/unchanged snapshots preserve opaque ids without recomputation; speculative read hit/stale audit fields are hashed and relative audit paths cannot escape `.state`.
 - [ ] No fabricated links, external citations, performance numbers, or claims for unimplemented capabilities are added.
 - [ ] CHANGELOG/ROADMAP/README/DETAIL/ARCHITECTURE are updated when behavior or status changes.
 

@@ -1,8 +1,8 @@
 # Runtime detail — dsh-speculative 0.2.0
 
-This is the behavioral and wire-level companion to [ARCHITECTURE.md](ARCHITECTURE.md) and [README.md](../README.md). It records what the 0.2.0 code accepts, rejects, stores, logs, and returns. All state is in memory unless an explicit audit path is configured.
+This is the behavioral and wire-level companion to [ARCHITECTURE.md](ARCHITECTURE.md) and [README.md](../README.md). It records what the 0.2.0 preview (not yet published) accepts, rejects, stores, logs, and returns. All state is in memory unless an explicit audit path is configured.
 
-## 1. Reuse decision reference
+## 1. Read reuse decision reference
 
 ### 1.1 Eligibility of an incoming call
 
@@ -14,12 +14,12 @@ This is the behavioral and wire-level companion to [ARCHITECTURE.md](ARCHITECTUR
 | Execution host | `exec.host === undefined` (local); any remote host object passes through |
 | Session | `exec.agent?.id` is a non-empty string |
 | Definition | `exec.definition?.name === 'read'` |
-| Arguments | Plain object with non-empty string `file_path`; optional `offset` and `limit` are integers ≥ 1 |
+| Arguments | Plain object with non-empty string `file_path`; optional `offset` and `limit` are integers ≥ 1; no own keys other than `file_path`, `offset`, and `limit` |
 | Path resolution | Absolute `file_path` normalizes directly; relative resolves through `workingDirectory.ensure(agent, signal)` to an absolute path. If resolution is absent or fails, pass through. |
 
 When accepted, the path is normalized to an absolute path for cache operations. The original `args.file_path` is replaced with that absolute path in a copied arguments object whenever normalization changed it, so relative and absolute requests for the same file use the same canonical argument key.
 
-History is updated for a non-speculative call immediately after this eligibility step, before any lookup or execution. A read that later errors still enters history; a read served from cache also enters history (the history entry records the real request; SHA-256 verification still reads the file). Speculative calls never enter history.
+An extra argument key fails `isReadArgs`, so the call passes through before history, lookup, or caching. History is updated for an eligible non-speculative call immediately after this eligibility step, before any lookup or execution. A read that later errors still enters history; a read served from cache also enters history (the history entry records the real request; SHA-256 verification still streams the file). Speculative calls never enter history. On `agent/disposed`, `history.delete(agentId)` removes the session's recent-read list.
 
 ### 1.2 Lookup and verification order
 
@@ -28,9 +28,10 @@ History is updated for a non-speculative call immediately after this eligibility
 3. With no candidates, note a miss and return `null`.
 4. For each candidate:
    - Both requested and stored `canonicalPath` must be absolute and normalize-equal (case-insensitive on Windows). A mismatch calls `store.drop`, which increments `staleDrops` and removes the entry; no separate audit event is emitted for this mismatch case.
-   - Digest the stored canonical path with `fileDigest`. A digest is `null` for a non-file, a file over `maxFileBytes` (checked both from `stat` and actual byte length), an unreadable file, or an ordinary digest error. If the digest is `null` or differs from `entry.version`, the entry is dropped (`staleDrops += 1`), a `stale` audit event is emitted, and verification continues with the next candidate. An abort error during lookup propagates to `handle`, which passes through to `next()`.
-   - Build a stable canonical representation of the incoming arguments (object keys sorted, `undefined` object properties omitted, `undefined` array entries as `null`). If it equals the stored `argsCanonical`, touch the entry (move to newest, update `lastUsedAt`), increment `exactHits`, audit `hit` with `kind: 'exact'`, and return `{ isError: false, value: entry.value }`.
-   - Otherwise attempt range projection. On success, touch, increment `rangeHits`, audit `hit` with `kind: 'range'`, and return `{ isError: false, value: projected }`.
+   - Digest the stored canonical path with `fileDigest`. It opens a handle, requires `stat.isFile()`, checks `size <= maxFileBytes`, then streams 64 KiB buffers from position 0 through SHA-256; before each read it throws if the signal is aborted, and after each chunk it returns `null` if cumulative bytes exceed `maxFileBytes`. A digest is `null` for a non-file, an oversized (by stat or cumulative bytes) or unreadable file, or an ordinary error. An abort error during lookup propagates to `handle`, which passes through to `next()`.
+   - The audit field is `{ file: requested }` outside speculation and `{ target: sha256Text(requested).slice(0, 12) }` inside any speculation scope. A `null` digest or version mismatch drops the entry (`staleDrops += 1`), emits `stale` with `event`, `tool: 'read'`, and that field, and continues with the next candidate.
+   - Build a stable canonical representation of the incoming arguments (object keys sorted, `undefined` object properties omitted, `undefined` array entries as `null`). If it equals the stored `argsCanonical`, touch the entry (move to newest, update `lastUsedAt`), increment `exactHits`, audit `hit` with `kind: 'exact'`, `tool: 'read'`, and the contextual `file`/`target` field, and return `{ isError: false, value: entry.value }`.
+   - Otherwise attempt range projection. On success, touch, increment `rangeHits`, audit `hit` with `kind: 'range'`, `tool: 'read'`, the contextual `file`/`target` field, projected offset, and incoming limit, and return `{ isError: false, value: projected }`.
 5. If candidates existed but none was served, note a miss and return `null`; `handle` then calls `next()`.
 
 ### 1.3 Definition fingerprint
@@ -67,7 +68,7 @@ A request whose `start + limit - 1` extends past `totalLines` is valid if the cl
 
 `remember(exec, args, schemaId, agentId, result, auditStore)` accepts a result only when:
 
-- `result` is an object with `isError === false`;
+- call arguments satisfy the strict `isReadArgs` (only `file_path`, optional `offset`/`limit`); `result` is an object with `isError === false`;
 - `result.concludesTurn !== true`;
 - `result.additionalContexts` is absent or has length 0;
 - `result.value` passes `isReadValue` (object with non-empty string `path`; integer `offset >= 1`; integer `totalLines >= 0`; `lines` array whose first entry, if any, has `number === offset`, then strictly increasing integer numbers within `1..totalLines`, each with string `text`);
@@ -75,7 +76,7 @@ A request whose `start + limit - 1` extends past `totalLines` is valid if the cl
 - `Buffer.byteLength(JSON.stringify(value), 'utf8') <= maxValueChars`. Despite the key name, this check is on serialized UTF-8 bytes, not code points or UTF-16 units;
 - a fresh `fileDigest` of `value.path` succeeds within `maxFileBytes`.
 
-The record fields are `{ tool: 'read', agentId, requestedPath, schemaId, argsCanonical, canonicalPath: value.path, version, value }`, plus store-managed `id`, `createdAt`, `lastUsedAt`.
+The record fields are `{ tool: 'read', agentId, requestedPath, schemaId, argsCanonical, canonicalPath: value.path, version, value }`, plus store-managed `id`, `createdAt`, `lastUsedAt`. Before insertion, `ReuseStore.add` attempts `structuredClone(value)` and recursively `Object.freeze`s the clone; if cloning throws, it keeps the original value. The stored `value` is therefore a deep-frozen copy where cloning succeeds, isolated from mutation of the original result or a projected range object's inputs.
 
 `ReuseStore.add`:
 
@@ -86,7 +87,7 @@ The record fields are `{ tool: 'read', agentId, requestedPath, schemaId, argsCan
 
 `recordResult` is the prefetch-facing path. It requires a `read` definition, valid read arguments with an **absolute** `file_path`, and a non-empty agent id. It calls the same `remember` logic with `auditStore = false`, so it never emits the ordinary `store` audit event. On success it still increments `reuse.stores` and updates the `reuse.entries` count (which may replace an existing record or trigger eviction). It returns a boolean and swallows its own errors.
 
-### 1.6 Reuse counters
+### 1.6 Read reuse counters
 
 `GET /api/speculative/stats` → `reuse` contains:
 
@@ -100,15 +101,187 @@ The record fields are `{ tool: 'read', agentId, requestedPath, schemaId, argsCan
 | `stores` | Each accepted `ReuseStore.add`, including prefetch `recordResult` calls. |
 | `staleDrops` | A candidate removed by path mismatch, digest failure, or version mismatch. |
 
-Lookup and storage exceptions are contained: lookup falls back to the real tool; post-result caching exceptions are swallowed and the original result is returned.
+Lookup and storage exceptions are contained: lookup falls back to the real tool; post-result caching exceptions are swallowed and the original result is returned. On `agent/disposed`, `ReuseStore.dropAgent(agentId)` directly deletes that agent's entries without incrementing `staleDrops` or any other counter; the `entries` count decreases.
 
-## 2. Draft wire reference
+## 2. Whitelisted git-log command cache and prefetch reference
 
-### 2.1 Client snapshot rules
+### 2.1 Command grammar
+
+`parseGitLogCommand(command)` accepts a string that trims and splits on ASCII whitespace into at least four tokens. The first two tokens must be exactly `git` and `log`. After that, every token must be one of:
+
+| Accepted token | Constraint |
+|---|---|
+| `--oneline` | Exactly once. |
+| `-<n>` (for example `-20`) | Digits only; `Number(part.slice(1))` must be an integer from 1 through 50. Exactly one limit token in total. |
+| `-n <n>` | The two-token pair; value is converted with `Number(...)` and must be an integer from 1 through 50. Exactly one limit in total. |
+| `--max-count=<n>` | Same numeric check; exactly one limit in total. |
+| `HEAD` | At most once; optional. Must be the literal uppercase `HEAD`. |
+
+Limit tokens, `--oneline`, and `HEAD` may appear in any order after `git log`. Duplicate `--oneline`, duplicate `HEAD`, or more than one limit form returns `null`. Any other token returns `null`, including `--graph`, `-C`, another revision, pipe/redirect/shell fragments, extra paths, or a second command. Matching is case-sensitive, and an empty/non-string command, fewer than four tokens, a missing `--oneline`, or a missing limit returns `null`. Limit `0`, non-integer values, and values above 50 return `null`.
+
+A successful parse returns exactly:
+
+```json
+{ "kind": "git.log", "limit": 20, "oneline": true, "key": "git-log:oneline:20" }
+```
+
+The key normalizes token order and limit spelling (`-20`, `-n 20`, `--max-count=20`) and ignores whether the optional `HEAD` was written. `description` and any other non-semantic `pwsh` argument fields are not read by the parser. Changing the limit produces a different key and therefore a different cache plan.
+
+Examples that parse: `git log -20 --oneline`, `git log --oneline -n 20`, `git log --oneline --max-count=5`, `git log --oneline -5 HEAD`, `git log HEAD --oneline -n 5`.
+Examples that return `null`: `git log --oneline` (no limit), `git log -20` (no `--oneline`), `git log --oneline --graph -20`, `git log --oneline -0`, `git log --oneline -51`, `git log --oneline -20 -n 10`, `git -C repo log --oneline -20`, `git status --oneline -20`, `git log --oneline -20; rm -rf .`.
+
+### 2.2 Workdir resolution and pwsh plan
+
+`resolveGitWorkdir(workdir, cwd)`:
+
+- returns `null` if `cwd` is not a non-empty string;
+- returns `path.normalize(cwd)` when `workdir === undefined`;
+- returns `null` when `workdir` is present but not a string;
+- resolves an absolute `workdir` with `path.normalize`, or a relative one with `path.resolve(cwd, workdir)`;
+- returns the resolved path only if `isInside(cwd, resolved)` is true, otherwise `null`.
+
+`isInside(root, target)` uses `path.relative(root, target)` and accepts only the same directory, a descendant whose relative path does not start with `..` plus a separator, or a non-absolute relative result. In `git-log.js`, planning and `planPwshGitLog` use this lexical check only; the command cache `src/git-reuse.js` adds the realpath gate documented below before trusting a plan for lookup or storage.
+
+`planPwshGitLog(args, cwd)` returns `null` when `args` is null, non-object, or an array; when `args.run_in_background === true`; when `args.sandbox_permissions !== undefined`, `args.justification !== undefined`, or `args.timeoutMs !== undefined`; when `parseGitLogCommand(args.command)` fails; or when `resolveGitWorkdir(args.workdir, cwd)` fails. Otherwise it returns:
+
+```json
+{
+  "plan": { "kind": "git.log", "limit": 20, "oneline": true, "key": "git-log:oneline:20" },
+  "workdir": "<resolved absolute workdir>",
+  "key": "git-log:oneline:20|<pathKey(workdir)>"
+}
+```
+
+`pathKey` normalizes and lowercases on Windows, otherwise normalizes. `run_in_background: false` is not rejected by that check; only the defined semantic-changing fields listed above are excluded. A different `description` does not change the plan or workdir key.
+
+`gitHead(cwd, signal)` invokes `git -C <cwd> rev-parse --verify HEAD` with the local git executable, a 2500 ms timeout, 1 MiB max buffer, `windowsHide`, and an optional abort signal. It trims stdout, accepts only `/^[0-9a-f]{40,64}$/i`, and returns the value lowercased; any error or invalid output returns `null`. The pre-check and post-execution check use this same helper.
+
+### 2.3 Command cache eligibility and hit/stale/store rules
+
+`createGitReuseService.handle(exec, next)` is created and registered on `tools/execute` only when `prefetchEnabled` and `gitPrefetchEnabled` are both true. It receives `maxValueChars` from config. It considers only a call where:
+
+- `exec` is truthy and `exec.name === 'pwsh'`;
+- `exec.host === undefined` (local host only);
+- `exec.agent?.id` is a non-empty string;
+- `exec.definition?.name === 'pwsh'`;
+- `workingDirectory` exists and its `ensure` is a function.
+
+It obtains the session cwd with `workingDirectory.ensure(exec.agent, exec.signal)`. Resolution failure passes through. `planPwshGitLog(exec.arguments, cwd)` must succeed. It then runs `await Promise.all([realpath(cwd), realpath(planned.workdir)])`; any exception, `!isInside(realCwd, realWorkdir)`, or `pathKey(realWorkdir) !== pathKey(planned.workdir)` passes through to `next()` without lookup or storage. This rejects symlink and alternate-spelling aliases; on Windows the comparison is lowercased via `pathKey`, as is `planned.workdir` in the cache key. Only after this gate does it compute `head = await gitHead(planned.workdir, exec.signal)`; any exception or falsy result passes through.
+
+The lookup key components are:
+
+| Component | Value |
+|---|---|
+| Session | `agentId` |
+| Tool definition | `definitionFingerprint(definition)` over `name`, `description`, `parameters ?? null`, `output?.schema ?? null`, `host ?? null` |
+| Plan and workdir | `planned.key` is `git-log:oneline:<n>|<pathKey(resolved workdir)>`; it is both the candidate `requestedPath` and the canonical arguments key. The resolved workdir is also stored as `canonicalPath`. |
+| Version | git `HEAD` (`40–64` lowercase hex) |
+| Audit target | `sha256Text(planned.workdir).slice(0, 12)` |
+
+The service asks `store.candidates('pwsh.gitlog', planned.key, schemaId, agentId)`. For each returned candidate in recency order:
+
+- if `entry.version === head` and `entry.argsCanonical === planned.key`, call `store.hit(entry.id, 'exact')` (`exactHits += 1`), emit `{ event: 'command-hit', plan: planned.plan.key, target }`, and return `{ isError: false, value: entry.value }` without calling `next()`;
+- otherwise call `store.drop(entry.id)` (`staleDrops += 1` when the entry existed), emit `{ event: 'command-stale', plan: planned.plan.key, target }`, and continue the lookup. In practice a changed `HEAD` is the version mismatch that takes this path.
+
+Lookup and hit-return errors are caught, never change the outcome of the real call, and fall through to `next()`. After `next()` returns, caching is attempted only when all of these hold:
+
+| Condition | Accepted |
+|---|---|
+| Outer result | Object with `isError === false`; `concludesTurn !== true`; `additionalContexts` absent or length 0 |
+| Value | Object with `kind === 'foreground'`, `exitCode === 0`, `timedOut !== true`, `aborted !== true` |
+| Size | `Buffer.byteLength(JSON.stringify(value), 'utf8') <= maxValueChars`; JSON stringify or byte-check failure is not cacheable |
+| HEAD recheck | `after = await gitHead(planned.workdir, exec.signal)` succeeds and `after === head` |
+
+The record added to the store is:
+
+```json
+{
+  "tool": "pwsh.gitlog",
+  "agentId": "<session>",
+  "requestedPath": "git-log:oneline:20|<normalized workdir key>",
+  "schemaId": "<pwsh definition fingerprint>",
+  "argsCanonical": "git-log:oneline:20|<normalized workdir key>",
+  "canonicalPath": "<resolved workdir>",
+  "version": "<HEAD sha>",
+  "value": { "kind": "foreground", "exitCode": 0, "stdout": {}, "stderr": {} }
+}
+```
+
+The example shows only identifying fields; the actual `value` is the whole structured tool result value, which may include `cwd`, `signal`, `timeoutMs`, stdout/stderr, and truncation fields. `ReuseStore.add` first attempts `structuredClone(value)` and deep-freezes the clone (keeping the original if cloning throws), replaces an entry with the same tool/session/requestedPath/schemaId/argsCanonical, increments `stores`, and evicts the oldest entry above `maxCommandEntries`. After a successful add the service emits `{ event: 'command-store', plan: planned.plan.key, target }`. Any population error is swallowed. The original result of `next()` is always returned.
+
+`gitService.stats()` returns the command store's `entries`, `lookups`, `exactHits`, `rangeHits`, `misses`, `stores`, `staleDrops`. The git wrapper does not call `noteLookup`, `noteMiss`, or range `hit`; therefore `lookups`, `rangeHits`, and `misses` stay at their initial zero for this store while `entries`, `exactHits`, `stores`, and `staleDrops` track the cache. TTL expiry during `candidates` removes entries without incrementing `staleDrops`. A HEAD mismatch removes the candidate on lookup and increments `staleDrops`. Agent disposal calls `dropAgent` on both stores and removes entries without incrementing `staleDrops`. The wrapper, store, and handler do not exist unless both `prefetchEnabled` and `gitPrefetchEnabled` are true.
+
+### 2.4 Git draft prefetch eligibility and execution
+
+`createGitPrefetcher` is created only when `prefetchEnabled` and `gitPrefetchEnabled` are both true. Its constructor receives `tools`, `getAgent`, `workingDirectory`, `audit`, `timeoutMs` (from `prefetchTimeoutMs`), `now`, and `gitHeadFn` (defaults to `gitHead`). Internally it has `active: Map<sessionId, { controller }>`, a sequence number for call ids, and counters `scheduled`, `ok`, `failed`, `skipped`, `cancelled`, `stale`, `error`.
+
+`schedule(snapshot, candidates)`:
+
+1. Requires non-empty string `snapshot.sessionId`. Otherwise returns without changing counters.
+2. Calls `cancel(sessionId)` first. If an active job exists for that session, it is deleted from `active` and its controller is aborted.
+3. Finds the first candidate with `candidate?.capability === 'git.log'`. If none exists, returns.
+4. Gets `agent = getAgent(sessionId)`. If `agent`, `tools`, or `workingDirectory` is absent, returns without scheduling.
+5. Creates an `AbortController`; stores `{ controller }` under `sessionId`; increments `scheduled`; builds `AbortSignal.any([controller.signal, AbortSignal.timeout(timeoutMs)])`; registers a one-shot `abort` listener that deletes the active entry if it is still this controller; starts `run(...)` without awaiting. The listener removes the entry immediately on manual cancellation or composite timeout, even if `run` has not unwound. No audit event is emitted at scheduling time.
+6. `run` catches its own outer error only to remove the active entry if it is still current.
+
+The fixed tool call is:
+
+```json
+{
+  "type": "tool-call",
+  "id": "spec_git_<sequence>_<timestamp>",
+  "name": "pwsh",
+  "arguments": "{\"description\":\"Show recent git commits\",\"command\":\"git log -20 --oneline\"}"
+}
+```
+
+The actual `arguments` field is a JSON string; the decoded object has exactly `description: 'Show recent git commits'` and `command: 'git log -20 --oneline'`. `run` first obtains `cwd = await workingDirectory.ensure(agent, signal)` (a failure sets cwd `null`). If the composite signal is aborted, it reports `cancelled` with elapsed `ms` and no target and finishes. If cwd is not a non-empty string, it reports `skipped` with `reason: 'no-cwd'` and finishes.
+
+It then reads `head = await gitHeadFn(cwd, signal)`. An abort reported after that call becomes `cancelled` with `target` (12-hex SHA-256 of cwd) and `ms`. A falsy head reports `skipped` with `reason: 'not-a-git-worktree'` and `target`. It requires `tools.get('pwsh', agent)` to exist with `name === 'pwsh'`; otherwise it reports `skipped` with `reason: 'no-pwsh-tool'` and `target`. It recomputes the fixed arguments' plan with `planPwshGitLog(args, cwd)`; failure reports `skipped` with `reason: 'plan-rejected'` and `target`.
+
+Execution is wrapped as:
+
+```js
+speculation.run(
+  {
+    agentId: agent.id,
+    allows: (exec) =>
+      exec.name === 'pwsh' &&
+      planPwshGitLog(exec.arguments, cwd)?.plan.key === allowedPlan.plan.key,
+  },
+  () => tools.execute({ calls: [call], signal, agent }),
+);
+```
+
+There is no `log`, `toolStep`, or `maxParallelToolCalls` option on this git `tools.execute` call. The `allows` closure uses the same `cwd` captured for the job and the fixed plan key `git-log:oneline:20`; `planPwshGitLog` still applies argument rejection, the whitelist, and lexical workdir containment. A `read` call or any other tool is not allowed in this scope.
+
+Outcome reporting after `tools.execute`:
+
+- throw with composite signal aborted → `cancelled` (reason is the error name or `'error'`, with target and `ms`);
+- throw without abort → `error` (same fields);
+- normal return with `controller.signal.aborted || signal.aborted` → `stale` (target and `ms`); result ignored. This covers manual replacement/cancellation and a composite timeout observed on a normal return;
+- normal return, not manually aborted → `ok` when `batch.results[0].result?.isError === false`, else `failed` (target and `ms`).
+
+Every outcome passed through `report` increments the same-named counter if it exists and calls `audit`. The `index.js` audit wrapper adds `source: 'git'`. The finish step removes the active entry only when its controller is still the current controller; the abort listener already removed it on any composite-signal abort (manual cancellation or timeout). A late run may still report `cancelled`/`stale` after that removal. `stats()` returns a fresh copy `{ scheduled, ok, failed, skipped, cancelled, stale, error, active }`.
+
+### 2.5 Allow-list totality
+
+The two executable speculative paths are:
+
+| Source | Scope `allows` | `tools.execute` options |
+|---|---|---|
+| Draft/sequence/stream file prefetch | Default: `exec.name === 'read'` | `{ calls, signal, maxParallelToolCalls: 1, agent }`; no `log`/`toolStep` |
+| Git draft prefetch | `exec.name === 'pwsh'` and parsed same-cwd plan key equals `git-log:oneline:20` | `{ calls, signal, agent }`; no `log`/`toolStep` |
+
+When the guard sees no `allows` function it falls back to `exec.name === 'read'`. Allowed calls still go through `next()`; an `ask` result is converted to a denial. Nothing in either scope can request approval. The git command cache wrapper is separate: it is registered only when both `prefetchEnabled` and `gitPrefetchEnabled` are true, and real local `pwsh` calls reach it on the ordinary `tools/execute` path, where its own whitelist/both-gates/realpath/HEAD/size/foreground checks decide whether to serve or store.
+
+## 3. Draft wire reference
+
+### 3.1 Client draft snapshot rules
 
 | Rule | Value |
 |---|---|
-| Route | `POST /api/speculative/draft` only |
+| Route | `POST /api/speculative/draft` only for the draft probe |
 | Fetch mode | `credentials: 'same-origin'`, JSON content type |
 | Debounce for eligible plain draft | 350 ms after the effect's last state change; timer cleared if state changes sooner |
 | Eligible | `phase === 'plain'` and `draft.trim().length >= 4` |
@@ -117,11 +290,12 @@ Lookup and storage exceptions are contained: lookup falls back to the real tool;
 | Revision sent | `state.draftRev` when it is an integer; otherwise `0` |
 | Instance id | Random base-36 string plus base-36 timestamp, created once when the module factory runs |
 | Clear behavior | Ineligible or non-plain state uses a 0 ms timeout and sends `text: ''` |
-| Dedupe | The JSON payload signature is compared with the last signature sent; identical signatures schedule nothing. The ref is updated when the timer fires. A non-OK response or fetch rejection clears the ref. |
+| Dedupe | The JSON payload signature is compared with the last signature sent; identical signatures schedule nothing. The ref is updated when the timer fires. A non-OK response or fetch rejection clears the ref only if it still equals that request's signature. |
+| Cleanup | Each effect creates an `AbortController`; cleanup clears its timer and aborts its pending fetch. A superseded response/failure cannot clear a newer signature. |
 
-The Client does not read cursor position or input-method composition state; only `draft`, `draftRev`, and `phase` are selected from `InputState`.
+The draft probe does not read cursor position or input-method composition state; only `draft`, `draftRev`, and `phase` are selected from `InputState`. The separate status indicator is documented in section 9.
 
-### 2.2 Request normalization and responses
+### 3.2 Request normalization and responses
 
 Body must be a non-null, non-array object after JSON parsing; otherwise HTTP 400 with JSON `{ "ok": false, "error": "bad-request" }`. Responses use `content-type: application/json; charset=utf-8` and `cache-control: no-store`.
 
@@ -142,7 +316,7 @@ Revision/idempotency rules:
 - Same `instanceId`, same `revision`, same normalized `phase`, same stored `text` → `{ accepted: true, unchanged: true, snapshot: previous }`.
 - Otherwise a new record replaces the session entry, is moved to newest, and evicts the oldest session while over `maxDraftSessions`.
 
-New records start with `candidates: []`, `graph: null`. The ingress then recomputes candidates and graph for the snapshot even on an `unchanged` repeat, but an unchanged repeat does not emit an audit event and does not call `onSnapshot`.
+New records start with `candidates: []`, `graph: null`. For a changed snapshot only, the ingress recomputes candidates and graph (and may audit/call `onSnapshot`). On an `unchanged` repeat it returns the stored snapshot's existing candidates and graph; it does not recompute candidate derivation, rebuild graph, audit, or call `onSnapshot`.
 
 Accepted response shape:
 
@@ -154,13 +328,19 @@ Accepted response shape:
   "revision": 7,
   "phase": "plain",
   "graph": {
-    "branches": [{ "id": "git", "probability": 0.65, "tasks": ["git.log|{\"limit\":20}", "workspace.resolve|{}"] }],
+    "branches": [{ "id": "git", "probability": 0.65, "tasks": ["t2", "t1"] }],
     "tasks": [{
-      "id": "workspace.resolve|{}",
+      "id": "t1",
       "capability": "workspace.resolve",
       "probability": 0.825,
       "branches": ["project", "git"],
       "dependencies": []
+    }, {
+      "id": "t2",
+      "capability": "git.log",
+      "probability": 0.65,
+      "branches": ["git"],
+      "dependencies": ["t1"]
     }]
   },
   "candidates": [
@@ -169,11 +349,11 @@ Accepted response shape:
 }
 ```
 
-The example is illustrative; exact branch/task ordering follows candidate confidence and insertion order. In the real response, `graph` is `null` when graph building is disabled, phase is not plain, or there are no candidates. Each task summary omits stored `title`, `arguments`, and `status`; each candidate summary omits `arguments` and `source`. Stored records retain the full candidate objects and graph.
+The example is illustrative; exact branch/task ordering follows candidate confidence and insertion order. In the real response, `graph` is `null` when graph building is disabled, phase is not plain, or there are no candidates. `summarizeGraph` maps every stored task id (in stored order) to an opaque `t1`, `t2`, … id, and remaps each branch's `tasks` and each task's `dependencies` through the same map. Task summaries contain only opaque `id`, `capability`, `probability`, `branches`, and opaque `dependencies`; stored `title`, `arguments`, and `status` are omitted. Candidate summaries omit `arguments` and `source`; their `title` is the fixed candidate label. The response therefore never contains internal `capability|canonicalArgs` ids, canonical arguments, draft query text, or raw file paths. Stored records retain the full candidate objects and the full internal graph.
 
-## 3. Candidate derivation reference
+## 4. Candidate derivation reference
 
-### 3.1 Signals
+### 4.1 Signals
 
 `intentSignals(text)` trims the input and evaluates case-insensitive patterns:
 
@@ -188,7 +368,7 @@ The example is illustrative; exact branch/task ordering follows candidate confid
 
 A path scanner recognizes Windows drive paths beginning `[A-Za-z]:\`, Unix-style absolute paths with at least one directory segment before a filename with an extension, and relative paths ending in a recognized extension (`js`, `mjs`, `cjs`, `ts`, `tsx`, `jsx`, `json`, `md`, `py`, `go`, `rs`, `java`, `kt`, `kts`, `toml`, `yml`, `yaml`, `txt`, `sh`, `ps1`, `css`, `html`, `vue`, `svelte`). Matches are deduplicated and at most two paths are used per draft.
 
-### 3.2 Rule candidates
+### 4.2 Rule candidates
 
 `deriveCandidates(text)` returns `[]` when trimmed input is shorter than 4 characters. Otherwise, in order:
 
@@ -198,9 +378,9 @@ A path scanner recognizes Windows drive paths beginning `[A-Za-z]:\`, Unix-style
 4. For each detected path (up to two): add `file.read` with `{ path }` and confidence `0.7`.
 5. If `search` is true and no path was detected and `git` is false: add `files.search` with `{ query: input.slice(0, 80) }` and confidence `0.4`.
 
-The list is deduplicated by `id` plus serialized arguments, sorted by descending confidence, and sliced to 3. Candidate `id` equals the capability name for every rule; multiple `file.read` candidates are distinguished by their arguments.
+The list is deduplicated by `id` plus serialized arguments, sorted by descending confidence, and sliced to 3. Candidate `id` equals the capability name for every rule; multiple `file.read` candidates are distinguished by their arguments. `deriveCandidates` only produces metadata: the `git.log` arguments `{ limit: 20 }` are not executed as an arbitrary task, and the prefetcher issues only its fixed command.
 
-### 3.3 Historical candidates
+### 4.3 Historical candidates
 
 `history.recent(sessionId, historyLimit)` returns the newest files first, up to the requested limit. `deriveHistoryCandidates(text, paths)` then requires:
 
@@ -213,7 +393,7 @@ The follow-up pattern is 继续, 接着, 下一步, 然后, 再看, 再检查, �
 
 `mergeCandidates(base, extra, maxCandidates)` deduplicates by `id` plus JSON-stringified arguments, sorts by descending confidence with stable order, and slices to `maxCandidates`. `maxCandidates` may be set above 3; rule-only drafts remain capped at 3 by `deriveCandidates`, while merged rule-plus-history drafts can contain up to their combined count under the overall cap.
 
-## 4. Intent-graph reference
+## 5. Intent-graph reference
 
 `buildIntentGraph({ text, candidates })` returns `{ branches, tasks }`.
 
@@ -228,29 +408,31 @@ The follow-up pattern is 继续, 接着, 下一步, 然后, 再看, 再检查, �
 
 Task id is `capability + '|' + canonicalArgs(arguments ?? {})`. For every task reached by multiple candidate/branch associations, per-branch probability is the maximum seen for that branch; branch-level probability is the maximum across its tasks. Task probability is `round((1 - Π(1 - p_branch)) * 1000) / 1000`. Stored tasks are sorted by descending probability and carry `id`, `capability`, `title`, `arguments`, `branches`, `probability`, `dependencies`, and `status: 'planned'`.
 
-If any task has capability `workspace.resolve`, every `files.list` and `git.log` task receives `dependencies: [workspaceTaskId]`. No other dependencies are synthesized. The response summary includes branch ids/probabilities/tasks and task `id`, `capability`, `probability`, `branches`, `dependencies`.
+If any task has capability `workspace.resolve`, every `files.list` and `git.log` task receives `dependencies: [workspaceTaskId]`. No other dependencies are synthesized. `summarizeGraph` then maps each stored task id, in stored order, to `t1`, `t2`, …; branch `tasks` and task `dependencies` are remapped to the same opaque ids. The response contains only those opaque ids, branch ids/probabilities, and task `capability`, `probability`, `branches`, `dependencies`; it never contains internal `capability|canonicalArgs` ids, task arguments, draft queries, or raw paths.
 
-The graph is descriptive only. Neither `status: 'planned'` nor any branch/task is consumed by an executor; only `file.read` candidates flow to the prefetcher.
+The graph is descriptive only. Neither `status: 'planned'` nor any branch/task is consumed by an executor. `file.read` candidates can enter file prefetch; a `git.log` candidate separately triggers the fixed git prefetch. `workspace.resolve`, `files.list`, and `files.search` never execute.
 
-## 5. Prefetch outcome reference
+## 6. Prefetch outcome reference
 
-Each `createPrefetcher` instance has independent counters and an independent active-job map. Outcome names map to `report`.
+### 6.1 File prefetch
+
+Each `createPrefetcher` instance has independent counters and an independent active-job map. Its default `allows` is `read`. Outcome names map to `report`.
 
 | Outcome | When reported | Additional audit fields (besides `event: 'prefetch'`, `outcome`, `ts`, and optional `source`) |
-|---|---|---|
+|---|---|---|---|
 | `scheduled` (counter only) | A job is created after target filtering, with tools, `workingDirectory.ensure`, and an agent available | No audit event at schedule time; counter increments. |
 | `skipped` | No cwd (`reason: 'no-cwd'`); no read definition (`reason: 'no-read-definition'`); or a successful execution result exists but `recordResult` returns false | `no-cwd`/`no-read-definition`: reason, no target. Result ineligible: `target` (hash prefix), `ms`. |
-| `filtered` | No target survives the cwd containment filter | `reason: 'outside-workspace'` |
-| `cancelled` | Aborted at cwd check (`reason: 'aborted'`) or `tools.execute` throws while the composite signal is aborted | `reason`; for throw also `ms` |
+| `filtered` | No target survives lexical cwd containment, or none survives realpath target containment (nonexistent/unreadable targets are skipped); or cwd realpath failed | `reason: 'outside-workspace'`, or `reason: 'realpath-failed'` for cwd realpath |
+| `cancelled` | Aborted at cwd check (`reason: 'aborted'`), aborted while awaiting cwd realpath (`reason: 'aborted'`), or `tools.execute` throws while the composite signal is aborted | `reason`; for throw also `ms` |
 | `error` | `tools.execute` throws without an aborted signal | `reason` (error name or `'error'`), `ms` |
-| `stale` | Execution returned but the manual controller is aborted | `ms` only; result is discarded |
+| `stale` | Normal execution return but the manual controller or composite signal (including timeout) is aborted | `ms` only; result is discarded |
 | `failed` | Batch item missing or `item.result.isError !== false` | `target` (hash prefix), `ms` |
 | `stored` | `recordResult` returns true | `target` (hash prefix), `ms` |
-| `active` (stats only) | Current number of active jobs | Not an outcome. |
+| `active` (stats only) | Current number of active jobs; an abort listener removes the job from `active` on manual cancellation/replacement or composite timeout | Not an outcome. |
 
-`skipped` and `filtered` are distinct counters. Targets outside cwd in a mixed batch are simply omitted; the job reports `filtered` only when no target remains. `cancelled` for session disposal comes from `controller.abort()` on an active job; whether the running path reports `cancelled` or finishes depends on where it observes the aborted signal. Manual cancellation is checked after `tools.execute` returns and forces `stale`; a replacement job's `finish` is unaffected because controller identity differs.
+`skipped` and `filtered` are distinct counters. File-prefetch containment is two-stage: normalized lexical `path.resolve`/`path.relative` containment first, then `fs.realpath(cwd)` and `fs.realpath(target)` with the real target required inside the real cwd. Nonexistent/unreadable targets are skipped; an empty survivor set after either stage reports `filtered` (`outside-workspace`), while failure to realpath cwd reports `filtered` (`realpath-failed`). Calls use the surviving normalized lexical path. In a mixed batch, lexical or realpath-rejected targets are omitted; the job reports `filtered` only when no target remains. `cancelled` for session disposal comes from `controller.abort()` on an active job; whether the running path reports `cancelled` or finishes depends on where it observes the aborted signal. On a normal return, a manual abort or composite timeout produces `stale` and discards results. The composite signal's abort listener removes the active entry immediately even before the run unwinds; a replacement job's `finish` is also guarded by controller identity.
 
-Per-source differences:
+Per-source differences for file prefetch:
 
 | Source | Prefetcher instance | Job key | Targets per job | Additional audit tag |
 |---|---|---|---:|---|
@@ -260,9 +442,31 @@ Per-source differences:
 
 All three share `prefetchTimeoutMs` and receive `recordResult` and `audit` from `index.js`. Draft prefetch uses the live snapshot `{ sessionId, instanceId, revision }`. Sequence prefetch uses `{ sessionId, revision: sequenceRevision, instanceId: 'sequence' }`. Stream prefetch uses `{ sessionId, jobKey, revision: streamRevision, instanceId: 'stream' }`. Prefetcher active records store revision and instance for lifecycle, but do not compare them during result recording; cancellation by key and controller identity are the mechanisms that reject old work.
 
-Audit target prefixes are `sha256Text(absolutePath).slice(0, 12)` — 12 hexadecimal characters. Raw target paths, draft text, and file contents are never placed in prefetch audit events.
+Audit target prefixes for file prefetch are `sha256Text(absolutePath).slice(0, 12)` — 12 hexadecimal characters. Raw target paths, draft text, and file contents are never placed in file-prefetch audit events.
 
-## 6. Tool n-gram reference
+### 6.2 Git-log prefetch
+
+The dedicated `createGitPrefetcher` has counters exposed as `stats.gitPrefetch`: `scheduled`, `ok`, `failed`, `skipped`, `cancelled`, `stale`, `error`, `active`. Its report calls `audit({ event: 'git-prefetch', ... })`; the Host wrapper adds `source: 'git'`. Fields other than `event`, `outcome`, `ts`, and `source` are:
+
+| Outcome | When | Extra fields |
+|---|---|---|
+| `scheduled` (counter only) | Non-empty session, first `git.log` candidate, and agent/tools/workingDirectory present; prior job for the session cancelled first | No audit event. Increments `scheduled`; `active` increases. A one-shot abort listener removes the active entry on manual cancellation or composite timeout. |
+| `skipped` | No cwd string after `workingDirectory.ensure` | `reason: 'no-cwd'` |
+| `skipped` | `gitHeadFn(cwd, signal)` returns falsy | `reason: 'not-a-git-worktree'`, `target` (12-hex SHA-256 of cwd) |
+| `skipped` | No `pwsh` tool definition with `name === 'pwsh'` | `reason: 'no-pwsh-tool'`, `target` |
+| `skipped` | `planPwshGitLog(fixedArgs, cwd)` unexpectedly returns null | `reason: 'plan-rejected'`, `target` |
+| `cancelled` | Composite signal aborted after cwd resolution (including timeout or disposal) | `ms`; if target was computed (`cwd` resolved), `target`; no `reason` |
+| `error` | `tools.execute` throws without aborted signal | `reason` (error name or `'error'`), `target`, `ms` |
+| `stale` | `tools.execute` returned normally but the manual controller or composite signal (including timeout) was aborted | `target`, `ms`; result not accepted |
+| `ok` | Normal return and first batch result has `isError === false` | `target`, `ms` |
+| `failed` | Normal return and first batch result is missing or `isError !== false` | `target`, `ms` |
+| `active` (stats only) | Current number of active git-prefetch jobs | Not an outcome; at most one per session. |
+
+A throw from `tools.execute` reports `cancelled` when the composite signal is aborted, otherwise `error`; in both cases the reason is the thrown error's `name` when available, else `'error'`. Target is computed from the current `cwd`, or from `''` if no cwd was resolved yet; outcomes that provide no target omit the field. Only `scheduled` and one terminal outcome are counted for a started job; scheduling that returns early due to missing session/target/agent/tools/workingDirectory does not increment `scheduled`.
+
+`ms` is elapsed wall time from just before `workingDirectory.ensure` at the start of `run`. The timeout uses `prefetchTimeoutMs` via `AbortSignal.timeout`. A timeout aborts the composite signal, not the manual controller. The abort listener removes the active entry immediately (if the controller is still current), even if `run` has not unwound. A throw while the composite signal is aborted reports `cancelled`; a normal return while either the manual controller or composite signal is aborted reports `stale` (not `ok`). Thus a timeout can end as `cancelled` (throw path), `stale` (normal return path), or `error`/`failed` depending on where execution stops before observing abort. The finish step and abort listener both check controller identity so an old job cannot delete a newer active entry.
+
+## 7. Tool n-gram reference
 
 `ToolNgramPredictor` constructor defaults: `maxSessions = 64`, `maxOrder = 2` clamped to 1–3, fixed `maxEdgesPerSession = 512`, `minCount = 2`, `minConfidence = 0.5`. `index.js` passes `maxSessions: maxDraftSessions`, `maxOrder: ngramOrder`, `minCount: sequenceMinCount`, `minConfidence: sequenceMinConfidence`.
 
@@ -271,57 +475,99 @@ Token forms:
 - Successful read (tool name `read`, `isError === false`, non-empty string `value.path`): `{ key: 'read\0' + pathKey(value.path), kind: 'read', name: 'read', path: value.path }`.
 - Everything else: `{ key: 'tool\0' + name, kind: 'tool', name }`, with `name` equal to the non-empty `exec.name`, or `'unknown'` when unavailable. A failed read therefore contributes a tool token keyed by the name `read`, without a path and without read kind.
 
-Observation updates contexts built from the tokens preceding the new token, for every order `1..maxOrder` supported by current token history. Counts and totals are per context. Edge pruning removes the single lowest `count` edge (first encountered in nested Map iteration order) until `edgeCount <= 512`; it does not prune zero-use context totals or delete accumulated `totals` entries. The number of learned edges per session is capped at 512, but the number of distinct context-total keys can continue to grow in a long-lived session until the session is evicted or the Host restarts. The new token is then appended and the token tail truncated to `maxOrder`.
+Observation updates contexts built from the tokens preceding the new token, for every order `1..maxOrder` supported by current token history. Counts and totals are per context. Edge pruning removes the single lowest `count` edge (first encountered in nested Map iteration order) until `edgeCount <= 512`. For each pruned edge it subtracts `entry.count` from the matching per-order context total; if the remainder is zero it deletes that total entry, and if the context's next-token map becomes empty it deletes the context table entry. Edge and context-total keys therefore stay synchronized under the 512-edge budget. The new token is then appended and the token tail truncated to `maxOrder`. `index.js` calls `sequence.delete(agent.id)` on disposal.
 
 Prediction iterates order from `min(maxOrder, tokens.length)` down to 1. For each context with a non-empty next-token table and positive total, the highest-count entry is chosen (ties keep the first encountered). It qualifies when `count >= minCount` and `count / total >= minConfidence`; the first qualifying (longest-order) result is returned with confidence rounded to three decimals. If none qualifies, `null` is returned.
 
-The Host's `tools/result` listener only runs for real results outside speculation with `exec.toolStep !== undefined`. It ignores predictions that are not read tokens with a string path, and ignores a predicted path identical to the read token just observed. Each accepted prediction schedules one candidate with `{ path: predictedPath }`, confidence from the predictor. The predictor returns counts/confidence only for the current model instance; they are not persisted or exported except aggregate `sessions` and optional n-gram audit entries.
+The Host's `tools/result` listener only runs for real results outside speculation with a defined, non-null `exec.toolStep`. It ignores predictions that are not read tokens with a string path, and ignores a predicted path identical to the read token just observed. Each accepted prediction schedules one candidate with `{ path: predictedPath }`, confidence from the predictor. The predictor returns counts/confidence only for the current model instance; they are not persisted or exported except aggregate `sessions` and optional n-gram audit entries.
 
-## 7. Streaming argument extraction reference
+## 8. Streaming argument extraction reference
 
 `filePathFromArguments(raw)`:
 
 1. If `raw` is not a non-empty string, return `null`.
-2. Try `JSON.parse(raw)`. If it yields an object with non-empty string `file_path`, return that value. This accepts both absolute and relative paths and handles all JSON escapes.
-3. On parse failure (expected for partial arguments), call `extractJsonStringField(raw, 'file_path')`.
+2. Try `JSON.parse(raw)`. If it yields an object with a top-level non-empty string `file_path` (regardless of key order), return that value. This accepts both absolute and relative paths and handles all JSON escapes.
+3. On parse failure (expected for partial arguments), first require the raw text to match `/^\s*\{\s*"file_path"\s*:/`: after optional whitespace it must start with `{` and have `"file_path"` as the first top-level key (whitespace allowed around the colon). Text that began with another key or does not begin with `{` returns `null` without scanning. Then call `extractJsonStringField(raw, 'file_path')`.
    - Search for the literal JSON-encoded key `"` + `file_path` + `"`, i.e. `raw.indexOf('"file_path"')`. Only the first occurrence is considered.
    - Skip whitespace, require `:`, skip whitespace, require `"`.
    - Scan for the closing quote, treating backslash as an escape for the following character.
    - When a closing quote is found, parse the quoted slice with `JSON.parse`; return it only if it is a non-empty string. On parse error or end of input without a closing quote, return `null`.
 
-Consequences: a closed empty string is rejected; a path still streaming or ending with an incomplete escape is rejected; whitespace around colon and value is accepted; the scanner is not a general JSON parser and examines only the first literal key occurrence, without searching later occurrences or skipping same-named text inside earlier values. Only `file_path` is recognized for prefetch; streamed `path` or other argument names are not used.
+Consequences: a closed empty string is rejected; a path still streaming or ending with an incomplete escape is rejected; whitespace around colon and value is accepted; the partial scanner is not a general JSON parser and is only reached for a top-level `file_path` first key, so it never scans a later property. A complete JSON document with another key before `file_path` is still accepted by step 2 once fully parseable. Only `file_path` is recognized for prefetch; streamed `path` or other argument names are not used.
 
-The stream listener only tries extraction when accumulated `name === 'read'`. It reschedules the same per-call job key when the extracted path changes, which aborts the prior active job. `block-end` replaces the accumulated name/arguments with the final block only for a `tool-call` block named `read` with a string `arguments` value. A malformed or different block leaves buffered state unchanged until attempt end/disposal.
+The stream listener only tries extraction when accumulated `name === 'read'`. It reschedules the same per-call job key when the extracted path changes, which aborts the prior active file prefetch. Hard bounds in `index.js`: `MAX_STREAM_ARGS = 32768` UTF-16 characters per call's accumulated arguments, `MAX_STREAM_CALLS = 64` call slots per attempt, and `MAX_STREAM_ATTEMPTS = 128` buffered attempt keys (inserting a new attempt when full evicts the oldest Map key without cancelling its jobs or removing its already registered job keys). A delta is appended only if `args.length + delta.length <= 32768`; otherwise it is dropped and `overflow` is set, stopping partial extraction for that slot. Existing call slots can still accept later name updates, while new indices beyond 64 are ignored. A `block-end` `tool-call` named `read` with string arguments replaces the slot's arguments when their length is ≤32768 and clears `overflow`; an oversized block sets `overflow` without parsing. A malformed/different block leaves buffered state unchanged. On the `end` of a currently buffered attempt, its job keys are deleted from `streamJobsBySession` (deleting the session Set when empty) and its buffer is deleted; an `abandoned` outcome cancels those jobs first, while other outcomes leave them running to completion. Keys belonging to an attempt whose buffer was evicted at the 128 cap are no longer tracked by that buffer and remain in the registry until `agent/disposed`. Disposal cancels all recorded jobs for the session and removes its registry set and all matching buffers.
 
-## 8. Audit event catalog
+## 9. Stats endpoint and Client status indicator
+
+### 9.1 Route and payload
+
+When `connection.fetch.register` exists, `GET /api/speculative/stats` responds with JSON (`content-type: application/json; charset=utf-8`, `cache-control: no-store`). The Host builds:
+
+| Field | Shape |
+|---|---|
+| `version` | package version string, currently `0.2.0` |
+| `features` | Boolean effective config: `draftEnabled`, `prefetchEnabled`, `sequenceEnabled`, `streamPrefetchEnabled`, `gitPrefetchEnabled`, `historyEnabled`, `graphEnabled` |
+| `reuse` | Read store `{ entries, lookups, exactHits, rangeHits, misses, stores, staleDrops }` |
+| `draft` | `{ sessions }` (0 if draft disabled) |
+| `history` | `{ sessions }` |
+| `sequence` | `{ sessions }` |
+| `prefetch` | File draft prefetcher `{ scheduled, stored, skipped, filtered, stale, failed, cancelled, error, active }` or `null` |
+| `sequencePrefetch` | Sequence file prefetcher same shape or `null` |
+| `streamPrefetch` | Stream file prefetcher same shape or `null` |
+| `gitReuse` | Command store `{ entries, lookups, exactHits, rangeHits, misses, stores, staleDrops }` or `null` unless both `prefetchEnabled` and `gitPrefetchEnabled` are true |
+| `gitPrefetch` | `{ scheduled, ok, failed, skipped, cancelled, stale, error, active }` or `null` unless both `prefetchEnabled` and `gitPrefetchEnabled` are true |
+
+`prefetch` is `null` when `prefetchEnabled` is false. `sequencePrefetch` additionally requires `sequenceEnabled`; `streamPrefetch` additionally requires `streamPrefetchEnabled`; `gitReuse` and `gitPrefetch` both require `prefetchEnabled && gitPrefetchEnabled`. No field contains file paths, raw commands, draft text, stdout/stderr, or session identifiers. Disposal clears the corresponding per-session state, so `draft.sessions`, `history.sessions`, `sequence.sessions`, and cache `entries` decrease.
+
+### 9.2 Client status component
+
+`client.js` registers `SpeculativeStatus` as `dsh-speculative-status` (`order: 101`) in `conversation.composer.dock`.
+
+- Summary formula: `hits = countOf(reuse.exactHits) + countOf(reuse.rangeHits) + countOf(gitReuse.exactHits)`, and `prefetched = countOf(prefetch.stored) + countOf(sequencePrefetch.stored) + countOf(streamPrefetch.stored) + countOf(gitPrefetch.ok)`. `countOf(v)` returns `v` only when it is a finite number greater than 0, else 0. Each bucket defaults to an empty object when missing or `null`.
+- `summarizeStats(data)` returns `null` for non-object data or when `hits + prefetched === 0`; otherwise it returns `{ hits, prefetched }`.
+- On mount, `tick()` runs immediately and schedules a new timer after 5000 ms. Each timer tick refreshes then schedules again. A `visibilitychange` event whose `document.visibilityState === 'visible'` calls `tick()` immediately, clearing the old timer and scheduling a new one after the refresh.
+- `refresh()` aborts the previous in-flight request controller if present, creates a new `AbortController` when available, and calls `fetch('/api/speculative/stats', { credentials: 'same-origin', headers: { accept: 'application/json' }, signal })`. A non-OK response, a rejected JSON parse, or a fetch rejection enters the silent catch and leaves state unchanged. `.catch(() => {})` swallows failures. Only the response from the current, non-disposed controller updates `summary`; a successful payload that summarizes to `null` (no usable data or no positive displayed count) sets `summary` to `null` and hides the component. Disposal clears the timer, removes the visibility listener, aborts the current controller, and ignores late responses.
+- When rendered, the component is a `span` containing exactly `` `Speculative · reuse ${summary.hits} · prefetched ${summary.prefetched}` ``. It has `role: 'status'`, `aria-live: 'polite'`, `aria-atomic: 'true'`, and styles `{ color: 'inherit', opacity: 0.65, fontSize: '12px', lineHeight: 1.4, pointerEvents: 'none', userSelect: 'none', whiteSpace: 'nowrap' }`.
+- It does not display rates or performance; counts are cumulative for the current Host process and reset on restart. No other DOM or route interaction is implemented.
+
+## 10. Audit event catalog
 
 Audit is disabled when `auditFile` is empty. When enabled, every event is written as one JSON line: `{ ts: <ISO timestamp>, ...event }`. Paths:
 
-- relative `auditFile`: `<directory containing index.js>/.state/<auditFile>`;
+- relative `auditFile`: resolved as `<directory containing index.js>/.state/<auditFile>` only if the resulting path stays inside `.state` (`path.relative(stateDir, candidate)` is empty or does not start with `..` plus a separator, is not `..`, and is not absolute); otherwise audit stays disabled silently;
 - absolute `auditFile`: used as-is;
 - parent directories are created recursively;
 - appends are chained in call order; a failed mkdir/append is caught and does not reject callers.
 
-| Event | Emitted by | Fields (besides `ts`) | Contains raw file path? | Contains draft text/file contents? |
+| Event | Emitted by | Fields (besides `ts`) | Contains raw file/workdir path or command? | Contains draft text/file contents/stdout? |
 |---|---|---|---|---|
-| `store` | Real `remember` with `auditStore: true` | `event`, `tool: 'read'`, `file` (normalized/requested path), `offset`, `lines` (number of lines stored) | Yes | No |
-| `hit` (`exact`) | `tryServe` exact hit | `event`, `kind: 'exact'`, `tool: 'read'`, `file` (normalized requested path) | Yes | No |
-| `hit` (`range`) | `tryServe` range hit | `event`, `kind: 'range'`, `tool: 'read'`, `file`, `offset` (projected offset), `limit` (raw incoming limit) | Yes | No |
-| `stale` | `tryServe` on digest `null`/mismatch | `event`, `tool: 'read'`, `file` (normalized requested path) | Yes | No |
+| `store` | Real non-speculative read `remember` with `auditStore: true` (prefetch/speculative store never emitted) | `event`, `tool: 'read'`, `file` (normalized/requested path), `offset`, `lines` (number of lines stored) | Raw file path: yes | No |
+| `hit` (`exact`) | Read `tryServe` exact hit, ordinary or speculative | `event`, `kind: 'exact'`, `tool: 'read'`, then `file` (normalized requested path) outside speculation or `target` (12-hex SHA-256 prefix) inside speculation | Ordinary: raw file path; speculative: no raw path | No |
+| `hit` (`range`) | Read `tryServe` range hit, ordinary or speculative | `event`, `kind: 'range'`, `tool: 'read'`, then `file` or `target`, `offset` (projected offset), `limit` (raw incoming limit) | Ordinary: raw file path; speculative: no raw path | No |
+| `stale` | Read `tryServe` on digest `null`/mismatch, ordinary or speculative | `event`, `tool: 'read'`, then `file` outside speculation or `target` inside speculation | Ordinary: raw file path; speculative: no raw path | No |
 | `draft` | Ingress on changed accepted update | `event`, `phase`, `revision`, `chars` (`rawText.length`), `candidates` (array of candidate ids) | No | No |
-| `ngram` | Accepted read prediction that differs from last token | `event` (ngram), `order`, `count`, `confidence`, `to` (12-hex SHA-256 prefix of predicted path) | No | No |
-| `stream` | Scheduling a stream path | `event` (stream), `tool: 'read'`, `to` (12-hex SHA-256 prefix of extracted path) | No | No |
-| `prefetch` | Prefetcher `report` | `event` (prefetch), `outcome`, optional `reason`, optional `target` (12-hex SHA-256 prefix), optional `ms`, plus `source: 'sequence'` or `source: 'stream'` for those prefetcher instances | No raw path; hashed prefix only when present | No |
+| `ngram` | Accepted read prediction that differs from last token | `event` (ngram), `order`, `count`, `confidence`, `to` (12-hex SHA-256 prefix of predicted path) | No raw path; hashed prefix only | No |
+| `stream` | Scheduling a stream path | `event` (stream), `tool: 'read'`, `to` (12-hex SHA-256 prefix of extracted path) | No raw path; hashed prefix only | No |
+| `prefetch` | File prefetcher `report` | `event` (prefetch), `outcome`, optional `reason`, optional `target` (12-hex SHA-256 prefix), optional `ms`, plus `source: 'sequence'` or `source: 'stream'` for those prefetcher instances | No raw path; hashed prefix only when present | No |
+| `command-hit` | Git cache exact HEAD/plan hit | `event`, `plan` (for example `git-log:oneline:20`), `target` (12-hex SHA-256 of resolved workdir) | No raw workdir/command; canonical plan + hash | No |
+| `command-stale` | Git cache candidate with mismatched HEAD/plan dropped | `event`, `plan`, `target` (12-hex workdir hash) | No raw workdir/command | No |
+| `command-store` | Git cache entry added after real foreground success and unchanged HEAD | `event`, `plan`, `target` (12-hex workdir hash) | No raw workdir/command | No stdout/stderr |
+| `git-prefetch` | Git prefetcher `report` (tagged `source: 'git'` by `index.js`) | `event` (git-prefetch), `outcome`, optional `reason`, optional `target` (12-hex SHA-256 of session cwd), optional `ms`, `source: 'git'` | No raw cwd/command; hashed target when present | No |
 
-Store/hit/stale audit events from an ordinary real call are distinct from prefetcher events. Prefetch-internal reads that reach the reuse wrapper while already cached may still pass through `tryServe`; any hit/stale audit they generate follows the reuse event shapes above, because those are reuse-layer events. Prefetch writes via `recordResult` suppress the `store` event. Draft text, route bodies, session identifiers, and stats payloads are not written to audit.
+The plan key in command events is the normalized `git-log:oneline:<n>`, not the command string; limit spelling, token order, `HEAD`, workdir, and `description` are not recorded in `plan`. `target` is the 12-character lowercase hex prefix from `sha256Text(planned.workdir)` (or cwd for git-prefetch). Raw `workdir`, command text, stdout, stderr, and document contents are never audit fields. For read reuse, `tryServe` checks `speculation.getStore()`: an active scope selects `{ target: sha256Text(requested).slice(0, 12) }` for its `hit`/`stale` records, while non-speculative calls keep `{ file: requested }`. Speculative reads never emit `store` because `remember` receives `auditStore = false` and `recordResult` always suppresses it. A relative audit path escaping `.state` disables audit entirely rather than writing outside it.
 
-## 9. Limits summary
+Store/hit/stale audit events from an ordinary real `read` call are distinct from prefetcher events. Prefetch-internal reads that reach the reuse wrapper while already cached may still pass through `tryServe`; any hit/stale audit they generate follows the read reuse event shapes above, because those are read reuse-layer events. Read prefetch writes via `recordResult` suppress the `store` event. Draft text, route bodies, session identifiers, and stats payloads are not written to audit. `command-*` events are emitted by the git command cache wrapper when a local `pwsh` call passes through `tools/execute`, not by `git-prefetch` directly; git prefetch emits its own `git-prefetch` event.
 
-- Reuse: local execution host only; `read` only; session-private; in-memory only; verified by SHA-256 before hit; no realpath/symlink unification; TTL fixed from insertion; entries above size/value caps rejected; a hit is served to the same session and must match requested path/definition/args/window.
-- Draft: memory-only, bounded session/text; revision ordering only within the same page-instance id; text-free outputs; no cursor or IME state; rule keywords and path patterns only.
-- Graph: fixed probabilities, planned tasks, no execution, no scheduler, no learning.
-- Prefetch: `file.read` only; cwd lexical containment; no writes, git, list, search, MCP, Skills, or network; best-effort; can waste work on hints the model never uses; timeout and cancellation may leave a job reported without a stored result.
-- N-gram: per-session static thresholds; needs repeated observations; order ≤3; fixed 512-edge budget applies to learned edges, while context-total keys are not separately pruned and can accumulate in a long-lived session; no cross-session or persistent learning; only read-next predictions prefetch.
-- Stream: per-attempt/block buffering; `read` tool name and closed `file_path` JSON string only; early path can be from arguments that are later abandoned, invalid, or never executed; non-abandoned frames do not cancel already scheduled jobs; per-session stream job keys accumulate until session disposal (no fixed cap in 0.2.0).
-- Observability: `/api/speculative/stats` is raw JSON, no UI, no paths/drafts/session ids; optional local JSONL audit as catalogued above.
+## 11. Limits and configuration summary
+
+- Reuse (read): local execution host only; `read` only; strict argument keys `file_path`/`offset`/`limit` (extra keys pass through ineligible); session-private; in-memory only; verified by bounded streaming SHA-256 before hit; normalized path matching without realpath/symlink unification; TTL fixed from insertion; entries above size/value caps rejected; stored value is a deep-frozen `structuredClone` when cloning succeeds; speculative `hit`/`stale` audit uses hashed `target`; agent disposal drops entries without staleDrops.
+- Git command cache: local `pwsh` only; created/registered only when both `prefetchEnabled` and `gitPrefetchEnabled`; one explicit `git log --oneline` whitelist with limit 1–50 and optional `HEAD`; workdir lexical containment then cwd/workdir realpath containment and planned-path-key match (rejects symlink/alias workdirs); rejects background, explicit timeout, sandbox permissions, and justification; session + pwsh definition fingerprint + canonical plan/workdir key + HEAD identity; HEAD checked after realpath gate before lookup and again after execution; only foreground exit-zero self-contained results within `maxValueChars` serialized UTF-8 bytes; stored value is a deep-frozen clone where cloning succeeds; bounded by `maxCommandEntries` and `commandTtlMs`; no raw command/output audit; version is HEAD only; disposal drops entries without staleDrops.
+- Git prefetch: requires both `prefetchEnabled` and `gitPrefetchEnabled`, a plain draft with `git.log`, a session cwd that is a readable git worktree, and a `pwsh` definition. One fixed `git log -20 --oneline` call; same-cwd same-plan `pwsh` is the only allowed tool in its scope; one active job per session; timeout/cancellation/disposal apply; local only; no session events.
+- Draft: memory-only, bounded session/text; revision ordering only within the same page-instance id; text-free outputs; no cursor or IME state; rule keywords and path patterns only; identical repeat returns stored candidates/graph without recomputation, audit, or callback. Graph response tasks/branches/dependencies use opaque `t1…` ids and never expose draft query/path text or internal task keys. Disposal clears the session record.
+- Graph: fixed probabilities, planned tasks, no execution, no scheduler, no learning. `git.log` prefetch is candidate-driven, not graph-driven.
+- File prefetch: `file.read` only from draft, n-gram, and stream sources; lexical cwd containment plus `fs.realpath` containment of cwd/target (nonexistent/unreadable targets skipped; cwd realpath failure `realpath-failed`); no writes, git, list, search, MCP, Skills, or network; best-effort; can waste work on hints the model never uses; abort listener removes active entries on timeout/cancellation; thrown while aborted → `cancelled`, normal returned after abort → `stale`.
+- N-gram: per-session static thresholds; needs repeated observations; order ≤3; fixed 512-edge budget applies to learned edges; pruning subtracts from matching context totals and deletes zero totals/empty contexts; no cross-session or persistent learning; only read-next predictions prefetch; disposal deletes session state.
+- Stream: per-attempt/block buffering; `read` tool name and top-level closed `file_path` JSON string only (partial extraction requires `file_path` as first top key; full JSON accepts any key order); capped at 128 attempt buffers (oldest evicted without cancelling jobs), 64 call slots per attempt, and 32768 UTF-16 chars per call (overflow stops partial extraction until in-bounds `block-end` replaces); early path can be from arguments later abandoned, invalid, or never executed; non-abandoned frames do not cancel already scheduled jobs; every attempt end clears its per-session job keys; disposal removes buffers/registry and cancels jobs.
+- Status endpoint/UI: `/api/speculative/stats` is raw JSON with no paths/raw commands/drafts/session ids; the Client shows only the compact status indicator (no dashboard page); optional local JSONL audit as catalogued above, with relative paths confined inside `.state`. Poll failures retain prior valid data; a successful zero/no-positive snapshot hides the indicator.
+- Configuration (25 keys in `readConfig`): `enabled`, `maxEntries`, `ttlMs`, `maxFileBytes`, `maxValueChars`, `draftEnabled`, `maxCandidates`, `maxDraftChars`, `maxDraftSessions`, `prefetchEnabled`, `maxPrefetch`, `prefetchTimeoutMs`, `historyEnabled`, `historyLimit`, `historyPerSession`, `sequenceEnabled`, `sequenceMinCount`, `sequenceMinConfidence`, `ngramOrder`, `streamPrefetchEnabled`, `gitPrefetchEnabled`, `maxCommandEntries`, `commandTtlMs`, `graphEnabled`, `auditFile`. See the README configuration table for defaults and accepted ranges. `gitPrefetchEnabled` defaults to `true`, `maxCommandEntries` to `256`, and `commandTtlMs` to `300000`. Both `prefetchEnabled` and `gitPrefetchEnabled` must be true for git cache/prefetch features.
 - No benchmark, hit-rate, latency, or speedup figures are guaranteed by this document or the code.

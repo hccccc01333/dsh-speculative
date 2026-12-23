@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import {
   createPrefetcher,
@@ -108,11 +108,18 @@ test('a speculative read never emits a store audit event', async (t) => {
   await speculation.run({ agentId: 's1' }, () => service.handle(run, next));
   assert.equal(store.stats().entries, 1);
   assert.equal(audit.some((event) => event.event === 'store'), false);
+
+  audit.length = 0;
+  await speculation.run({ agentId: 's1' }, () => service.handle(run, next));
+  assert.equal(audit.some((event) => event.event === 'hit'), true);
+  assert.equal(JSON.stringify(audit).includes('quiet.txt'), false);
 });
 
 test('prefetch resolves relative paths, stays inside cwd and records through the callback', async (t) => {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'dsh-spec-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
+  await mkdir(path.join(dir, 'src'), { recursive: true });
+  await writeFile(path.join(dir, 'src', 'app.js'), 'x');
 
   const calls = [];
   const stored = [];
@@ -168,7 +175,10 @@ test('prefetch resolves relative paths, stays inside cwd and records through the
   assert.equal(calls[0].agent.id, 's1');
   assert.equal(calls[0].log, undefined);
   assert.equal(calls[0].toolStep, undefined);
-  assert.deepEqual(scopedAgent, { agentId: 's1' });
+  assert.equal(scopedAgent.agentId, 's1');
+  assert.equal(typeof scopedAgent.allows, 'function');
+  assert.equal(scopedAgent.allows({ name: 'read', arguments: {} }), true);
+  assert.equal(scopedAgent.allows({ name: 'write', arguments: {} }), false);
   assert.equal(stored.length, 1);
   assert.equal(stored[0].args.file_path, path.join(dir, 'src', 'app.js'));
   assert.equal(stored[0].definition, definition);
@@ -181,6 +191,8 @@ test('prefetch resolves relative paths, stays inside cwd and records through the
 test('a new draft cancels the previous prefetch before its result is recorded', async (t) => {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'dsh-spec-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
+  await writeFile(path.join(dir, 'first.txt'), 'x');
+  await writeFile(path.join(dir, 'second.txt'), 'x');
 
   let release;
   const gate = new Promise((resolve) => {

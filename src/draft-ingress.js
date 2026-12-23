@@ -1,6 +1,26 @@
 import { deriveCandidates, mergeCandidates } from './intent-rules.js';
 import { buildIntentGraph } from './intent-graph.js';
 
+function summarizeGraph(graph) {
+  if (!graph || !Array.isArray(graph.tasks)) return null;
+  const ids = new Map();
+  graph.tasks.forEach((task, index) => ids.set(task.id, `t${index + 1}`));
+  return {
+    branches: (graph.branches ?? []).map((branch) => ({
+      id: branch.id,
+      probability: branch.probability,
+      tasks: (branch.tasks ?? []).map((id) => ids.get(id)).filter(Boolean),
+    })),
+    tasks: graph.tasks.map((task) => ({
+      id: ids.get(task.id),
+      capability: task.capability,
+      probability: task.probability,
+      branches: task.branches,
+      dependencies: (task.dependencies ?? []).map((id) => ids.get(id)).filter(Boolean),
+    })),
+  };
+}
+
 export function createDraftIngress({
   store,
   audit = () => {},
@@ -19,24 +39,26 @@ export function createDraftIngress({
     }
 
     const snapshot = result.snapshot;
-    let candidates = [];
-    if (snapshot.phase === 'plain') {
-      candidates = deriveCandidates(snapshot.text);
-      const extra = historicalCandidates(snapshot.sessionId, snapshot.text);
-      if (Array.isArray(extra) && extra.length > 0) {
-        candidates = mergeCandidates(candidates, extra, maxCandidates);
-      } else {
-        candidates = candidates.slice(0, maxCandidates);
-      }
-    }
-    store.setCandidates(snapshot.sessionId, snapshot.revision, candidates);
-    const graph =
-      graphEnabled && snapshot.phase === 'plain' && candidates.length > 0
-        ? buildIntentGraph({ text: snapshot.text, candidates })
-        : null;
-    store.setGraph(snapshot.sessionId, snapshot.revision, graph);
+    let candidates = Array.isArray(snapshot.candidates) ? snapshot.candidates : [];
+    let graph = snapshot.graph ?? null;
 
     if (!result.unchanged) {
+      candidates = [];
+      if (snapshot.phase === 'plain') {
+        candidates = deriveCandidates(snapshot.text);
+        const extra = historicalCandidates(snapshot.sessionId, snapshot.text);
+        if (Array.isArray(extra) && extra.length > 0) {
+          candidates = mergeCandidates(candidates, extra, maxCandidates);
+        } else {
+          candidates = candidates.slice(0, maxCandidates);
+        }
+      }
+      store.setCandidates(snapshot.sessionId, snapshot.revision, candidates);
+      graph =
+        graphEnabled && snapshot.phase === 'plain' && candidates.length > 0
+          ? buildIntentGraph({ text: snapshot.text, candidates })
+          : null;
+      store.setGraph(snapshot.sessionId, snapshot.revision, graph);
       audit({
         event: 'draft',
         phase: snapshot.phase,
@@ -56,14 +78,7 @@ export function createDraftIngress({
         revision: snapshot.revision,
         phase: snapshot.phase,
         graph: graph === null ? null : {
-          branches: graph.branches,
-          tasks: graph.tasks.map(({ id, capability, probability, branches, dependencies }) => ({
-            id,
-            capability,
-            probability,
-            branches,
-            dependencies,
-          })),
+          ...summarizeGraph(graph),
         },
         candidates: candidates.map(({ id, capability, title, confidence }) => ({
           id,

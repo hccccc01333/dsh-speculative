@@ -1,3 +1,11 @@
+function deepFreeze(value) {
+  if (value && typeof value === 'object' && !Object.isFrozen(value)) {
+    Object.freeze(value);
+    for (const key of Object.keys(value)) deepFreeze(value[key]);
+  }
+  return value;
+}
+
 export class ReuseStore {
   #entries = new Map();
   #seq = 0;
@@ -11,6 +19,12 @@ export class ReuseStore {
 
   add(entry) {
     const now = this.now();
+    let value = entry.value;
+    try {
+      value = deepFreeze(structuredClone(value));
+    } catch {
+      // Keep the original value when it cannot be cloned.
+    }
     for (const [id, record] of this.#entries) {
       if (
         record.tool === entry.tool &&
@@ -23,7 +37,7 @@ export class ReuseStore {
       }
     }
     const id = ++this.#seq;
-    this.#entries.set(id, { ...entry, id, createdAt: now, lastUsedAt: now });
+    this.#entries.set(id, { ...entry, value, id, createdAt: now, lastUsedAt: now });
     while (this.#entries.size > this.maxEntries) {
       const oldest = this.#entries.keys().next().value;
       this.#entries.delete(oldest);
@@ -77,6 +91,12 @@ export class ReuseStore {
 
   drop(id) {
     if (this.#entries.delete(id)) this.#stats.staleDrops += 1;
+  }
+
+  dropAgent(agentId) {
+    for (const [id, record] of this.#entries) {
+      if (record.agentId === agentId) this.#entries.delete(id);
+    }
   }
 
   stats() {

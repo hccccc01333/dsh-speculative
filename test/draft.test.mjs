@@ -90,3 +90,32 @@ test('draft ingress validates requests and clears candidates outside plain phase
   assert.deepEqual(busy.body.candidates, []);
   assert.equal(store.get(SESSION).text, '');
 });
+
+test('draft response graph never exposes draft text or raw file paths', () => {
+  const store = new DraftStore({ now: () => 1 });
+  const ingest = createDraftIngress({ store });
+
+  const search = ingest({
+    sessionId: 's1',
+    instanceId: 'tab',
+    revision: 1,
+    phase: 'plain',
+    text: '搜索 TOKEN_SUPER_SECRET_12345',
+  });
+  assert.equal(search.body.ok, true);
+  assert.equal(JSON.stringify(search.body).includes('TOKEN_SUPER_SECRET_12345'), false);
+
+  const file = ingest({
+    sessionId: 's1',
+    instanceId: 'tab',
+    revision: 2,
+    phase: 'plain',
+    text: '检查 D:\\private\\salary-2026.xlsx notes',
+  });
+  assert.equal(JSON.stringify(file.body).includes('salary-2026'), false);
+  assert.ok(file.body.graph);
+  assert.ok(file.body.graph.tasks.every((task) => /^t\d+$/.test(task.id)));
+  for (const branch of file.body.graph.branches) {
+    assert.ok(branch.tasks.every((id) => /^t\d+$/.test(id)));
+  }
+});

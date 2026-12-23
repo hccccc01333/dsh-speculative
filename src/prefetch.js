@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import path from 'node:path';
+import { realpath } from 'node:fs/promises';
 import { sha256Text } from './hash.js';
 
 export const speculation = new AsyncLocalStorage();
@@ -9,10 +10,11 @@ export function createSpeculationGuard() {
     async preExecute(exec, next) {
       const active = speculation.getStore();
       if (!active || active.agentId !== exec.agent?.id) return next();
-      if (exec.name !== 'read') {
+      const allowed = typeof active.allows === 'function' ? active.allows(exec) : exec.name === 'read';
+      if (!allowed) {
         return {
           kind: 'deny',
-          reason: 'speculative execution permits read only',
+          reason: 'speculative execution permits only allow-listed read-only calls',
           info: { name: 'SpeculativePrefetch', code: 'SPEC_NOT_ALLOWED' },
         };
       }
@@ -52,6 +54,8 @@ export function createPrefetcher({
   maxPerDraft = 2,
   timeoutMs = 3000,
   now = () => Date.now(),
+  allows = (exec) => exec.name === 'read',
+  realpathFn = realpath,
 }) {
   const active = new Map();
   let sequence = 0;
@@ -109,6 +113,14 @@ export function createPrefetcher({
     active.set(jobKey, { controller, revision: snapshot.revision, instanceId: snapshot.instanceId });
     counters.scheduled += 1;
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(timeoutMs)]);
+    signal.addEventListener(
+      'abort',
+      () => {
+        const current = active.get(jobKey);
+        if (current && current.controller === controller) active.delete(jobKey);
+      },
+      { once: true },
+    );
     void run(snapshot, agent, targets, signal, controller, jobKey).catch(() => {
       finish(jobKey, controller);
     });
@@ -133,13 +145,45 @@ export function createPrefetcher({
       return;
     }
 
-    const readable = [];
+    let readable = [];
     for (const target of targets) {
       const raw = target.arguments.path;
       const absolute = path.isAbsolute(raw) ? path.normalize(raw) : path.resolve(cwd, raw);
       if (!isInside(cwd, absolute)) continue;
       readable.push({ absolute, target });
     }
+    if (readable.length === 0) {
+      report({ event: 'prefetch', outcome: 'filtered', reason: 'outside-workspace' });
+      finish(jobKey, controller);
+      return;
+    }
+
+    let realRoot;
+    try {
+      realRoot = await realpathFn(cwd);
+    } catch {
+      realRoot = null;
+    }
+    if (signal.aborted) {
+      report({ event: 'prefetch', outcome: 'cancelled', reason: 'aborted' });
+      finish(jobKey, controller);
+      return;
+    }
+    if (typeof realRoot !== 'string' || realRoot.length === 0) {
+      report({ event: 'prefetch', outcome: 'filtered', reason: 'realpath-failed' });
+      finish(jobKey, controller);
+      return;
+    }
+    const verified = [];
+    for (const item of readable) {
+      try {
+        const realTarget = await realpathFn(item.absolute);
+        if (isInside(realRoot, realTarget)) verified.push(item);
+      } catch {
+        // Nonexistent or unreadable targets are not prefetched.
+      }
+    }
+    readable = verified;
     if (readable.length === 0) {
       report({ event: 'prefetch', outcome: 'filtered', reason: 'outside-workspace' });
       finish(jobKey, controller);
@@ -162,7 +206,7 @@ export function createPrefetcher({
 
     let batch;
     try {
-      batch = await speculation.run({ agentId: agent.id }, () =>
+      batch = await speculation.run({ agentId: agent.id, allows }, () =>
         tools.execute({ calls, signal, maxParallelToolCalls: 1, agent }),
       );
     } catch (error) {
@@ -176,7 +220,7 @@ export function createPrefetcher({
       return;
     }
 
-    if (controller.signal.aborted) {
+    if (controller.signal.aborted || signal.aborted) {
       report({ event: 'prefetch', outcome: 'stale', ms: now() - startedAt });
       finish(jobKey, controller);
       return;

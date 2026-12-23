@@ -48,6 +48,10 @@ export class ToolNgramPredictor {
     const table = state.tables.get(chosen.order);
     const byNext = table.get(chosen.context);
     byNext.delete(chosen.nextKey);
+    const totals = state.totals.get(chosen.order);
+    const remaining = Math.max(0, (totals?.get(chosen.context) ?? 0) - chosen.entry.count);
+    if (remaining === 0) totals?.delete(chosen.context);
+    else totals?.set(chosen.context, remaining);
     state.edgeCount -= 1;
     if (byNext.size === 0) table.delete(chosen.context);
   }
@@ -127,6 +131,10 @@ export class ToolNgramPredictor {
       };
     }
     return null;
+  }
+
+  delete(sessionId) {
+    this.#sessions.delete(sessionId);
   }
 
   size() {

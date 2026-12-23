@@ -35,6 +35,10 @@ export class ReadHistory {
       .map((entry) => entry.path);
   }
 
+  delete(sessionId) {
+    this.#sessions.delete(sessionId);
+  }
+
   size() {
     return this.#sessions.size;
   }

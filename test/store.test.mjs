@@ -52,3 +52,21 @@ test('store counts exact and range hits and drops', () => {
   assert.equal(stats.staleDrops, 1);
   assert.equal(stats.entries, 0);
 });
+
+test('stored values are deep-frozen clones', () => {
+  const store = new ReuseStore({ maxEntries: 8, ttlMs: 1000, now: () => 0 });
+  const original = {
+    path: 'D:\\repo\\a.txt',
+    offset: 1,
+    lines: [{ number: 1, text: 'a' }],
+    totalLines: 1,
+    nested: { value: 1 },
+  };
+  store.add({ ...entry('a'), value: original });
+  const record = store.candidates('read', 'D:\\repo\\a.txt', 'schema-1', 'session-1')[0];
+  assert.notEqual(record.value, original);
+  assert.throws(() => {
+    record.value.lines[0].text = 'mutated';
+  }, TypeError);
+  assert.equal(original.lines[0].text, 'a');
+});

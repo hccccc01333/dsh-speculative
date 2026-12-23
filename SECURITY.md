@@ -9,20 +9,62 @@ draft text.
 
 ## Security model in brief
 
-- The plugin runs inside the local DeepSeek Harness Host and ships one Client module.
+- The plugin runs inside the local DeepSeek Harness Host and ships one Client module. The Client registers a headless draft probe and a small status indicator that polls aggregate stats.
 - The draft route `POST /api/speculative/draft` and the stats route
   `GET /api/speculative/stats` are registered through the Host connection and inherit its
-  authentication.
-- Speculative work is limited to `read`; `tools/pre-execute` rejects other tools and
-  converts approval requests into denials inside the speculation context.
-- Speculative calls omit the session log, so they never add events to a Session.
+  authentication. The Client uses same-origin requests for both.
+- Speculation is allow-listed, not generally read-only or shell-capable. The guard reads
+  `speculation.getStore().allows`, defaulting to `read` when no predicate is supplied.
+  The three file prefetchers use that default. The dedicated git prefetcher admits only a
+  local `pwsh` call that passes the git-log whitelist and resolves to the same session
+  cwd and `git-log:oneline:20` plan. `tools/pre-execute` denies calls outside the active
+  predicate, converts an `ask` decision into a denial inside speculation, and
+  `approval/request` rejects approval requests from the matching speculative agent scope.
+  Prefetch never opens an approval prompt.
+- Speculative calls omit `log` and `toolStep`, so they never add events to a Session.
 - Cached reads are keyed by session, tool definition fingerprint, normalized path,
-  canonical arguments, and a SHA-256 of the file bytes.
-- Draft text and file contents never appear in the audit file. Draft records and all
-  caches are in memory only.
+  canonical arguments, and a SHA-256 of the file bytes. A hit re-verifies the current
+  bytes with a bounded streaming digest (64 KiB chunks; `stat` and cumulative byte
+  checks against `maxFileBytes`). Read reuse accepts only local calls whose arguments
+  contain no keys beyond `file_path`/`offset`/`limit`, and never caches errors,
+  turn-concluding results, or results with additional contexts. Stored values are
+  deep-frozen clones where cloning succeeds.
+- Cached git-log command results are separate and local-only (`exec.host === undefined`).
+  The cache wrapper is created and registered only when both `prefetchEnabled` and
+  `gitPrefetchEnabled` are true. Entries are keyed by session `agentId`, `pwsh`
+  definition fingerprint, canonical plan plus normalized workdir key
+  (`git-log:oneline:<n>|<pathKey(workdir)>`), and git `HEAD` from
+  `git rev-parse --verify HEAD`. Only the whitelisted `git log --oneline` shape with an
+  explicit limit 1–50 and optional `HEAD` is eligible. Workdir first passes lexical
+  containment, then both cwd and workdir are realpath'd; the real workdir must be inside
+  the real cwd and its path key must match the planned workdir, rejecting symlink or
+  alternate-spelling aliases. Background, explicit-timeout, sandbox-override, and
+  justification variants are not cached. Only successful foreground results within
+  `maxValueChars` serialized UTF-8 bytes are stored, and `HEAD` must be unchanged after
+  execution before caching. This `HEAD` version boundary does not attest to worktree
+  bytes or output changes that leave `HEAD` unchanged.
+- Draft graph responses map internal task ids to opaque `t1`, `t2`, … ids in all
+  `tasks`, branch task lists, and dependencies; the response never contains draft
+  queries, raw file paths, or task arguments. Stream buffers are capped at 128 attempts,
+  64 call slots per attempt, and 32768 characters per call; partial JSON extraction only
+  accepts a top-level `file_path` as the first key, and attempt end removes its
+  per-session job keys. Agent disposal clears the agent's draft, history, n-gram, read
+  cache, command cache, active jobs, and stream state.
+- Draft text, raw git commands, stdout/stderr, and file contents never appear in the
+  audit file or stats. Non-speculative read `store`/`hit`/`stale` events keep the raw
+  requested file path; speculative read `hit`/`stale` events replace it with a 12-hex
+  SHA-256 `target` prefix, and speculative reads never emit `store`. Command
+  hit/stale/store audit records contain the canonical plan and a 12-hex SHA-256 prefix
+  of the resolved workdir target; git-prefetch records use hashed targets where
+  available. A relative `auditFile` that lexically resolves outside the plugin's `.state`
+  directory (for example through `..`) is rejected and audit stays disabled. Draft
+  records, all caches, and runtime counters
+  are in memory only.
 
 ## Out of scope for V0.2
 
-Writing tools, network prefetch, MCP/Skills warmup, transaction/rollback execution, and
-process sandboxing are not implemented. See `README.md` and `docs/ARCHITECTURE.md` for
-the exact boundaries.
+Writing tools, arbitrary shell or `pwsh` execution/caching, network prefetch,
+MCP/Skills warmup, transaction/rollback execution, a dashboard page, and process
+sandboxing are not implemented. The only speculative actions are `read` and the fixed
+whitelisted git-log plan. See [README.md](README.md) and
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the exact boundaries.

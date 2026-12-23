@@ -22,5 +22,8 @@
         sequenceMinConfidence: 0.5
         ngramOrder: 2
         streamPrefetchEnabled: true
+        gitPrefetchEnabled: true
+        maxCommandEntries: 256
+        commandTtlMs: 300000
         graphEnabled: true
         auditFile: reuse-audit.jsonl

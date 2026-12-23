@@ -72,3 +72,16 @@ test('tool results become read tokens only for successful reads', () => {
   assert.equal(shell.kind, 'tool');
   assert.equal(shell.name, 'pwsh');
 });
+
+test('pruning an edge also removes its count from the context total', () => {
+  const predictor = new ToolNgramPredictor({
+    maxOrder: 1,
+    maxEdgesPerSession: 3,
+    minCount: 1,
+    minConfidence: 0.75,
+  });
+  for (const name of ['A', 'B', 'A', 'C', 'A']) predictor.observe('s1', token(name));
+  const prediction = predictor.predict('s1');
+  assert.equal(prediction?.token.key, 'C');
+  assert.equal(prediction?.confidence, 1);
+});

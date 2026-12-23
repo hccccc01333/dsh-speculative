@@ -51,5 +51,6 @@ export function filePathFromArguments(raw) {
   } catch {
     // Partial JSON is expected while a tool-call argument is still streaming.
   }
+  if (!/^\s*\{\s*"file_path"\s*:/.test(raw)) return null;
   return extractJsonStringField(raw, 'file_path');
 }

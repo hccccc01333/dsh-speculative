@@ -13,6 +13,9 @@ export function canonicalArgs(value) {
 
 export function isReadArgs(args) {
   if (args === null || typeof args !== 'object' || Array.isArray(args)) return false;
+  if (Object.keys(args).some((key) => key !== 'file_path' && key !== 'offset' && key !== 'limit')) {
+    return false;
+  }
   if (typeof args.file_path !== 'string' || args.file_path.length === 0) return false;
   if (args.offset !== undefined && (!Number.isInteger(args.offset) || args.offset < 1)) return false;
   if (args.limit !== undefined && (!Number.isInteger(args.limit) || args.limit < 1)) return false;

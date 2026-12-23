@@ -22,4 +22,8 @@ test('filePathFromArguments accepts full JSON and falls back to partial parsing'
   assert.equal(filePathFromArguments('{"file_path":"relative/a.ts","limit":2}'), 'relative/a.ts');
   assert.equal(filePathFromArguments('{"file_path":"D:\\\\repo\\\\a.ts","off'), 'D:\\repo\\a.ts');
   assert.equal(filePathFromArguments('{"file_path":'), null);
+  assert.equal(
+    filePathFromArguments('{"meta":{"file_path":"C:\\\\repo\\\\decoy.txt"},"file_path":"C:\\\\repo\\\\real.txt"'),
+    null,
+  );
 });

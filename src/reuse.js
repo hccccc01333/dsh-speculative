@@ -61,6 +61,10 @@ export function createReuseService({
 
   async function tryServe(exec, args, schemaId, agentId) {
     const requested = args.file_path;
+    const speculative = speculation.getStore();
+    const fileField = speculative
+      ? { target: sha256Text(requested).slice(0, 12) }
+      : { file: requested };
     store.noteLookup();
     const candidates = store.candidates('read', pathKey(requested), schemaId, agentId);
     if (candidates.length === 0) {
@@ -82,13 +86,13 @@ export function createReuseService({
       const current = digests.get(entry.canonicalPath);
       if (current === null || current !== entry.version) {
         store.drop(entry.id);
-        audit({ event: 'stale', tool: 'read', file: requested });
+        audit({ event: 'stale', tool: 'read', ...fileField });
         continue;
       }
 
       if (argKey === entry.argsCanonical) {
         store.hit(entry.id, 'exact');
-        audit({ event: 'hit', kind: 'exact', tool: 'read', file: requested });
+        audit({ event: 'hit', kind: 'exact', tool: 'read', ...fileField });
         return { isError: false, value: entry.value };
       }
 
@@ -99,7 +103,7 @@ export function createReuseService({
           event: 'hit',
           kind: 'range',
           tool: 'read',
-          file: requested,
+          ...fileField,
           offset: projected.offset,
           limit: args.limit
         });

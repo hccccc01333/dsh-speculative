@@ -24,6 +24,7 @@ test('isReadArgs validates the read tool contract', () => {
   assert.equal(isReadArgs({ file_path: '' }), false);
   assert.equal(isReadArgs({ file_path: 'x', offset: 0 }), false);
   assert.equal(isReadArgs({ file_path: 'x', limit: 1.5 }), false);
+  assert.equal(isReadArgs({ file_path: 'x', extra: 1 }), false);
   assert.equal(isReadArgs(null), false);
 });
 

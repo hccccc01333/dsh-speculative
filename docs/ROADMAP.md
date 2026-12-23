@@ -1,6 +1,6 @@
 # Roadmap — dsh-speculative
 
-This roadmap covers V0.0 through V1.0 for local, read-only speculative acceleration in DeepSeek Harness. It is a planning document, not a commitment to dates, performance targets, or release contents. The only public preview described here is package version **0.2.0**. Some code for later milestone labels (V0.3, V0.4, and the V0.6 prerequisite) already ships inside that 0.2.0 preview; those labels describe work areas, not separate public releases.
+This roadmap covers V0.0 through V1.0 for local, read-only speculative acceleration in DeepSeek Harness. It is a planning document, not a commitment to dates, performance targets, or release contents. The package version described here is **0.2.0**; it is prepared but not yet published. Some code for later milestone labels (V0.3, V0.4, the V0.5 status indicator subset, and the V0.6 prerequisite) already ships inside the 0.2.0 source tree; those labels describe work areas, not separate releases.
 
 Status labels used below:
 
@@ -9,7 +9,7 @@ Status labels used below:
 - **Partial** — only the listed subset exists.
 - **Prerequisite complete** — enabling work exists, but the milestone itself is not finished.
 - **Planned** — not implemented; direction only.
-- **Historical baseline** — earlier internal baseline, not a public release.
+- **Historical baseline** — earlier internal baseline, not a published release.
 
 ## Progress at a glance
 
@@ -17,17 +17,17 @@ Status labels used below:
 |---|---|---|
 | V0.0 | Concept and contract baseline | Historical baseline; no public artifact |
 | V0.1 | Verified reuse and draft signal | Historical internal baseline; carried into 0.2.0 |
-| V0.2 | First public preview | **Complete** for the 0.2.0 preview |
+| V0.2 | 0.2.0 preview | **Complete for the 0.2.0 preview**; not yet published |
 | V0.3 | Intent-graph layer | **Layer complete** |
-| V0.4 | Adaptive prediction and candidate quality | **Partial** |
-| V0.5 | Operator surface and observability | **Planned** |
+| V0.4 | Adaptive prediction and candidate quality | **Partial**; fixed git allow-list work is not adaptive prediction |
+| V0.5 | Operator surface and observability | **Partial**; raw stats plus compact status indicator only; dashboard/controls planned |
 | V0.6 | Streaming-aware prefetch | **Prerequisite complete**; remainder planned |
-| V0.7 | Broader read-only planning | **Planned** |
+| V0.7 | Broader read-only planning | **Planned**; whitelisted git-log prefetch is a separate shipped precursor, not completion |
 | V0.8 | Extensibility | **Planned** |
-| V0.9 | Release-candidate hardening | **Planned** |
+| V0.9 | Release-candidate hardening | **Planned**; limited prereqs exist, hardening not complete |
 | V1.0 | Stable local read acceleration | **Planned** |
 
-Only V0.2 is released as a public preview. Items not explicitly marked complete, layer complete, partial, prerequisite complete, or historical are planned and are not present in the code.
+Only V0.2 has its named preview scope in the source tree, and it is not yet published. Items not explicitly marked complete, layer complete, partial, prerequisite complete, or historical are planned and are not present in the code.
 
 ## V0.0 — Concept and contract baseline
 
@@ -35,7 +35,7 @@ Only V0.2 is released as a public preview. Items not explicitly marked complete,
 
 Scope that later work inherited:
 
-- Optimize only local `read` execution, using the tool's structured value as the reusable unit.
+- Optimize local `read` execution using the tool's structured value as the reusable unit, then extend the same allow-list discipline to a separately whitelisted read-only command.
 - Treat drafts and predicted tool sequences as hints, never as authority to run arbitrary tools.
 - Keep state bounded and in memory.
 - Fail open to the real tool call whenever verification or bookkeeping fails.
@@ -50,27 +50,31 @@ No compatibility promise is attached to this baseline.
 - Verified `read` reuse: same-session cache, SHA-256 file-version check, tool-definition fingerprint, exact and covered-range hits, LRU/TTL.
 - Client draft probe: `conversation.composer.dock`, `useInput`, 350 ms debounce, ≥4 trimmed characters, immediate clear outside `plain`, 8192-character Client cap.
 - Host draft ingress with session-level revision validation and memory-only draft storage.
-- The old internal README called this stage V0.1. It was not a public release; the package now identifies itself as 0.2.0.
+- The old internal README called this stage V0.1. It was not a published release; the package now identifies itself as 0.2.0.
 
-## V0.2 — First public preview (complete)
+## V0.2 — 0.2.0 preview (complete for this preview; not yet published)
 
-**Status:** Complete for the 0.2.0 preview.
+**Status:** Complete for the 0.2.0 preview scope. The source tree is not yet publicly released.
 
 Delivered in this preview:
 
 - Open-source release materials: MIT `LICENSE`, rewritten `README.md`, `CONTRIBUTING.md`, `CHANGELOG.md`, `docs/ARCHITECTURE.md`, `docs/ROADMAP.md`, and updated `docs/DETAIL.md`.
-- Verified local `read` reuse with absolute paths or cwd-resolved relative paths, session isolation, SHA-256 version verification, definition fingerprinting, exact/covered-range projection, bounded LRU with TTL, and real-path failure fallback.
-- Client draft probe and Host `POST /api/speculative/draft` route with session-scoped in-memory `DraftStore`, package-instance revision checks, idempotent repeats, phase clearing, and text-free audit.
+- Verified local `read` reuse with strict `file_path`/`offset`/`limit` arguments (extra keys ineligible), absolute paths or cwd-resolved relative paths, session isolation, bounded streaming SHA-256 version verification, definition fingerprinting, exact/covered-range projection, deep-frozen clone storage, bounded LRU with TTL, and real-path failure fallback.
+- Whitelisted local git-log command cache: only `git log --oneline` with one explicit limit 1–50 and optional `HEAD`; `workdir` lexically inside session cwd, then cwd/workdir `fs.realpath` containment plus planned path-key equality rejecting symlink/alias workdirs; background, explicit timeout, sandbox permission, and justification variants rejected; `HEAD`-versioned cache; `maxValueChars` size gate; deep-frozen clone storage; stale drops and fail-open execution. Created/registered only when both `prefetchEnabled` and `gitPrefetchEnabled` are true, with its own bounded store (`maxCommandEntries`, `commandTtlMs`).
+- Dedicated `git.log` draft prefetch: fixed `pwsh` command `git log -20 --oneline`, no `log`/`toolStep`, narrow same-cwd `git-log:oneline:20` allow-list, skipped preconditions, cancellation, and outcome counters.
+- Client draft probe (with per-effect abort cleanup) and Host `POST /api/speculative/draft` route with session-scoped in-memory `DraftStore`, package-instance revision checks, idempotent repeats that return stored candidates/graph without recomputation, phase clearing, and text-free audit.
 - Rule candidates for project/Git/file/search signals and history follow-up candidates from real reads.
 - Planned intent graph with project/git/file/followup/search branches, joint task probability, and `workspace.resolve` dependencies for `files.list`/`git.log`.
-- Guarded read-only prefetch for draft, tool-sequence, and streamed-call hints: `read`-only speculation, `ask → deny`, approval rejection, local cwd containment, timeout/cancellation, no `log`/`toolStep`, and cache handoff.
-- Per-session tool n-gram prediction with orders 1–3 and backoff, count/confidence thresholds, bounded edges, and hashed audit targets.
-- Streaming tool-call `file_path` extraction with block-end fallback and abandoned-attempt cancellation.
-- Aggregate `GET /api/speculative/stats` endpoint with no paths, drafts, or session ids.
-- Full configuration surface in `readConfig` and the bundle preset.
-- Validation in the release-preparation environment: Node v24.19.0, `node --test "test/*.test.mjs"` → 49 tests, 49 passed, 0 failed.
+- Guarded file prefetch for draft, tool-sequence, and streamed-call hints, plus the dedicated git prefetch. The speculation guard uses the active scope's `allows` predicate with default `read`; `ask` becomes a denial, approval requests are rejected in scope, file targets require lexical plus `fs.realpath` cwd containment, abort/timeouts clean active entries, and no speculative call passes `log`/`toolStep`.
+- Per-session tool n-gram prediction with orders 1–3 and backoff, count/confidence thresholds, bounded edges, context-total pruning kept in sync (subtract removed count, delete zero totals/empty contexts), and hashed audit targets.
+- Streaming tool-call `file_path` extraction with top-level partial-JSON restriction, explicit buffer/call/attempt caps (32768 chars per call, 64 calls per attempt, 128 attempts), block-end fallback, abandoned-attempt cancellation, and per-session job-key cleanup on attempt end.
+- Compact Client status indicator in `conversation.composer.dock` (`dsh-speculative-status`, order 101): immediate and 5-second same-origin stats polls, visibility refresh, failure retention, and the `Speculative · reuse N · prefetched M` display formula.
+- Aggregate `GET /api/speculative/stats` endpoint with `features.gitPrefetchEnabled`, `gitReuse`, `gitPrefetch`, and the existing read/prefetch counters; git buckets are `null` unless both git/prefetch gates are true; no paths, raw commands, drafts, or session ids.
+- Graph responses map task ids to opaque `t1…` ids in task lists/dependencies, so responses never expose draft queries, raw paths, or internal task ids. Audit additions `command-hit`, `command-stale`, `command-store`, and `git-prefetch` use canonical plan/hashed targets and no raw command/output; speculative read hit/stale uses hashed `target`, while ordinary read audit keeps raw `file`; relative audit paths escaping `.state` disable audit.
+- Full 25-key configuration surface in `readConfig` and the bundle preset, including `gitPrefetchEnabled: true`, `maxCommandEntries: 256`, and `commandTtlMs: 300000`.
+- Validation on Node v24.19.0: 60 tests, 60 passed, 0 failed, including dedicated git-log/git-reuse/git-prefetch, realpath containment, graph redaction, store-freezing, bounded-digest, n-gram total pruning, and hard-cap tests. CI runs `node --test "test/*.test.mjs"` on `ubuntu-latest` and `windows-latest` with Node 24; CI configuration is unchanged.
 
-The preview intentionally does **not** include a dashboard UI, write tools, MCP/Skills prewarming, or execution of `workspace.resolve`/`files.list`/`git.log`/`files.search`. These remain outside the shipped scope; later roadmap entries are direction only.
+The preview intentionally does **not** include a dashboard page or operator controls, write tools, arbitrary shell/pwsh execution or caching, MCP/Skills prewarming, execution of `workspace.resolve`/`files.list`/`files.search`, or arbitrary git syntax. A `git.log` candidate does trigger the one fixed whitelisted prefetch described above; that narrow layer does not make the graph an executor or complete the broader V0.7 programme. These remain outside the shipped scope; later roadmap entries are direction only.
 
 ## V0.3 — Intent-graph layer (layer complete)
 
@@ -84,7 +88,7 @@ Implemented:
 - Task identity by capability plus canonical arguments; shared tasks merge branch probabilities.
 - `files.list` and `git.log` tasks depend on `workspace.resolve`.
 - Graph stored in the draft record and returned as a compact summary; every task status is `planned`.
-- No graph-driven execution: prefetch still consumes only `file.read` candidates.
+- No graph-driven execution: the graph itself executes nothing; file prefetch consumes `file.read` candidates, and the dedicated git prefetcher reacts to a `git.log` candidate with one fixed command.
 
 Not part of the completed layer: graph scheduling, execution of planned tasks, learned branch probabilities, or a graph UI. Any such work is planned for later exploration, not promised here.
 
@@ -97,30 +101,38 @@ Implemented subset in 0.2.0:
 - Per-session tool-token n-gram learning over orders 1 through `ngramOrder` (maximum 3), longest-to-shortest backoff.
 - Static support threshold `sequenceMinCount` and confidence threshold `sequenceMinConfidence`.
 - Successful `read` paths as tokens, all other tools by name; failed reads do not become path tokens.
-- Partial bounding: session cap, fixed 512 learned edges per session with lowest-count edge pruning, last `maxOrder` tokens. Context-total keys are not separately pruned and can accumulate until session eviction or restart; see the V0.4 planned remainder below.
-- Sequence-predicted reads feed the guarded, cwd-scoped read-only prefetcher; speculative calls do not update counts.
+- Bounded state: session cap, fixed 512 learned edges per session with lowest-count edge pruning, last `maxOrder` tokens. Pruning subtracts the removed count from the matching context total and deletes zero totals/empty contexts, so totals no longer accumulate independently.
+- Sequence-predicted reads feed the guarded, cwd-scoped read-only file prefetcher; speculative calls do not update counts.
 - Follow-up history candidates from real reads with fixed confidence `0.55`.
+
+Prerequisite note: the whitelisted git-log cache/prefetch and the status indicator are fixed, deterministic 0.2.0 additions, not evidence of adaptive prediction. Git prefetch is selected by candidate capability and a hard-coded plan; it does not score candidate quality, learn from outcomes, or tune thresholds. `gitReuse` and `gitPrefetch` counters are observability only and are not fed back into any predictor.
 
 Planned remainder (not implemented):
 
 - Use observed acceptance/hit outcomes as feedback to score candidate sources or adjust thresholds; 0.2.0 has only static thresholds and aggregate counters.
 - Adaptive ordering or weighting across rule, history, and n-gram candidates beyond their fixed confidences and the graph probabilities.
 - Richer context features beyond tool-name/read-path tokens.
-- Tighter metadata bounds: pruning accumulated n-gram context-total keys and capping per-session stream job-key registries; 0.2.0 does neither.
+- Further metadata bounds: adding a separate numeric cap to per-session stream job-key registries. Attempt-end cleanup, per-attempt call caps, disposal, and n-gram context-total pruning are implemented in 0.2.0; no fixed per-session stream job-key cap exists yet.
 - Reproducible quality evaluation tooling for prediction precision and wasted-prefetch rates; no such evaluation or performance claims are included in 0.2.0.
 
-## V0.5 — Operator surface and observability (planned)
+## V0.5 — Operator surface and observability (partial)
 
-**Status:** Planned; not implemented beyond the raw stats endpoint and optional JSONL audit.
+**Status:** Partial; raw stats plus the compact Client status indicator ship in 0.2.0. No dashboard page, controls, or persistent metrics store exists.
 
-Direction:
+Implemented subset in 0.2.0:
 
-- A dashboard UI over the stats snapshot (the 0.2.0 `/api/speculative/stats` endpoint exists only as JSON for a future consumer).
-- Operator-facing controls for feature switches, bounded budgets, and visibility into cache/prefetch counters.
-- Richer local diagnostics and audit inspection without exposing draft text, file contents, or session identifiers.
+- Raw aggregate `GET /api/speculative/stats` JSON endpoint with no paths, raw commands, drafts, or session ids.
+- `dsh-speculative-status` in the composer dock: polls immediately and every 5 seconds, refreshes on visible `visibilitychange`, retains the last valid summary on failure, returns `null` without valid/positive data, and shows `Speculative · reuse N · prefetched M` using the documented hit and prefetched formulas.
+- Optional local JSONL audit with read, draft, graph-adjacent candidate, n-gram, stream, file-prefetch, command-cache, and git-prefetch events.
+
+Planned remainder (not implemented):
+
+- A dashboard page over the stats snapshot, including charts/history and operator-facing views.
+- Operator-facing controls for feature switches, bounded budgets, and cache/prefetch configuration.
+- Richer local diagnostics and audit inspection without exposing draft text, file contents, raw commands, or session identifiers.
 - Health and configuration-check views.
 
-The current preview has no UI and no persistent metrics database. Any future operator surface must preserve the content-minimization rules: stats contain no paths/drafts/session ids, and draft text never enters the audit file.
+Any future operator surface must preserve the content-minimization rules: stats contain no paths/drafts/session ids or raw commands, and draft text never enters the audit file. The 0.2.0 status indicator is a counter line, not a dashboard.
 
 ## V0.6 — Streaming-aware prefetch (prerequisite complete)
 
@@ -132,8 +144,9 @@ Implemented prerequisite in 0.2.0:
 - Recognition of `read` and extraction of a closed `file_path` JSON string from partial arguments, including escapes.
 - Immediate guarded read-only prefetch once the path string closes; `block-end` tool-call block as fallback.
 - Per-stream-call job key with one active job; replacing the path for the same call cancels its prior active job.
-- `abandoned` attempt outcome cancels that attempt's stream jobs and drops its buffers; committed attempts leave jobs to finish.
-- Session disposal cleans stream jobs and buffers; during prefetch, `log` and `toolStep` remain omitted.
+- Explicit hard caps: 128 buffered attempts (oldest evicted without cancelling its jobs), 64 call slots per attempt, 32768 UTF-16 argument characters per call with overflow stopping partial parsing; partial JSON must start with top-level `"file_path"` as first key, while full JSON accepts any top-level key order.
+- `abandoned` attempt outcome cancels that attempt's stream jobs; for each buffered attempt, `end` removes its per-session job keys and buffer, while committed attempts leave already scheduled jobs to finish. A buffer evicted at the 128 cap loses tracking of its keys, which remain until disposal.
+- Agent disposal cleans stream jobs, buffers, registry entries, and all other session state; during prefetch, `log` and `toolStep` remain omitted.
 
 Planned remainder (not implemented):
 
@@ -144,16 +157,22 @@ Planned remainder (not implemented):
 
 ## V0.7 — Broader read-only planning and prewarm breadth (planned)
 
-**Status:** Planned.
+**Status:** Planned; one narrow git precursor ships in 0.2.0 but does not complete this milestone.
 
-Direction only:
+Shipped precursor (not milestone completion):
 
-- Evaluate whether any additional read-only capability could meet the same invariants; today the only executable speculative action is `read`.
-- `workspace.resolve`, `files.list`, `git.log`, and `files.search` remain candidates/planned tasks only. No actual execution of them exists in 0.2.0.
-- Investigate budgeted planning that coordinates candidate graph tasks, without weakening the read-only guard, cwd filter, cancellation, and no-session-write rules.
-- Any expansion requires an explicit design covering capability allow-listing, path scope, approval semantics, logging, and privacy.
+- A `git.log` draft candidate can schedule one fixed local `pwsh` call `{ description: 'Show recent git commits', command: 'git log -20 --oneline' }` through the dedicated git prefetcher, with same-cwd `git-log:oneline:20` allow-list and no `log`/`toolStep`.
+- A whitelisted local `pwsh` git-log command cache handles a bounded set of explicit command forms, versioned by git `HEAD` with separate LRU/TTL and hashed audit.
+- `workspace.resolve`, `files.list`, and `files.search` remain candidates/planned tasks only; no actual execution exists in 0.2.0.
+- The intent graph is still not a scheduler, and no general planning/execution budget coordinates graph tasks.
 
-No write operations, MCP/Skills prewarming, or network prefetch are in scope for this milestone as currently framed.
+Planned remainder (not implemented):
+
+- Evaluate whether any additional read-only capability could meet the same invariants. Today the executable speculative actions are `read` and the fixed git-log `pwsh` plan only.
+- Investigate budgeted planning that coordinates candidate graph tasks, without weakening the allow-list guard, cwd filter, HEAD/version verification, cancellation, and no-session-write rules.
+- Any expansion requires an explicit design covering capability allow-listing, path scope, approval semantics, logging, and privacy. In particular, arbitrary git flags, revisions, shell constructs, and commands remain out of scope.
+
+No write operations, arbitrary shell execution, MCP/Skills prewarming, or network prefetch are in scope for this milestone as currently framed.
 
 ## V0.8 — Extensibility (planned)
 
@@ -163,21 +182,28 @@ Direction:
 
 - Pluggable candidate sources, predictors, or admission policies behind stable Host interfaces.
 - Named configuration profiles for different workspaces or risk settings.
-- Documentation and tests for extension authors, including the requirement that every extension preserves the speculation guard and content-minimization invariants.
+- Documentation and tests for extension authors, including the requirement that every extension preserves the allow-list speculation guard and content-minimization invariants.
 
 The 0.2.0 codebase exposes configuration keys and DSH bundle hooks only; there is no public third-party predictor or candidate-source plugin API.
 
 ## V0.9 — Release-candidate hardening (planned)
 
-**Status:** Planned.
+**Status:** Planned. The current preview contains bounded prereqs, but the milestone is not complete.
 
-Direction:
+Prerequisites present in 0.2.0 (not completion):
+
+- Deterministic git-log command parser/workdir planner, local-only checks, HEAD-versioned cache with bounded LRU/TTL, fail-open behavior, foreground-success-only storage, and narrow speculation allow-list.
+- 60-test suite including dedicated git-log/reuse/prefetch and hardening tests, with unchanged CI on Ubuntu/Windows with Node 24.
+- Status indicator failure retention and no-content stats/audit contracts.
+- README/CONTRIBUTING/SECURITY/architecture/detail updates for the new boundaries.
+
+Planned remainder (not implemented or not yet established):
 
 - Compatibility validation across supported DSH versions near the declared `^0.3.0-rc.2` target, with upgrade notes.
-- Expanded unit and integration coverage for failure paths, cancellation races, Windows/POSIX path behavior, and large or unusual inputs.
+- Expanded unit and integration coverage for failure paths, cancellation races, Windows/POSIX path behavior, git worktree/HEAD edge cases, and large or unusual inputs. The current git tests are not an exhaustive hardening matrix.
 - Public packaging and distribution coordinates, with the repository URL documented once available alongside the local directory/bundle installation instructions.
 - Reproducible, clearly documented evaluation methodology for any future performance claims; metrics must not be invented or generalized from synthetic fixtures.
-- Final privacy/security review of audit fields, routes, and speculative execution.
+- Final privacy/security review of audit fields, routes, status polling, and speculative execution.
 
 No performance numbers or release dates are promised.
 
@@ -189,16 +215,18 @@ Vision for a stable release:
 
 - A stable, documented configuration, HTTP summary, and audit-event contract with migration guidance across releases.
 - Complete operating documentation, troubleshooting, and a maintained compatibility statement.
-- Production-quality test coverage for verified reuse, bounded memory behavior, draft ingress, planned graphs, all prefetch sources, and failure fallback.
-- Optional operator-facing observability only if it ships without compromising the privacy invariants.
-- A clear scope boundary: local, memory-only, read-only acceleration with explicit non-goals. Persistent cache, write actions, and general tool execution are not implied by reaching V1.0; changing them would require a separate design and roadmap revision.
+- Production-quality test coverage for verified reuse, bounded memory behavior, draft ingress, planned graphs, all prefetch sources (including the whitelisted git path), failure fallback, and the compact status indicator.
+- Optional operator-facing observability only if it ships without compromising privacy invariants.
+- A clear scope boundary: local, memory-only, allow-listed read acceleration with explicit non-goals. Persistent cache, write actions, arbitrary shell access, and general tool execution are not implied by reaching V1.0; changing them would require a separate design and roadmap revision.
 
 ## Out of scope for the 0.2.0 preview
 
-- No dashboard UI.
+- No dashboard page or operator controls (only raw stats and the compact status indicator).
 - No write operations or write prewarming.
+- No arbitrary shell/pwsh caching or speculation; only the documented whitelisted local git-log plan.
 - No MCP or Skills prewarming.
-- No execution of `git.log`, `files.list`, `files.search`, or `workspace.resolve`.
+- No execution of `workspace.resolve`, `files.list`, or `files.search`; `git.log` executes only through its fixed whitelisted prefetch. Graph tasks stay `planned`.
+- No other git syntax: no other subcommands, revisions, extra flags, pipes, background mode, explicit timeout, sandbox override, or justification in the cache/prefetch path.
 - No cross-session or persistent reuse cache.
 - No draft/history persistence to disk.
 - No remote-model transmission of draft text.
