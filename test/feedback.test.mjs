@@ -183,3 +183,72 @@ test('read reuse reports source feedback for stores and non-speculative hits onl
   await speculation.run({ agentId: 's1' }, () => service.handle(run, next));
   assert.equal(reads.length, 1);
 });
+
+test('learned threshold is neutral without data and tightens or loosens with outcomes', () => {
+  const feedback = new FeedbackStore();
+  assert.equal(feedback.threshold('s1'), 0.35);
+  for (let index = 0; index < 4; index += 1) feedback.noteStore('rule', 's1');
+  assert.equal(feedback.threshold('s1'), 0.45);
+  assert.equal(feedback.threshold('s2'), 0.35);
+  for (let index = 0; index < 4; index += 1) feedback.noteHit('rule', 's1');
+  assert.equal(feedback.threshold('s1'), 0.25);
+  feedback.noteHit('rule', 's1');
+  assert.equal(feedback.threshold('s1'), 0.2);
+});
+
+test('prefetcher reads minWeightedConfidence from the snapshot when it is a function', async (t) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'dsh-threshold-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  await writeFile(path.join(dir, 'a.txt'), 'a');
+
+  const executed = [];
+  const tools = {
+    get: () => definition,
+    async execute(input) {
+      executed.push(input);
+      return {
+        results: input.calls.map((call) => {
+          const args = JSON.parse(call.arguments);
+          return {
+            callId: call.id,
+            result: {
+              isError: false,
+              value: {
+                path: args.file_path,
+                offset: 1,
+                lines: [{ number: 1, text: 'a' }],
+                totalLines: 1,
+              },
+            },
+          };
+        }),
+        additionalContexts: [],
+        concluded: false,
+      };
+    },
+  };
+  const prefetcher = createPrefetcher({
+    tools,
+    getAgent: () => ({ id: 's1' }),
+    workingDirectory: { ensure: async () => dir },
+    recordResult: async () => true,
+    audit: () => {},
+    maxPerDraft: 1,
+    timeoutMs: 1000,
+    candidateWeight: (candidate) => candidate.confidence,
+    minWeightedConfidence: (snapshot) => (snapshot.sessionId === 'strict' ? 0.9 : 0.35),
+  });
+  const candidate = [
+    { id: 'file.read', capability: 'file.read', arguments: { path: 'a.txt' }, confidence: 0.6, source: 'rule' },
+  ];
+
+  prefetcher.schedule({ sessionId: 'strict', revision: 1, instanceId: 'tab' }, candidate);
+  await new Promise((resolve) => setTimeout(resolve, 40));
+  assert.equal(executed.length, 0);
+  assert.equal(prefetcher.stats().scheduled, 0);
+
+  prefetcher.schedule({ sessionId: 'relaxed', revision: 1, instanceId: 'tab' }, candidate);
+  await waitFor(() => executed.length === 1 && prefetcher.size() === 0);
+  assert.equal(executed.length, 1);
+  assert.equal(prefetcher.stats().scheduled, 1);
+});

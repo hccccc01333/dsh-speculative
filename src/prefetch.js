@@ -98,6 +98,14 @@ export function createPrefetcher({
     const jobKey = typeof snapshot.jobKey === 'string' && snapshot.jobKey.length > 0 ? snapshot.jobKey : sessionId;
     cancel(jobKey);
 
+    const configuredThreshold =
+      typeof minWeightedConfidence === 'function'
+        ? minWeightedConfidence(snapshot)
+        : minWeightedConfidence;
+    const threshold =
+      typeof configuredThreshold === 'number' && Number.isFinite(configuredThreshold)
+        ? configuredThreshold
+        : 0;
     const targets = (candidates ?? [])
       .filter(
         (candidate) =>
@@ -106,7 +114,7 @@ export function createPrefetcher({
           candidate.arguments.path.length > 0,
       )
       .map((candidate) => ({ candidate, weight: candidateWeight(candidate, snapshot) }))
-      .filter((item) => item.weight >= minWeightedConfidence)
+      .filter((item) => item.weight >= threshold)
       .sort((a, b) => b.weight - a.weight)
       .slice(0, maxPerDraft)
       .map((item) => item.candidate);

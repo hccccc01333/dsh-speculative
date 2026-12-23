@@ -152,8 +152,8 @@ draft text.
   `maxValueChars` serialized UTF-8 bytes are stored, and `HEAD` must be unchanged after
   execution before caching. This `HEAD` version boundary does not attest to worktree
   bytes or output changes that leave `HEAD` unchanged.
-- Adaptive feedback is observational, isolated per session internally, and only
-  aggregated in public stats. `FeedbackStore` keeps in-memory
+- Adaptive feedback is observational and isolated per session internally; public stats aggregate
+  only per-source score/weight, never the per-session learned threshold or session ids. `FeedbackStore` keeps in-memory
   `stored`/`hits` counters for `rule`, `history`, `sequence`, `stream`, and `git` in a
   nested Map `sessionId → source → { stored, hits }`. Code defaults are at most 64
   sessions (`maxSessions = 64`) and 32 distinct source strings per session
@@ -165,18 +165,39 @@ draft text.
   the non-empty `agentId`. `noteStore(source, sessionId)` and
   `noteHit(source, sessionId)` update one session bucket; `score(source, sessionId)` and
   `weight(source, sessionId)` read it, defaulting to `0.5`/`1.0` without data;
-  `delete(sessionId)` removes the entire session bucket. `agent/disposed` calls
+  `threshold(sessionId)` reads the same bucket across all its sources and defaults to
+  `0.35` without data. `delete(sessionId)` removes the entire session bucket, including
+  its derived threshold state. `agent/disposed` calls
   `feedback.delete(agent.id)`, so disposed sessions no longer contribute to memory or
   stats. Only successful stores (including git command stores written by the template-built git
   prefetcher), non-speculative real read cache hits, and non-speculative git command
   hits update counters in that session; hits inside `speculation.run` and ordinary real
   read cache writes do not. Feedback callback errors are swallowed and cannot change a
-  served value or real tool result. Weights
-  (`0.5 + (hits + 1) / (stored + 2)` from one session's counters, neutral `1.0` without
-  data) affect only draft/sequence/stream file-prefetch candidate selection after a
-  fixed `0.35` filter, using `feedback.weight(source, snapshot?.sessionId)`; they do
-  not alter candidate `confidence`, draft responses, cache/HEAD verification, the
-  speculation allow-list, or the template-built git prefetcher. The stats `feedback` object
+  served value or real tool result. For one session and source, `score = (hits + 1) / (stored + 2)`,
+  `weight = 0.5 + score`, and the weight is neutral `1.0` without data. For the
+  per-session learned threshold, `threshold(sessionId)` sums `stored` and `hits` over
+  every source entry in that session's bucket (including `git`) and returns
+  `round3(clamp(0.35 + (0.5 - precision) * 0.3, 0.2, 0.5))` with
+  `precision = (hits + 1) / (stored + 2)` and `round3(x) = Math.round(x * 1000) / 1000`.
+  No data gives `precision = 0.5` and threshold `0.35`; sustained hits lower the cutoff
+  toward `0.2` (looser), while persistent stores without hits raise it toward `0.5`
+  (tighter). This is a heuristic admission threshold, not a validated policy
+  or security control. `createPrefetcher` accepts `minWeightedConfidence` as a number
+  or `(snapshot) => number`, defaults it to `0`, resolves it on each `schedule`, and
+  treats a non-finite/non-number resolved value as `0`. `index.js` passes
+  `(snapshot) => feedback.threshold(snapshot?.sessionId)` to the draft, sequence, and
+  stream file prefetchers. After computing weighted confidence
+  `(numeric confidence or 0) * feedback.weight(source, snapshot?.sessionId)`, those
+  prefetchers filter `weight >= threshold` before descending sort and `maxPerDraft`
+  truncation. Candidate weights and the learned threshold affect only which
+  `file.read` candidates are prefetched and their order. They do not alter candidate
+  `confidence`, draft responses, cached values, real tool results, cache/HEAD
+  verification, the speculation allow-list, audit, or the template-built git
+  prefetcher (which receives neither `candidateWeight` nor `minWeightedConfidence`).
+  The threshold adds no configuration key, stats field, or audit field. Evicting a
+  session bucket at the `maxSessions` cap, calling `delete(sessionId)`, or disposal
+  removes its derived threshold state; a later threshold lookup for that id returns
+  `0.35`. The stats `feedback` object
   aggregates `stored` and `hits` across active sessions, recomputes score/weight from
   those totals, and contains only source labels and counts/derived values. It exposes no
   session/user identifiers, paths, draft text, commands, or payloads. Its aggregate
@@ -223,8 +244,9 @@ MCP/Skills warmup, transaction/rollback execution, an interactive dashboard, an
 independent main dashboard panel, persistent metrics storage, and dashboard configuration
 controls are not implemented; the shipped dashboard surface is limited to the read-only
 `Speculative` tab in the Plugins page. Process sandboxing is also not implemented.
-Persistent or learned feedback models and cross-session learned policies are out of scope;
-the in-memory per-session, per-source weighting is heuristic. The only speculative actions
+Persistent feedback models and cross-session learned policies are out of scope;
+the in-memory per-session feedback weighting and threshold are heuristic and reset with
+session state. The only speculative actions
 are `read` and the template-built whitelisted git-log plan for its job's validated limit.
 See [README.md](README.md) and
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the exact boundaries.

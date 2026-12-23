@@ -206,7 +206,7 @@ export function apply(ctx, rawConfig) {
       candidateWeight: (candidate, snapshot) =>
         (typeof candidate.confidence === 'number' ? candidate.confidence : 0) *
         feedback.weight(candidate.source ?? 'rule', snapshot?.sessionId),
-      minWeightedConfidence: 0.35
+      minWeightedConfidence: (snapshot) => feedback.threshold(snapshot?.sessionId)
     });
     if (config.sequenceEnabled) {
       sequencePrefetcher = createPrefetcher({
@@ -220,7 +220,7 @@ export function apply(ctx, rawConfig) {
         candidateWeight: (candidate, snapshot) =>
           (typeof candidate.confidence === 'number' ? candidate.confidence : 0) *
           feedback.weight(candidate.source ?? 'sequence', snapshot?.sessionId),
-        minWeightedConfidence: 0.35
+        minWeightedConfidence: (snapshot) => feedback.threshold(snapshot?.sessionId)
       });
     }
     if (config.streamPrefetchEnabled) {
@@ -235,7 +235,7 @@ export function apply(ctx, rawConfig) {
         candidateWeight: (candidate, snapshot) =>
           (typeof candidate.confidence === 'number' ? candidate.confidence : 0) *
           feedback.weight(candidate.source ?? 'stream', snapshot?.sessionId),
-        minWeightedConfidence: 0.35
+        minWeightedConfidence: (snapshot) => feedback.threshold(snapshot?.sessionId)
       });
     }
     if (config.gitPrefetchEnabled) {

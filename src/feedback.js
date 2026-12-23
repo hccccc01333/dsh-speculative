@@ -69,6 +69,20 @@ export class FeedbackStore {
     return 0.5 + this.score(source, sessionId);
   }
 
+  threshold(sessionId) {
+    const session = this.#sessions.get(sessionKey(sessionId));
+    let stored = 0;
+    let hits = 0;
+    if (session) {
+      for (const entry of session.values()) {
+        stored += entry.stored;
+        hits += entry.hits;
+      }
+    }
+    const precision = (hits + 1) / (stored + 2);
+    return round3(Math.min(0.5, Math.max(0.2, 0.35 + (0.5 - precision) * 0.3)));
+  }
+
   delete(sessionId) {
     this.#sessions.delete(sessionKey(sessionId));
   }
