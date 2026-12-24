@@ -178,6 +178,8 @@ Still missing for V1.0: paired baseline-vs-speculative runs, mean/median/P95/con
 
 An initial **in-process paired pilot** exists: `node benchmarks/runner/paired.mjs` runs **B01 git-log + B02 + B03 = 90 of 300 scenarios** through real plugin wiring over real temp files/a real temp git repo and writes `benchmarks/reports/paired-inprocess.json`. Latest 3000-line-fixture run after `gitHead` file-read fast path: 90/90 task success, zero extra native formal calls. Per-suite median speedups: B01 git-log **23.52×** (1.65 vs 38.69 ms), B02 **1.386×** (0.791 vs 1.097 ms), B03 **1.492×** (0.703 vs 1.049 ms). Combined mean 13.69→1.19 ms, median 1.394→0.881 ms (speedup 1.873× / ~36.8% reduction), P95 41.07→2.33 ms; prefetch-to-stored median 24.58 ms is additional and excluded from formal-call timing; B02 P95 is slightly worse. This is **not** a live DSH/model experiment and overall §14 gates still require end-to-end/live evidence; see [docs/PAIRED_PILOT.md](docs/PAIRED_PILOT.md).
 
+A separate B07 cancellation protocol pilot (`node benchmarks/runner/cancellation.mjs`) runs 20 trace scenarios through the draft route: 20/20 show at least one transaction abort, but cache-drop observation is 0/20 because cancellation precedes any stored prefetch entry; `expectPrefetchedCacheDrop` remains unverified. See [docs/PAIRED_PILOT.md](docs/PAIRED_PILOT.md).
+
 ### Client draft probe
 
 `client.js` registers a headless component in the `conversation.composer.dock` slot (`id: "dsh-speculative-draft"`, `order: 100`). It reads `draft`, `draftRev`, and `phase` from the composer's published input state through the slot's `useInput` hook and sends a same-origin `POST /api/speculative/draft` with:

@@ -55,3 +55,13 @@ Per-suite P95:
 ## Honest limits
 
 This is an **in-process DSH-like harness**, not live DSH+model, not cross-platform CI, not §14 release evidence. It covers 90/300 scenarios; 210 are skipped for unimplemented paths. Timing excludes typing/model overlap and counts prefetch wait separately; no confidence intervals or real token/model cost, no real user task-success evaluation. **V1.0 is NOT achieved.** Next work: end-to-end/live DSH measurements including prefetch wait, B02 P95, more suites, and the remaining V0.4–V0.9 gaps.
+
+## B07 cancellation protocol pilot (separate from latency pairs)
+
+Command: `node benchmarks/runner/cancellation.mjs` → `benchmarks/reports/cancellation-inprocess.json`.
+
+- Ran 20 B07 trace scenarios through the real draft route and plugin lifecycle.
+- `draft.cancelled` is simulated as a busy draft snapshot (`rawPhase:null`) because the public draft route has no explicit cancel event type; it therefore exercises the phase-busy abort path, not a native `draft.cancelled` event.
+- Result: **20/20 traces observed at least one transaction abort**.
+- `cacheDropObserved`: **0/20** — traces cancelled immediately before any prefetch entry existed, so `staleDrops` did not increment. The plan expectation `expectPrefetchedCacheDrop` is therefore **not verified** by this pilot; only abort behavior is.
+- This is not a latency pair, not counted in the 90 paired scenarios above, and not live DSH evidence. Total catalog coverage remains 90 paired + 20 cancellation-protocol = 110/300, with 190 not executed.
