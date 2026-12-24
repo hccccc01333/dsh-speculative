@@ -129,13 +129,15 @@ export class InteractionRevisionManager {
       (rawPhase === 'submitting' || rawPhase === 'sending') &&
       !(previous.rawPhase === rawPhase)
     ) {
+      const submittedText = text.trim().length > 0 ? text : previous.text;
+      const submittedIntent = submittedText === text ? intent : previous.intent;
       emitted.push(
         this.#bus.emit<DraftSubmittedPayload>({
           sessionId,
           workspaceId: typeof observation.workspaceId === 'string' ? observation.workspaceId : '',
           revision,
           type: 'draft.submitted',
-          payload: { rawPhase, chars: text.length, intent },
+          payload: { rawPhase, chars: submittedText.length, intent: submittedIntent },
         }),
       );
     }

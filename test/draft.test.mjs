@@ -166,3 +166,39 @@ test('an older page instance cannot overwrite a newer page draft', () => {
   assert.equal(newPageNext.accepted, true);
   assert.equal(store.get('s1').text, 'newer new page text');
 });
+
+test('draft store records rawPhase for submission transitions', () => {
+  const store = new DraftStore({ now: () => 1 });
+  const plain = store.update({
+    sessionId: 's1',
+    instanceId: 'tab',
+    revision: 1,
+    phase: 'plain',
+    rawPhase: 'plain',
+    text: '帮我看看这个项目',
+  });
+  assert.equal(plain.accepted, true);
+  assert.equal(store.get('s1').rawPhase, 'plain');
+
+  const submitting = store.update({
+    sessionId: 's1',
+    instanceId: 'tab',
+    revision: 2,
+    phase: 'busy',
+    rawPhase: 'submitting',
+    text: '帮我看看这个项目',
+  });
+  assert.equal(submitting.accepted, true);
+  assert.equal(store.get('s1').rawPhase, 'submitting');
+  assert.equal(store.get('s1').text, '');
+
+  const legacyBusy = store.update({
+    sessionId: 's1',
+    instanceId: 'tab',
+    revision: 3,
+    phase: 'busy',
+    text: '',
+  });
+  assert.equal(legacyBusy.accepted, true);
+  assert.equal(store.get('s1').rawPhase, null);
+});

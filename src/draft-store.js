@@ -1,3 +1,5 @@
+const RAW_PHASES = new Set(['plain', 'adjudicating', 'claimed', 'submitting', 'sending']);
+
 export class DraftStore {
   #sessions = new Map();
 
@@ -25,6 +27,12 @@ export class DraftStore {
         : null;
     const revision = Number.isInteger(input.revision) && input.revision >= 0 ? input.revision : 0;
     const phase = input.phase === 'plain' ? 'plain' : 'busy';
+    const requestedRawPhase = typeof input.rawPhase === 'string' ? input.rawPhase : null;
+    const rawPhase = requestedRawPhase && RAW_PHASES.has(requestedRawPhase)
+      ? requestedRawPhase
+      : phase === 'plain'
+        ? 'plain'
+        : null;
     const rawText = typeof input.text === 'string' ? input.text : '';
     const text = phase === 'plain' ? rawText.slice(0, this.maxChars) : '';
 
@@ -46,6 +54,7 @@ export class DraftStore {
       previous.instanceId === instanceId &&
       revision === previous.revision &&
       phase === previous.phase &&
+      rawPhase === previous.rawPhase &&
       text === previous.text
     ) {
       return { accepted: true, unchanged: true, snapshot: previous };
@@ -57,6 +66,7 @@ export class DraftStore {
       instanceStartedAt,
       revision,
       phase,
+      rawPhase,
       text,
       charCount: rawText.length,
       candidates: [],

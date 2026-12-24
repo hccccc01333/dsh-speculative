@@ -17,6 +17,7 @@ import { FeedbackStore } from './src/feedback.js';
 import { readPackageVersion } from './src/package-version.ts';
 import { InteractionEventBus } from './src/interaction/events.ts';
 import { InteractionRevisionManager } from './src/interaction/revision-manager.ts';
+import { createToolInteractionObserver } from './src/interaction/tool-observer.ts';
 
 export const name = 'dsh-speculative';
 export const inject = ['tools'];
@@ -77,6 +78,10 @@ export function apply(ctx, rawConfig) {
     bus: interactionBus,
     maxSessions: config.maxDraftSessions
   });
+  ctx.on(
+    'tools/execute',
+    createToolInteractionObserver({ bus: interactionBus, revisions: interactionRevisions })
+  );
 
   const store = new ReuseStore({
     maxEntries: config.maxEntries,
@@ -424,6 +429,7 @@ export function apply(ctx, rawConfig) {
             workspaceId: '',
             revision: snapshot.revision,
             phase: snapshot.phase,
+            rawPhase: snapshot.rawPhase ?? null,
             text: snapshot.text
           });
         } catch {

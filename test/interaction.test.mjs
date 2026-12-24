@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { InteractionEventBus } from '../src/interaction/events.ts';
 import { InteractionRevisionManager } from '../src/interaction/revision-manager.ts';
 import { parseIncrementalIntent } from '../src/interaction/intent-parser.ts';
+import { createToolInteractionObserver } from '../src/interaction/tool-observer.ts';
+import { speculation } from '../src/prefetch.js';
 
 test('interaction event bus emits bounded envelopes and isolates listeners', () => {
   let clock = 100;
@@ -102,15 +104,27 @@ test('revision manager emits versioned draft events and cancels on cleared input
   assert.equal(third[1].payload.reason, 'empty-draft');
   assert.equal(manager.get('s1').chars, 0);
 
-  const submitted = manager.observe({
+  const finalDraft = manager.observe({
     sessionId: 's1',
     revision: 4,
+    phase: 'plain',
+    rawPhase: 'plain',
+    text: '帮我看看这个项目最近的提交',
+  });
+  assert.equal(finalDraft.length, 1);
+  assert.equal(finalDraft[0].payload.intent.goal, 'git-history');
+
+  const submitted = manager.observe({
+    sessionId: 's1',
+    revision: 5,
     phase: 'busy',
     rawPhase: 'submitting',
-    text: '   ',
+    text: '',
   });
   assert.deepEqual(submitted.map((event) => event.type), ['draft.changed', 'draft.submitted']);
   assert.equal(submitted[1].payload.rawPhase, 'submitting');
+  assert.equal(submitted[1].payload.chars, finalDraft[0].payload.chars);
+  assert.equal(submitted[1].payload.intent.goal, 'git-history');
 
   manager.observe({ sessionId: 's2', revision: 1, phase: 'plain', text: '项目' });
   manager.observe({ sessionId: 's3', revision: 1, phase: 'plain', text: '项目' });
@@ -121,4 +135,49 @@ test('revision manager emits versioned draft events and cancels on cleared input
   manager.clear('s2');
   assert.equal(manager.get('s2'), null);
   assert.equal(bus.count('s2'), 0);
+});
+
+test('tool observer emits started/finished for formal calls only and preserves results', async () => {
+  let clock = 0;
+  const bus = new InteractionEventBus({ now: () => ++clock });
+  const manager = new InteractionRevisionManager({ bus });
+  manager.observe({ sessionId: 's1', revision: 3, phase: 'plain', text: '帮我看看这个项目最近的提交' });
+  const observe = createToolInteractionObserver({ bus, revisions: manager });
+
+  const start = bus.count('s1');
+  const result = await observe(
+    { name: 'read', id: 'call-1', agent: { id: 's1' } },
+    async () => ({ isError: false, value: { ok: true } }),
+  );
+  assert.equal(result.value.ok, true);
+  let events = bus.events('s1').slice(start);
+  assert.deepEqual(events.map((event) => event.type), ['tool.started', 'tool.finished']);
+  assert.equal(events[0].payload.tool, 'read');
+  assert.equal(events[0].payload.callId, 'call-1');
+  assert.equal(events[0].revision, 3);
+  assert.equal(events[1].payload.ok, true);
+
+  const beforeError = bus.count('s1');
+  await assert.rejects(
+    () =>
+      observe({ name: 'pwsh', callId: 'call-2', agent: { id: 's1' } }, async () => {
+        throw new TypeError('boom');
+      }),
+    /boom/,
+  );
+  events = bus.events('s1').slice(beforeError);
+  assert.deepEqual(events.map((event) => event.type), ['tool.started', 'tool.finished']);
+  assert.equal(events[1].payload.ok, false);
+  assert.equal(events[1].payload.error, 'TypeError');
+
+  const beforeSpeculation = bus.count('s1');
+  let nextCalls = 0;
+  await speculation.run({ agentId: 's1' }, () =>
+    observe({ name: 'read', agent: { id: 's1' } }, async () => {
+      nextCalls += 1;
+      return { isError: false };
+    }),
+  );
+  assert.equal(nextCalls, 1);
+  assert.equal(bus.count('s1'), beforeSpeculation);
 });

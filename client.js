@@ -58,6 +58,7 @@ window.__ModuleLoader__.load({
           revision: Number.isInteger(revision) ? revision : 0,
           instanceStartedAt,
           phase: active ? 'plain' : 'busy',
+          rawPhase: typeof phase === 'string' ? phase : 'plain',
           text: eligible ? text.slice(0, MAX_TEXT) : '',
         };
         const signature = JSON.stringify(payload);
