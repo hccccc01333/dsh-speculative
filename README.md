@@ -2,7 +2,9 @@
 
 Local, read-only speculative acceleration for DeepSeek Harness (DSH).
 
-**Status:** 0.3.0-dev — V0.1 development in progress. This is not yet complete against the full V0.0–V1.0 implementation plan. The earlier local `v1.0.0` tag was a prototype-scope milestone, not final plan acceptance. Open source under the MIT License; the bundle targets DSH `^0.3.0-rc.2` (`package.json` → `engines.dsh`).
+**Status:** 0.3.0-dev — frozen development baseline; next version is **0.4.0-dev**, earned only after the V0.4 exit checklist passes. This is not yet complete against the full V0.0–V1.0 implementation plan. The earlier local `v1.0.0` tag was a prototype-scope milestone, not final plan acceptance. The repository is currently local-only (no remote); opening the repository and restyling README after the operator's other repos is planned only after feature completion. The MIT License file is present and the bundle targets DSH `^0.3.0-rc.2` (`package.json` → `engines.dsh`).
+
+**Versioning policy:** one plan milestone per minor version (`0.1 → 0.2 → 0.3 → 0.4 → 0.5 → …`), no bundling later phases into one bump. See [docs/VERSION_LADDER.md](docs/VERSION_LADDER.md) for the frozen current baseline, scope of each upcoming version, and the 0.4.0-dev exit checklist.
 
 See [research/v1-readiness-audit.md](research/v1-readiness-audit.md) for the stage-by-stage status and the unmeasured §14 release gates.
 

@@ -4,6 +4,10 @@ This changelog covers the current 0.3.0-dev development line (bumped from 0.2.0-
 
 ## 0.3.0-dev — development line (unreleased)
 
+### Changed: versioning policy — one plan milestone per version
+
+- Adopted `docs/VERSION_LADDER.md` after operator feedback: `0.1 → 0.2 → 0.3 → 0.4 → 0.5 …` one plan phase per minor version, no bundling. `0.3.0-dev` is frozen as the current baseline; the already-landed mixed groundwork is documented honestly in history and is not relabeled as completed plan releases. Next candidate `0.4.0-dev` is earned only after the V0.4 exit checklist (versioned/robust grep reuse, rich parameters, glob/files.list/git status-diff-show execution, MCP boundary, V0.4 end-to-end transcript); 0.5+ is queued and not to be bundled. No version bump this turn.
+
 ### Changed: package version bumped to 0.3.0-dev
 
 - `package.json` version `0.2.0-dev` → `0.3.0-dev` (next development iteration). Runtime stats/client/diagnostics/tests/docs updated. This is a development-line bump only: V1.0 release gate remains NO-GO; package is unreleased and no V1.0 artifact is published.

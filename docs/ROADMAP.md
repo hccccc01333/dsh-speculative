@@ -1,4 +1,7 @@
-# Roadmap — DSH Speculative V0.0–V1.0
+# Roadmap
+
+**Version ladder policy (2026-12-24):** one plan milestone per minor version, no bundling. Current `0.3.0-dev` is a frozen development baseline; next is `0.4.0-dev` only after its exit checklist. See [`docs/VERSION_LADDER.md`](VERSION_LADDER.md).
+ — DSH Speculative V0.0–V1.0
 
 This roadmap follows the user's original implementation plan. It is a progress record against that plan, not a claim that a smaller prototype scope can substitute for plan acceptance. Earlier prototype work is reused as a baseline; the package development version is `0.3.0-dev`.
 
