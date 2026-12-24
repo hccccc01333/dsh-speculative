@@ -38,7 +38,9 @@ test('relative file paths and search requests are recognized', () => {
 
   const search = deriveCandidates('搜索 TODO 标记');
   assert.equal(search[0].id, 'files.search');
-  assert.equal(typeof search[0].arguments.query, 'string');
+  assert.equal(search[0].arguments.query, 'TODO');
+  assert.equal(deriveCandidates('搜索 `openApp` 相关代码')[0].arguments.query, 'openApp');
+  assert.equal(deriveCandidates('grep error 相关代码')[0].arguments.query, 'error');
 });
 
 test('the same candidate is never emitted twice', () => {

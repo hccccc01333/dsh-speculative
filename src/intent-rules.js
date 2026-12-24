@@ -30,6 +30,18 @@ function dedupe(candidates) {
   return out;
 }
 
+function searchPatternFromInput(input) {
+  const text = typeof input === 'string' ? input.trim() : '';
+  if (text.length === 0) return '';
+  const quoted = /[`"']([^`"']{1,80})[`"']/.exec(text);
+  if (quoted && quoted[1].trim().length > 0) return quoted[1].trim();
+  const marker = /\b(TODO|FIXME|HACK|XXX)\b/i.exec(text);
+  if (marker) return marker[1].toUpperCase();
+  const after = /(?:搜索|查找|检索|grep|find)\s*(?:仓库中(?:的)?|项目中(?:的)?|代码中(?:的)?|文件里(?:的)?)?\s*(?:与\s*)?(.+?)(?:\s*(?:相关的引用|相关内容|相关代码|标记|的引用))?$/i.exec(text);
+  if (after && after[1].trim().length > 0) return after[1].trim().slice(0, 80);
+  return text.slice(0, 80);
+}
+
 export function intentSignals(text) {
   const input = typeof text === 'string' ? text.trim() : '';
   const flags = {
@@ -104,7 +116,7 @@ export function deriveCandidates(text) {
       id: 'files.search',
       capability: 'files.search',
       title: '搜索代码',
-      arguments: { query: input.slice(0, 80) },
+      arguments: { query: searchPatternFromInput(input) || input.slice(0, 80) },
       confidence: 0.4,
       source: 'rule',
     });
