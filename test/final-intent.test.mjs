@@ -54,6 +54,13 @@ test('final intent validator accepts supported staged intent and rejects stale o
   const combinedIntent = { candidateTools: ['file.read', 'git.log'], confidence: 0.7, arguments: { paths: ['src/a.js'], offset: 1, limit: 20 }, negations: [], authorization: 'read-only' };
   assert.equal(validateFinalIntent({ ...base, intent: combinedIntent, stagedReads, stagedGitLogs: [{ limit: 20 }] }).allowed, true);
   assert.equal(validateFinalIntent({ ...base, intent: combinedIntent, stagedReads, stagedGitLogs: [{ limit: 10 }] }).reason, 'range-mismatch:git-log-limit');
+  const searchIntent = { candidateTools: ['files.search'], confidence: 0.7, arguments: { query: 'TODO' }, negations: [], authorization: 'read-only' };
+  const stagedSearches = [{ pattern: 'TODO' }];
+  assert.equal(validateFinalIntent({ ...base, intent: searchIntent, stagedSearches }).allowed, true);
+  assert.equal(validateFinalIntent({ ...base, intent: { ...searchIntent, arguments: { query: 'FIXME' } }, stagedSearches }).reason, 'object-mismatch:search-pattern');
+  assert.equal(validateFinalIntent({ ...base, intent: { ...searchIntent, arguments: {} }, stagedSearches }).reason, 'object-mismatch:no-final-search-pattern');
+  assert.equal(validateFinalIntent({ ...base, intent: { ...searchIntent, candidateTools: ['file.read'] }, stagedSearches }).reason, 'object-mismatch:missing-search-capability');
+  assert.equal(validateFinalIntent({ ...base, intent: { ...searchIntent, arguments: { pattern: 'todo' } }, stagedSearches }).allowed, true);
 });
 
 test('final intent validator allows commits without staged results and requires complete inputs', () => {

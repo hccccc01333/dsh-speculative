@@ -11,6 +11,7 @@ export interface FinalIntentValidationInput {
   readonly allowedCapabilities: readonly string[];
   readonly stagedReads?: readonly StagedReadRange[];
   readonly stagedGitLogs?: readonly StagedGitLogRange[];
+  readonly stagedSearches?: readonly StagedSearchRange[];
 }
 
 export interface StagedReadRange {
@@ -21,6 +22,10 @@ export interface StagedReadRange {
 
 export interface StagedGitLogRange {
   readonly limit: number;
+}
+
+export interface StagedSearchRange {
+  readonly pattern: string;
 }
 
 export interface FinalIntentValidationResult {
@@ -127,6 +132,18 @@ export function validateFinalIntent(input: FinalIntentValidationInput): FinalInt
     const requestedLimit = Number.isInteger(intentArgs.limit) && Number(intentArgs.limit) >= 1 ? Number(intentArgs.limit) : 20;
     const covering = stagedGitLogs.some((log) => Number.isInteger(log.limit) && log.limit >= requestedLimit);
     if (!covering) return { allowed: false, reason: 'range-mismatch:git-log-limit' };
+  }
+  const stagedSearches = Array.isArray(input.stagedSearches) ? input.stagedSearches : [];
+  if (input.stagedCount > 0 && stagedSearches.length > 0) {
+    if (!candidates.includes('files.search')) return { allowed: false, reason: 'object-mismatch:missing-search-capability' };
+    const requested = typeof intentArgs.query === 'string' && intentArgs.query.trim().length > 0
+      ? intentArgs.query.trim().toLowerCase()
+      : typeof intentArgs.pattern === 'string' && intentArgs.pattern.trim().length > 0
+        ? intentArgs.pattern.trim().toLowerCase()
+        : null;
+    if (requested === null) return { allowed: false, reason: 'object-mismatch:no-final-search-pattern' };
+    const covering = stagedSearches.some((search) => typeof search.pattern === 'string' && search.pattern.trim().toLowerCase() === requested);
+    if (!covering) return { allowed: false, reason: 'object-mismatch:search-pattern' };
   }
   if (input.stagedCount > 0) {
     if (candidates.length === 0) return { allowed: false, reason: 'no-supported-final-intent' };
