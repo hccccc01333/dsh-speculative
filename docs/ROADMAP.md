@@ -10,7 +10,7 @@ This roadmap follows the user's original implementation plan. It is a progress r
 |---|---|---|---|
 | V0.0 | Access validation | **Complete (technical gates)** | `research/v0-acceptance.md`, interface matrix, upstream manifest/license audit, five POCs. Conditions/caveats: missing `dsh-agent-spine-demo`, no cursor/IME public fields, fresh-install pnpm path missing in this environment |
 | V0.1 | Real-time input and incremental intent | **In progress** | Existing draft probe/DraftStore; new Host TS `InteractionEventBus`, `EventEnvelope`, `RevisionManager`, incremental intent parser, `rawPhase` passthrough for `draft.submitted`, `tool.started/finished` observer, and `session.changed`/`agent.started`/`agent.finished` lifecycle mappings with tests. Not complete: cursor/IME composition, `workspace.changed`, deeper intent/authorization parsing and real keyboard/IME acceptance |
-| V0.2 | Multi-strategy prediction | **Partial** | Rule/history/N-gram heuristics, feedback weights, bounded in-memory predictor state; no unified `Predictor` protocol, Semantic/LLM predictors (LLM default off), calibrated fusion, persisted `prediction_history` SQLite/DSH adapter |
+| V0.2 | Multi-strategy prediction | **Partial** | Existing rule/history/N-gram heuristics and feedback weights; new Host TS `Predictor` protocol, `PredictionEngine` (parallel + weighted-max fusion), `RulePredictor`, `HistoryPredictor`, and local SQLite `PredictionHistoryStore` (hashed scope/context, bounded rows, tested persistence). Still missing: N-gram/Semantic/LLM adapters, calibrated fusion, production pipeline wiring, real acceptance feedback |
 | V0.3 | Multi-branch incremental task graph | **Partial** | Intent graph with branches/tasks/dependencies is data-only; no executable task state machine, graph diff/invalidation, shared-node scheduler, READY safety gate |
 | V0.4 | Speculative tool execution and cache | **Partial** | Only local `read` and whitelisted `git log --oneline` prefetch/cache with path/version/HEAD guards; no general `DshToolAdapter`, filesystem list/stat, git status/diff/show, code search/symbol, MCP read-only tools, priority scheduler, or complete unsubmitted-input end-to-end V0.4 demo |
 | V0.5 | Dynamic correction and speculative transactions | **Not started** | No staged transaction manager, final-intent validation, commit/abort lifecycle, or rollback table. Current read-only cache is not a transaction layer |
@@ -55,7 +55,7 @@ Still required for V0.1 acceptance:
 
 The detailed gaps for V0.2 through V0.8 are recorded in `research/implementation-mapping.md`. In summary:
 
-- V0.2 needs a unified async `Predictor` interface, Rule/N-gram/History/Semantic/LLM predictors (LLM off by default), confidence calibration/fusion, and persisted prediction history with privacy controls.
+- V0.2 now has the unified async `Predictor` interface, engine, Rule/History predictors, and hashed SQLite history foundation (see `src/prediction/`). It still needs N-gram/Semantic/LLM predictor adapters (LLM off by default), confidence calibration, production pipeline integration, and real outcome feedback recording.
 - V0.3 needs an executable task DAG state machine, shared-task execution, graph diff/invalidation, and READY checks.
 - V0.4 needs a version-isolated `DshToolAdapter`, a reviewed read-only tool registry, async priority/background scheduler, complete cache-key/version checks, and an end-to-end unsubmitted-input→prefetch→formal reuse demonstration.
 - V0.5 needs staged transactions, final-intent validation, commit/abort and write-side-effect isolation.

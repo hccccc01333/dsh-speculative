@@ -73,6 +73,18 @@ When a changed draft snapshot reaches the Host ingress, `index.js` forwards it t
 
 `parseIncrementalIntent(text, context)` is a rule/schema parser with no model/network/tool calls. It extracts `goal`, `object`, `candidateTools`, `arguments` (paths, git limit, search query), `requiredSlots`, `missingSlots`, positive `constraints`, `negations`, `authorization` (`read-only` or `unknown`), confidence, and signals. Required slots come from built-in capability hints or optional `context.slotHints`; at Host start `index.js` reads the actual `required` arrays from `ctx.tools.get('read')` and `ctx.tools.get('grep')` (mapping grep's `pattern` to its search argument `query`) and passes them through the revision manager. Example: `帮我看看这个项目最近的提交，不用分析代码` yields `goal: git-history`, `limit: 20`, negation `分析代码`; a path request fills `file.read` slot `file_path`, while a missing required slot remains in `missingSlots`. This V0.1 slice is still in progress; see `docs/ROADMAP.md` and `research/implementation-mapping.md` for remaining V0.1 requirements.
 
+### Prediction engine foundation (V0.2, standalone)
+
+New Host TypeScript modules define the unified predictor protocol without yet replacing the production prefetch pipeline:
+
+- `src/prediction/types.ts`: `Predictor` (`id`, `predict(context, signal)`) and `PredictionCandidate` (`intentId`, `toolName`, `arguments`, `confidence`, `source`, `requiredSlots`, `estimatedLatencyMs`, `estimatedCost`, `revision`).
+- `src/prediction/engine.ts`: `PredictionEngine` runs registered predictors in parallel, isolates failures/aborts, normalizes candidates, deduplicates by tool name + stable arguments, and fuses with weighted maximum confidence (no naive probability summing).
+- `src/prediction/rule-predictor.ts`: maps rule/schema intent capabilities to typed candidates: `file.read`→`read`, `files.search`→`grep`, plus `git.log`, `files.list`, `workspace.resolve`; extracts paths, `pattern`, and git `limit`.
+- `src/prediction/history-store.ts`: Node 24 built-in `node:sqlite` store implementing the plan's `prediction_history` columns. Session scope and context are SHA-256 hashes only; raw drafts, paths, and tool arguments are never stored. Rows are bounded per scope and persist across reopen.
+- `src/prediction/history-predictor.ts`: recalls tool names accepted for the same hashed session/context as typed candidates.
+
+Tests in `test/prediction.test.mjs` cover privacy/persistence/retention, rule candidates and abort, history recall, weighted-max fusion, and predictor-failure isolation. This is V0.2 groundwork only: N-gram/semantic/LLM predictors, production integration and calibrated feedback are still pending.
+
 ### Client draft probe
 
 `client.js` registers a headless component in the `conversation.composer.dock` slot (`id: "dsh-speculative-draft"`, `order: 100`). It reads `draft`, `draftRev`, and `phase` from the composer's published input state through the slot's `useInput` hook and sends a same-origin `POST /api/speculative/draft` with:
@@ -374,7 +386,7 @@ Run one test file:
 node --test test/reuse.test.mjs
 ```
 
-The 0.1.0-dev suite contains 80 tests, including dedicated `fs-version` hit verification and `prefetch-race` provider-version/stat read-window race tests, `fs-identity` candidate-skip coverage, draft `stale-instance` ordering, per-session feedback isolation / `maxSessions` eviction / `delete` coverage, feedback weighting, the learned-threshold neutral/tighten/loosen and session-isolation formula test, the snapshot-dependent `minWeightedConfidence` prefetcher test, bounded `git.log` draft limit extraction and per-limit prefetch scheduling/allow-list assertions, git-log/git-reuse/git-prefetch, realpath containment, graph-redaction, store-freezing, bounded-digest, n-gram pruning, hard-cap, and Client stub-React rendering tests for the status indicator and dashboard. Validation on Node v24.19.0 ran the command above with **74 tests, 74 passed, 0 failed**. Tests use temporary directories and synthetic fixtures only. CI runs the same command on `ubuntu-latest` and `windows-latest` with Node 24. This is a test-suite result, not a performance benchmark. See [CONTRIBUTING.md](CONTRIBUTING.md) for change guidelines.
+The 0.1.0-dev suite contains 83 tests, including dedicated `fs-version` hit verification and `prefetch-race` provider-version/stat read-window race tests, `fs-identity` candidate-skip coverage, draft `stale-instance` ordering, per-session feedback isolation / `maxSessions` eviction / `delete` coverage, feedback weighting, the learned-threshold neutral/tighten/loosen and session-isolation formula test, the snapshot-dependent `minWeightedConfidence` prefetcher test, bounded `git.log` draft limit extraction and per-limit prefetch scheduling/allow-list assertions, git-log/git-reuse/git-prefetch, realpath containment, graph-redaction, store-freezing, bounded-digest, n-gram pruning, hard-cap, and Client stub-React rendering tests for the status indicator and dashboard. Validation on Node v24.19.0 ran the command above with **74 tests, 74 passed, 0 failed**. Tests use temporary directories and synthetic fixtures only. CI runs the same command on `ubuntu-latest` and `windows-latest` with Node 24. This is a test-suite result, not a performance benchmark. See [CONTRIBUTING.md](CONTRIBUTING.md) for change guidelines.
 
 ## Documentation
 
