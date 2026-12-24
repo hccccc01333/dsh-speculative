@@ -36,19 +36,32 @@ This is a concrete environment blocker in the installed DSH runtime, not a TypeS
 
 - Direct Electron/Node execution of an erasable TS Host entry is proven.
 - Full `plugin_manager` bundle installation/loading from a `.ts` export remains unverified until the missing pnpm runtime path is repaired or an alternate official install path is identified.
-- Do not claim the TypeScript engineering route is complete; keep the existing JavaScript entry points and tests as the working baseline.
+- The already-installed, linked `@local/dsh-speculative` bundle can still be reloaded through `plugin_manager set_plugin` without pnpm: a TypeScript Host module imported by `index.js` loads successfully in the real DSH runtime (next section).
 
-Decision for V0.0:
+### Host TypeScript module loaded by the installed DSH bundle
+
+`src/package-version.ts` is the first production Host module written in TypeScript and imported from `index.js` (`readPackageVersion(new URL('./package.json', import.meta.url))`). It uses only erasable syntax (interface + type annotations).
+
+Verification:
+
+- `node --test "test/*.test.mjs"` → 74 tests, 74 passed, 0 failed. `wiring.test.mjs` compares `stats.version` with `package.json`, so the TS helper is exercised.
+- `plugin_manager set_plugin(target: include:dsh-speculative, enabled: true)` → `changed: false`, `application: applied`, `warnings: []` after the TS import was added and after the file was renamed to `src/package-version.ts`.
+- Live audit: reading `src/package-version.ts` produced `stream`, `store`, and `prefetch stored` audit entries; earlier hit entries with `"verifiedBy":"fs"` confirm the reloaded plugin is serving requests.
+
+Decision for V0.0 (Host TypeScript route accepted):
 
 1. Do not create empty `src/index.ts` placeholders or pretend the existing JavaScript implementation is TypeScript.
-2. Record the TypeScript requirement as an open engineering decision for the start of V0.1. Candidate route: keep the current JavaScript Host/Client baseline runnable, introduce TypeScript source for new Host-side modules only after a dedicated DSH bundle-loading POC confirms how `.ts` entry/build artifacts are loaded by this DSH release; alternatively add a reproducible TypeScript build toolchain if the operator authorizes dependency installation.
-3. Any future migration must preserve the existing 74-test behavior and the live-verified DSH slot/tool contracts in `research/dsh-interface-matrix.md`.
+2. **Host-side TypeScript is adopted incrementally via Node 24 native type stripping.** New and substantially modified Host modules should be `.ts` with erasable-only syntax; imports between them use explicit `.ts` paths. `index.js` remains the installed entry shim. No `tsc`/`tsx`/build dependency is required for this Host route in Node/Electron 24.
+3. **The browser Client remains JavaScript (`client.js`)** until a reproducible browser build/serving route exists. Do not assume native type stripping applies to the DSH Web Client.
+4. Avoid non-erasable TypeScript constructs (enums, namespaces with runtime code, parameter properties) unless a build compiler is later introduced. Static type-checking is desirable but not configured; `tsconfig.json` is intentionally deferred until the type-checking toolchain is selected.
+5. Fresh `plugin_manager install_bundle` for the disposable `.ts`-entry POC remains blocked by the missing pnpm path; this is an environment packaging issue, not a TS loader failure. The existing linked bundle reload proves the Host TS execution path in DSH.
+6. Any future migration must preserve the existing 74-test behavior and the live-verified DSH slot/tool contracts in `research/dsh-interface-matrix.md`.
 
 ## Planned directory mapping (current → new plan)
 
 | New plan location | Current repository state | V0.0 note |
 |---|---|---|
-| `src/index.ts`, `src/interaction/`, `prediction/`, `planning/`, `execution/`, `verification/`, `learning/`, `storage/`, `adapters/dsh/`, `ui/` | Flat JS modules under `src/` plus root `index.js`/`client.js` | Needs staged TypeScript/module-boundary migration; no empty placeholder directories created |
+| `src/index.ts`, `src/interaction/`, `prediction/`, `planning/`, `execution/`, `verification/`, `learning/`, `storage/`, `adapters/dsh/`, `ui/` | Flat JS modules under `src/`; first Host TS module `src/package-version.ts`; root `index.js`/`client.js` | Host TS route proven via native type stripping; staged migration ongoing; no empty placeholder directories created |
 | `research/papers.md`, `upstream-manifest.yaml`, `implementation-mapping.md`, `license-audit.md` | `research/` created in V0.0; manifest/license in progress; this file and POC report | `papers.md` mapping can be added after manifest verification |
 | `benchmarks/datasets/`, `traces/`, `runner/`, `reports/` | `bench/` with local microbenchmarks and synthetic policy evaluation | 300-scenario benchmark library is not built yet; existing benches are not a substitute |
 | `tests/unit/`, `integration/`, `replay/`, `security/`, `compatibility/` | `test/*.test.mjs` (74 tests) | Suite maps loosely to unit/integration/security; replay/compatibility buckets need expansion |

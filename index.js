@@ -1,5 +1,4 @@
 import { appendFile, mkdir } from 'node:fs/promises';
-import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ReuseStore } from './src/store.js';
@@ -15,14 +14,13 @@ import { filePathFromArguments } from './src/stream-args.js';
 import { createGitReuseService } from './src/git-reuse.js';
 import { createGitPrefetcher } from './src/git-prefetch.js';
 import { FeedbackStore } from './src/feedback.js';
+import { readPackageVersion } from './src/package-version.ts';
 
 export const name = 'dsh-speculative';
 export const inject = ['tools'];
 
 const pluginDir = path.dirname(fileURLToPath(import.meta.url));
-const VERSION = JSON.parse(
-  readFileSync(new URL('./package.json', import.meta.url), 'utf8')
-).version;
+const VERSION = readPackageVersion(new URL('./package.json', import.meta.url));
 const MAX_STREAM_ARGS = 32768;
 const MAX_STREAM_CALLS = 64;
 const MAX_STREAM_ATTEMPTS = 128;

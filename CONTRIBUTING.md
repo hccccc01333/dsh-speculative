@@ -17,7 +17,7 @@ If a change would alter behavior, a route body, an audit field, a configured def
 
 ## Development environment
 
-- Node 24 is required for local development and tests. The repository uses ES modules and built-in Node APIs; there is no build step and no package-manager install step is needed for the plugin. Git-related tests and helpers use the local `git` executable and temporary repositories.
+- Node 24 is required for local development and tests. The repository uses ES modules, built-in Node APIs, and for new/modified Host modules optionally erasable TypeScript executed by Node/Electron 24 native type stripping; there is no build step and no package-manager install step needed for this Host route. The browser Client stays JavaScript. Git-related tests and helpers use the local `git` executable and temporary repositories.
 - The Host plugin declares compatibility with DSH `^0.3.0-rc.2` in `package.json` → `engines.dsh`.
 - Do not add a runtime dependency without prior maintainer agreement. The current bundle has no third-party runtime dependency declared in `package.json`; the Client obtains the loader-provided `react` module.
 - Open an issue or discussion in this repository for questions and proposals. Report security or privacy issues privately as described in [SECURITY.md](SECURITY.md); do not put secrets, real paths, or personal data in public issues.
@@ -46,6 +46,7 @@ Every behavior change needs tests. Bug fixes should include a regression test th
 ### Host (`index.js`, `src/`)
 
 - Use ESM imports and built-in `node:` modules. Keep modules small and purpose-specific.
+- New or substantially modified Host modules may be `.ts` using only erasable syntax (no enums, runtime namespaces, or parameter properties) and must be imported with an explicit `.ts` path. `index.js` remains the installed entry shim; the browser Client remains `client.js` until a reproducible Client build route exists.
 - Keep configuration defaults and validation ranges in `readConfig` (`index.js`). When adding or changing a key:
   1. implement the default and range in `readConfig`;
   2. update the bundle preset in `cordis.patch.yml` when the key should ship enabled;

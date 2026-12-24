@@ -102,17 +102,20 @@ v0_launch_sequence:
 
   - id: SPEC-0007
     subject: 插件工程初始化
-    status: partial
+    status: completed_for_v0_foundation
     evidence:
       - research/v0-engineering-decision.md
+      - index.js
+      - src/package-version.ts
       - package.json
       - .github/workflows/ci.yml
     summary: >
-      Existing plugin remains runnable at 1.0.0 with 74 tests; research/ directory and plan mapping initialized.
-      TypeScript build/loading route is unresolved: no tsc/tsx/npm/pnpm on PATH, Node 24.19 runs erasable TS
-      directly in a probe, DSH Electron Node 24.22.3 imports the disposable research/poc-ts-host-bundle/index.ts
-      directly, but plugin_manager.install_bundle failed with the runtime's missing pnpm.mjs path (application failed,
-      no profile change). DSH Client bundle currently serves JavaScript. No empty TS placeholders were created.
+      Existing plugin remains runnable at 1.0.0 with 74 tests; research/ directory, task tracking, and plan mapping
+      initialized. Host TypeScript route accepted and proven: index.js imports production module src/package-version.ts
+      (erasable TypeScript) and plugin_manager set_plugin reload returned application applied with no warnings;
+      live audit shows the reloaded plugin serving reads. Client remains JavaScript until a browser build route exists.
+      Fresh plugin_manager.install_bundle for the disposable TS-entry bundle remains blocked by the runtime's missing
+      pnpm path (application failed, no profile change), an environment packaging issue. No empty TS placeholders.
 
   - id: SPEC-0008
     subject: V0.0 真实环境验收
@@ -121,9 +124,10 @@ v0_launch_sequence:
       - research/v0-acceptance.md
       - research/poc-report.md
     summary: >
-      Interface matrix, upstream manifest, and five POCs are recorded. Conditions for V0.1 entry: settle
-      TypeScript toolchain, approve which upstream licenses permit reuse, and confirm the interaction-event
-      envelope mapping. No claim is made for 300-scenario benchmarks or performance thresholds.
+      Interface matrix, upstream manifest, five POCs, and Host TypeScript loading route are recorded. Conditions
+      for V0.1 entry: approve which upstream licenses permit reuse, confirm the interaction-event envelope mapping,
+      choose prediction-history storage, and define type-checking/Client build tooling later. No claim is made for
+      300-scenario benchmarks or performance thresholds.
 
 v0_status_counts:
   tracked_items: 8
@@ -131,6 +135,7 @@ v0_status_counts:
   completed_with_pending_items: 1   # SPEC-0002
   completed_for_read_only_scope: 1  # SPEC-0006
   completed_with_conditions: 1      # SPEC-0008
-  partial: 1                        # SPEC-0007
+  completed_for_v0_foundation: 1    # SPEC-0007
+  partial: 0
   pending: 0
   note: "Granular status keys are intentionally descriptive; no single percentage is used to imply completion of the remaining 41+ plan tasks."
