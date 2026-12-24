@@ -165,7 +165,13 @@ export function createGitPrefetcher({
     const result = batch?.results?.[0]?.result;
     if (result && result.isError === false && typeof onStored === 'function') {
       try {
-        await onStored({ agent, snapshot, limit, result });
+        let head = null;
+        try {
+          head = await gitHeadFn(cwd, signal);
+        } catch {
+          head = null;
+        }
+        await onStored({ agent, snapshot, limit, result, cwd, head, planKey: allowedPlan?.plan?.key });
       } catch {
         // Staging a git prefetch result is best-effort and never changes tool output.
       }

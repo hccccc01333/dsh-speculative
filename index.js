@@ -9,6 +9,9 @@ import { DraftStore } from './src/draft-store.js';
 import { createDraftIngress } from './src/draft-ingress.js';
 import { createPrefetcher, createSpeculationGuard, speculation } from './src/prefetch.js';
 import { createSearchReuseCache } from './src/execution/search-reuse.js';
+import { isReadArgs, projectReadValue } from './src/derive.js';
+import { fileDigest } from './src/version.js';
+import { gitHead, planPwshGitLog } from './src/git-log.js';
 import { deriveHistoryCandidates } from './src/intent-rules.js';
 import { sha256Text } from './src/hash.js';
 import { filePathFromArguments } from './src/stream-args.js';
@@ -142,6 +145,7 @@ export function apply(ctx, rawConfig) {
   ctx.effect(() => () => planningRuntime.close());
   const transactions = new TransactionManager({ maxTransactions: config.maxDraftSessions * 2 });
   const searchReuse = createSearchReuseCache({ ttlMs: 3000, maxEntries: 64 });
+  const committedHits = { read: 0, git: 0 };
   let dropPrefetchedCache = null;
   const lastPlainRevision = new Map();
   const applyRollback = (failure, sessionId) => {
@@ -439,6 +443,83 @@ export function apply(ctx, rawConfig) {
 
   prefetchScheduler = new AsyncScheduler({ maxConcurrent: Math.max(2, config.maxPrefetch), maxQueued: 64 });
   ctx.effect(() => () => prefetchScheduler?.close('plugin disposed', { abortActive: false }));
+  ctx.on('tools/execute', async (exec, next) => {
+    if (!exec || speculation.getStore() || exec.host !== undefined) return next();
+    const agentId = exec.agent?.id;
+    if (typeof agentId !== 'string' || agentId.length === 0) return next();
+    let args = exec.arguments;
+    if (typeof args === 'string') {
+      try { args = JSON.parse(args); } catch { return next(); }
+    }
+    const latest = transactions.latestCommittedForSession(agentId);
+    if (!latest) return next();
+    const committed = transactions.committedResults(latest.id);
+    if (exec.name === 'read' && exec.definition?.name === 'read') {
+      if (!isReadArgs(args)) return next();
+      let requested;
+      try {
+        requested = typeof resolvePath === 'function'
+          ? await resolvePath(exec.agent, exec.signal, args.file_path)
+          : args.file_path;
+      } catch {
+        return next();
+      }
+      const normalize = (value) => process.platform === 'win32' ? path.normalize(value).toLowerCase() : path.normalize(value);
+      for (const item of committed) {
+        const meta = item.meta && typeof item.meta === 'object' ? item.meta : null;
+        if (!meta || meta.kind !== 'read' || typeof meta.fsVersion !== 'string' && typeof meta.digest !== 'string') continue;
+        const value = item.value;
+        if (!value || typeof value.path !== 'string' || normalize(value.path) !== normalize(requested)) continue;
+        let fresh = false;
+        try {
+          if (typeof meta.fsVersion === 'string' && typeof fsVersion === 'function') {
+            fresh = (await fsVersion(exec.agent, value.path, exec.signal)) === meta.fsVersion;
+          } else if (typeof meta.digest === 'string') {
+            fresh = (await fileDigest(value.path, { maxBytes: config.maxFileBytes, signal: exec.signal })) === meta.digest;
+          }
+        } catch {
+          fresh = false;
+        }
+        if (!fresh) continue;
+        const start = Number.isInteger(args.offset) && args.offset >= 1 ? args.offset : 1;
+        const totalLines = Number.isInteger(value.totalLines) ? value.totalLines : (Array.isArray(value.lines) ? value.lines.length : 0);
+        const fullLimit = Math.max(1, totalLines - start + 1);
+        const incoming = {
+          ...args,
+          offset: start,
+          limit: Number.isInteger(args.limit) && args.limit >= 1 ? args.limit : fullLimit,
+        };
+        const projected = projectReadValue(value, incoming);
+        if (projected === null) continue;
+        committedHits.read += 1;
+        audit({ event: 'committed-read-hit', target: sha256Text(requested).slice(0, 12) });
+        return { isError: false, value: projected };
+      }
+      return next();
+    }
+    if (exec.name === 'pwsh' && exec.definition?.name === 'pwsh') {
+      let cwd;
+      try { cwd = await workingDirectory.ensure(exec.agent, exec.signal); } catch { return next(); }
+      const planned = planPwshGitLog(args, cwd);
+      if (!planned) return next();
+      const normalize = (value) => process.platform === 'win32' ? path.normalize(value).toLowerCase() : path.normalize(value);
+      for (const item of committed) {
+        const meta = item.meta && typeof item.meta === 'object' ? item.meta : null;
+        if (!meta || meta.kind !== 'git.log' || typeof meta.head !== 'string' || typeof meta.cwd !== 'string') continue;
+        if (meta.limit !== planned.plan.limit) continue;
+        if (normalize(meta.cwd) !== normalize(planned.workdir)) continue;
+        if (typeof meta.planKey === 'string' && meta.planKey !== planned.plan.key) continue;
+        let fresh = false;
+        try { fresh = (await gitHead(planned.workdir, exec.signal)) === meta.head; } catch { fresh = false; }
+        if (!fresh || !item.value || typeof item.value !== 'object') continue;
+        committedHits.git += 1;
+        audit({ event: 'committed-git-hit', target: sha256Text(planned.workdir).slice(0, 12) });
+        return { isError: false, value: item.value };
+      }
+      return next();
+    }
+    return next();
+  });
   ctx.on('tools/execute', (exec, next) => {
     if (!config.searchReuseEnabled) return next();
     if (!exec || exec.name !== 'grep' || exec.host !== undefined) return next();
@@ -508,8 +589,22 @@ export function apply(ctx, rawConfig) {
       if (!tx || tx.revision !== snapshot.revision) return;
       const taskId = taskIdFor('read', { file_path: absolute });
       try {
-        transactions.registerTasks(tx.id, [taskId]);
-        transactions.stageResult(tx.id, taskId, result?.value);
+        let versionMeta = {};
+        try {
+          const provider = typeof fsVersion === 'function' ? await fsVersion(agent, absolute) : null;
+          if (typeof provider === 'string' && provider.length > 0) {
+            versionMeta = { fsVersion: provider };
+          } else {
+            const digest = await fileDigest(absolute, { maxBytes: config.maxFileBytes });
+            if (typeof digest === 'string' && digest.length > 0) versionMeta = { digest };
+          }
+        } catch {
+          versionMeta = {};
+        }
+        const currentTx = transactions.openForSession(agent.id);
+        if (!currentTx || currentTx.revision !== snapshot.revision) return;
+        transactions.registerTasks(currentTx.id, [taskId]);
+        transactions.stageResult(currentTx.id, taskId, result?.value, { kind: 'read', ...versionMeta });
       } catch {
         // A stale or non-open transaction is not an error for prefetch.
       }
@@ -573,14 +668,14 @@ export function apply(ctx, rawConfig) {
         getAgent: (sessionId) => agents?.get?.(sessionId),
         workingDirectory,
         audit: (event) => audit({ ...event, source: 'git' }),
-        onStored: async ({ agent, snapshot, limit, result }) => {
+        onStored: async ({ agent, snapshot, limit, result, cwd, head, planKey }) => {
           const sessionId = agent?.id;
           if (typeof sessionId !== 'string' || !snapshot) return;
           const tx = transactions.openForSession(sessionId);
           if (!tx || tx.revision !== snapshot.revision) return;
           const taskId = taskIdFor('git.log', { limit });
           transactions.registerTasks(tx.id, [taskId]);
-          transactions.stageResult(tx.id, taskId, result?.value, { kind: 'git.log', limit });
+          transactions.stageResult(tx.id, taskId, result?.value, { kind: 'git.log', limit, cwd, head, planKey });
         },
         timeoutMs: config.prefetchTimeoutMs
       });
@@ -993,6 +1088,7 @@ export function apply(ctx, rawConfig) {
       },
       reuse: service.stats(),
       searchReuse: searchReuse.stats(),
+      committedResults: { readHits: committedHits.read, gitHits: committedHits.git },
       draft: { sessions: drafts ? drafts.size() : 0 },
       history: { sessions: history.size() },
       sequence: { sessions: sequence.size() },

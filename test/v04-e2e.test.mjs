@@ -325,4 +325,47 @@ test('V0.4 demo: unsent draft prefetches a read through the scheduler; formal re
     await sleep(5);
   }
   assert.ok(auxCommitted.transactions.committed >= 2, 'staged git.show preview should be covered by final intent and commit');
+
+  // A new revision re-prefetches the read, then submits and is served from direct committedResults
+  // (freshness revalidated by digest because this harness has no provider fsVersion service).
+  const storedBeforeCommittedRead = auxCommitted.prefetch.stored;
+  const rev9Response = await draftRoute.fetch(new Request('http://localhost/api/speculative/draft', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ sessionId: 's1', instanceId: 'tab', revision: 9, phase: 'plain', rawPhase: 'plain', text: `帮我看看 ${file} 这个文件` }),
+  }));
+  assert.equal(rev9Response.status, 200);
+  const rev9Started = Date.now();
+  let rev9Stats;
+  while (Date.now() - rev9Started < 1500) {
+    rev9Stats = await (await statsRoute.fetch(new Request('http://localhost/api/speculative/stats'))).json();
+    if (rev9Stats.prefetch.stored > storedBeforeCommittedRead && rev9Stats.scheduler.active === 0 && rev9Stats.scheduler.queued === 0) break;
+    await sleep(10);
+  }
+  assert.ok(rev9Stats.prefetch.stored > storedBeforeCommittedRead, 'rev9 read prefetch should store');
+  const rev9Submit = await draftRoute.fetch(new Request('http://localhost/api/speculative/draft', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ sessionId: 's1', instanceId: 'tab', revision: 9, phase: 'plain', rawPhase: 'submitting', text: `帮我看看 ${file} 这个文件` }),
+  }));
+  assert.equal(rev9Submit.status, 200);
+  let rev9Committed;
+  const rev9CommitStart = Date.now();
+  while (Date.now() - rev9CommitStart < 1000) {
+    rev9Committed = await (await statsRoute.fetch(new Request('http://localhost/api/speculative/stats'))).json();
+    if (rev9Committed.transactions.committed >= 3) break;
+    await sleep(5);
+  }
+  assert.ok(rev9Committed.transactions.committed >= 3);
+  const nativeBeforeCommittedRead = nativeReads;
+  const committedRead = await tools.execute({
+    calls: [{ type: 'tool-call', id: 'formal-read-committed', name: 'read', arguments: JSON.stringify({ file_path: file }) }],
+    signal: new AbortController().signal,
+    agent: { id: 's1' },
+  });
+  assert.equal(committedRead.results[0].result.isError, false);
+  assert.deepEqual(committedRead.results[0].result.value.lines.map((line) => line.text), ['alpha', 'beta', 'gamma']);
+  assert.equal(nativeReads, nativeBeforeCommittedRead, 'formal read should be served from committedResults with fresh digest');
+  const committedReadStats = await (await statsRoute.fetch(new Request('http://localhost/api/speculative/stats'))).json();
+  assert.ok(committedReadStats.committedResults.readHits >= 1, 'committed read result must be consumed directly');
 });

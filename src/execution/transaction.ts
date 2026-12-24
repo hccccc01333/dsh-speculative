@@ -7,6 +7,7 @@ export interface SpeculativeTransaction {
   readonly taskIds: readonly string[];
   readonly status: TransactionStatus;
   readonly createdAt: number;
+  readonly committedAt?: number;
   readonly abortReason?: string;
 }
 
@@ -41,6 +42,7 @@ interface InternalTransaction {
   taskIds: string[];
   status: TransactionStatus;
   createdAt: number;
+  committedAt?: number;
   abortReason?: string;
   staged: Map<string, StagedResult>;
 }
@@ -86,6 +88,7 @@ export class TransactionManager {
       taskIds: [...tx.taskIds],
       status: tx.status,
       createdAt: tx.createdAt,
+      ...(tx.committedAt !== undefined ? { committedAt: tx.committedAt } : {}),
       ...(tx.abortReason !== undefined ? { abortReason: tx.abortReason } : {}),
     };
   }
@@ -199,6 +202,7 @@ export class TransactionManager {
       return { committed: false, transaction: this.#snapshot(tx), reason };
     }
     tx.status = 'committed';
+    tx.committedAt = this.#now();
     return { committed: true, transaction: this.#snapshot(tx) };
   }
 
@@ -206,6 +210,7 @@ export class TransactionManager {
     const tx = this.#require(id);
     if (tx.status !== 'validating') throw new Error(`transaction must be validating to commit: ${tx.status}`);
     tx.status = 'committed';
+    tx.committedAt = this.#now();
     return this.#snapshot(tx);
   }
 
@@ -219,6 +224,14 @@ export class TransactionManager {
   get(id: string): SpeculativeTransaction | null {
     const tx = this.#transactions.get(id);
     return tx ? this.#snapshot(tx) : null;
+  }
+
+  latestCommittedForSession(sessionId: string): SpeculativeTransaction | null {
+    let latest: InternalTransaction | null = null;
+    for (const tx of this.#transactions.values()) {
+      if (tx.sessionId === sessionId && tx.status === 'committed') latest = tx;
+    }
+    return latest ? this.#snapshot(latest) : null;
   }
 
   stagedResults(id: string): StagedResult[] {
