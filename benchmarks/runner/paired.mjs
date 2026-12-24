@@ -1,4 +1,6 @@
 import { mkdtemp, mkdir, readFile, rm, stat as fsStat, writeFile } from 'node:fs/promises';
+import { execFile, execFileSync } from 'node:child_process';
+import { promisify } from 'node:util';
 import os from 'node:os';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
@@ -6,13 +8,12 @@ import { fileURLToPath } from 'node:url';
 import { apply } from '../../index.js';
 import { buildScenarioLibrary } from '../scenarios.mjs';
 
-const SUPPORTED_SUITES = new Set(['B02', 'B03']);
+const SUPPORTED_SUITES = new Set(['B01', 'B02', 'B03']);
 const FIXTURE_LINES = Number.isInteger(Number(process.env.PAIRED_FIXTURE_LINES)) && Number(process.env.PAIRED_FIXTURE_LINES) > 0
   ? Number(process.env.PAIRED_FIXTURE_LINES)
   : 3000;
 const FILES = ['src/app.js', 'src/index.ts', 'src/router.ts', 'docs/guide.md', 'package.json', 'src/config.json', 'tests/unit.test.js', 'src/utils/format.js'];
 const SKIP_REASONS = {
-  B01: 'git-log paired measurement is not included in this runner',
   B04: 'MCP execution not implemented',
   B05: 'multi-step task execution not implemented',
   B06: 'mid-intent change paired execution not implemented',
@@ -67,6 +68,13 @@ function readArgsFromText(input) {
   return args;
 }
 
+function gitLimitFromText(input) {
+  const recent = input.match(/(?:最近|近期|recent|latest|last)\s*(\d{1,2})\s*(?:条|次|个)?\s*(?:提交|commits?|revisions?)/i);
+  const explicit = input.match(/(?:最多|first|top|last)\s*(\d{1,2})\s*(?:条|次|个)?\s*(?:提交|commits?)/i);
+  const value = Number(recent?.[1] ?? explicit?.[1] ?? 20);
+  return Number.isInteger(value) && value > 0 ? Math.min(value, 200) : 20;
+}
+
 async function main() {
   const scenarios = buildScenarioLibrary();
   const selected = scenarios.filter((scenario) => SUPPORTED_SUITES.has(scenario.suite));
@@ -74,7 +82,9 @@ async function main() {
   const wrappers = [];
   const routes = [];
   const listeners = new Map();
+  const execFileAsync = promisify(execFile);
   let nativeReads = 0;
+  let nativeCalls = 0;
 
   try {
     for (const relative of FILES) {
@@ -83,6 +93,12 @@ async function main() {
       const lines = Array.from({ length: FIXTURE_LINES }, (_, index) => `line ${index + 1} of ${relative} benchmark fixture`);
       await writeFile(abs, `${lines.join('\n')}\n`, 'utf8');
     }
+    execFileSync('git', ['init', '-q'], { cwd: dir });
+    execFileSync('git', ['config', 'user.name', 'Benchmark Fixture'], { cwd: dir });
+    execFileSync('git', ['config', 'user.email', 'benchmark@example.invalid'], { cwd: dir });
+    execFileSync('git', ['config', 'core.autocrlf', 'false'], { cwd: dir });
+    execFileSync('git', ['add', '-A'], { cwd: dir });
+    execFileSync('git', ['commit', '-q', '-m', 'benchmark fixture'], { cwd: dir });
     const definition = {
       name: 'read',
       description: 'Read a UTF-8 text file',
@@ -90,8 +106,43 @@ async function main() {
       output: { schema: { type: 'object' } },
       host: 'bound',
     };
+    const pwshDefinition = {
+      name: 'pwsh',
+      description: 'Run PowerShell',
+      parameters: {},
+      output: { schema: { type: 'object' } },
+      host: 'bound',
+    };
+    const nativePwsh = async (exec) => {
+      const command = exec.arguments?.command ?? '';
+      const match = /^git log -(\d+) --oneline$/.exec(command);
+      if (!match) {
+        return { isError: true, error: { message: 'unsupported fixture pwsh command' }, content: [] };
+      }
+      try {
+        const { stdout } = await execFileAsync('git', ['-C', dir, 'log', `-${match[1]}`, '--oneline']);
+        return {
+          isError: false,
+          value: {
+            kind: 'foreground',
+            cwd: dir,
+            exitCode: 0,
+            signal: null,
+            timedOut: false,
+            aborted: false,
+            timeoutMs: 3000,
+            stdout: { text: stdout, truncated: false },
+            stderr: { text: '', truncated: false },
+          },
+        };
+      } catch (error) {
+        return { isError: true, error: { message: error.message }, content: [] };
+      }
+    };
     const dispatch = async (index, exec) => {
       if (index >= wrappers.length) {
+        nativeCalls += 1;
+        if (exec.name === 'pwsh') return nativePwsh(exec);
         nativeReads += 1;
         return nativeRead(exec.arguments.file_path, exec.arguments);
       }
@@ -99,10 +150,12 @@ async function main() {
     };
     const tools = {
       get(name) {
-        return name === 'read' ? definition : undefined;
+        if (name === 'read') return definition;
+        if (name === 'pwsh') return pwshDefinition;
+        return undefined;
       },
       getAll() {
-        return [definition];
+        return [definition, pwshDefinition];
       },
       async execute(input) {
         const results = [];
@@ -112,7 +165,7 @@ async function main() {
             callId: call.id,
             id: call.id,
             arguments: JSON.parse(call.arguments),
-            definition: call.name === 'read' ? definition : undefined,
+            definition: call.name === 'read' ? definition : call.name === 'pwsh' ? pwshDefinition : undefined,
             host: undefined,
             agent: input.agent,
             signal: input.signal,
@@ -172,7 +225,7 @@ async function main() {
       prefetchEnabled: true,
       sequenceEnabled: false,
       streamPrefetchEnabled: false,
-      gitPrefetchEnabled: false,
+      gitPrefetchEnabled: true,
       auditFile: '',
     });
     const draftRoute = routes.find((route) => route.path === '/api/speculative/draft');
@@ -181,22 +234,28 @@ async function main() {
 
     const rows = [];
     for (const scenario of selected) {
-      const relativeMatch = scenario.input.match(/[\w./-]+\.(?:json|js|ts|md|txt)/);
+      const isGit = scenario.suite === 'B01';
+      const relativeMatch = isGit ? null : scenario.input.match(/[\w./-]+\.(?:json|js|ts|md|txt)/);
       const relative = relativeMatch ? relativeMatch[0] : null;
-      if (!relative || !FILES.includes(relative)) {
+      const abs = relative ? path.join(dir, relative) : null;
+      const args = isGit
+        ? { description: 'Show recent git commits', command: `git log -${gitLimitFromText(scenario.input)} --oneline` }
+        : { file_path: abs, ...readArgsFromText(scenario.input) };
+      if (!isGit && (!relative || !FILES.includes(relative))) {
         rows.push({ id: scenario.id, suite: scenario.suite, ok: false, skipped: 'path-not-in-fixture' });
         continue;
       }
-      const abs = path.join(dir, relative);
-      const args = readArgsFromText(scenario.input);
       const baselineStart = performance.now();
-      const baseline = await nativeRead(abs, args);
+      const baseline = isGit
+        ? await nativePwsh({ name: 'pwsh', arguments: args })
+        : await nativeRead(abs, args);
       const baselineMs = performance.now() - baselineStart;
 
       const sessionId = `bench-${scenario.id}`;
       const beforeStats = await (await statsRoute.fetch(new Request('http://localhost/api/speculative/stats'))).json();
       const storedBefore = beforeStats.prefetch.stored;
-      const nativeBeforePrefetch = nativeReads;
+      const gitOkBefore = beforeStats.gitPrefetch?.ok ?? 0;
+      const nativeBeforePrefetch = nativeCalls;
       const prefetchStart = performance.now();
       const draftResponse = await draftRoute.fetch(new Request('http://localhost/api/speculative/draft', {
         method: 'POST',
@@ -215,8 +274,11 @@ async function main() {
       const waitStart = Date.now();
       while (Date.now() - waitStart < 2000) {
         waitedStats = await (await statsRoute.fetch(new Request('http://localhost/api/speculative/stats'))).json();
+        const prefetchReady = isGit
+          ? (waitedStats.gitPrefetch?.ok ?? 0) > gitOkBefore
+          : waitedStats.prefetch.stored > storedBefore;
         if (
-          waitedStats.prefetch.stored > storedBefore
+          prefetchReady
           && waitedStats.scheduler
           && waitedStats.scheduler.active === 0
           && waitedStats.scheduler.queued === 0
@@ -231,17 +293,20 @@ async function main() {
         rows.push({ id: scenario.id, suite: scenario.suite, ok: false, skipped: 'prefetch-not-stored', status: draftResponse.status });
         continue;
       }
-      const nativeBeforeFormal = nativeReads;
+      const nativeBeforeFormal = nativeCalls;
       const formalStart = performance.now();
       const formal = await tools.execute({
-        calls: [{ type: 'tool-call', id: `formal-${scenario.id}`, name: 'read', arguments: JSON.stringify({ file_path: abs, ...args }) }],
+        calls: [{ type: 'tool-call', id: `formal-${scenario.id}`, name: isGit ? 'pwsh' : 'read', arguments: JSON.stringify(args) }],
         signal: new AbortController().signal,
         agent: { id: sessionId },
       });
       const speculativeMs = performance.now() - formalStart;
       const result = formal.results[0].result;
-      const ok = result.isError === false && nativeReads === nativeBeforeFormal
-        && JSON.stringify(result.value.lines) === JSON.stringify(baseline.value.lines);
+      const ok = isGit
+        ? result.isError === false && nativeCalls === nativeBeforeFormal
+          && result.value?.stdout?.text === baseline.value?.stdout?.text
+        : result.isError === false && nativeCalls === nativeBeforeFormal
+          && JSON.stringify(result.value.lines) === JSON.stringify(baseline.value.lines);
       rows.push({
         id: scenario.id,
         suite: scenario.suite,
@@ -249,8 +314,9 @@ async function main() {
         baselineMs,
         speculativeMs,
         prefetchMs,
-        prefetchNativeReads: nativeBeforeFormal - nativeBeforePrefetch,
-        extraNativeFormalReads: nativeReads - nativeBeforeFormal,
+        prefetchNativeCalls: nativeBeforeFormal - nativeBeforePrefetch,
+        extraNativeFormalCalls: nativeCalls - nativeBeforeFormal,
+        extraNativeFormalReads: isGit ? 0 : nativeCalls - nativeBeforeFormal,
       });
       for (const listener of listeners.get('agent/disposed') ?? []) {
         try {
@@ -266,6 +332,19 @@ async function main() {
     const deltas = successful.map((row) => row.baselineMs - row.speculativeMs);
     const speedups = successful.map((row) => row.baselineMs / row.speculativeMs);
     const skipped = scenarios.filter((scenario) => !SUPPORTED_SUITES.has(scenario.suite));
+    const bySuite = {};
+    for (const suite of [...new Set(rows.map((row) => row.suite))]) {
+      const suiteRows = rows.filter((row) => row.suite === suite && typeof row.baselineMs === 'number');
+      const suiteOk = suiteRows.filter((row) => row.ok);
+      bySuite[suite] = {
+        executed: suiteRows.length,
+        successful: suiteOk.length,
+        baselineFormalMs: summarize(suiteOk.map((row) => row.baselineMs)),
+        speculativeFormalMs: summarize(suiteOk.map((row) => row.speculativeMs)),
+        prefetchToStoredMs: summarize(suiteOk.map((row) => row.prefetchMs)),
+        speedupMedian: Number((quantile([...suiteOk].map((row) => row.baselineMs).sort((a, b) => a - b), 0.5) / quantile([...suiteOk].map((row) => row.speculativeMs).sort((a, b) => a - b), 0.5)).toFixed(4)),
+      };
+    }
     const report = {
       schemaVersion: 1,
       kind: 'paired-inprocess-pilot',
@@ -286,7 +365,9 @@ async function main() {
         speedup: summarize(speedups),
         taskSuccess: successful.length / Math.max(1, executed.length),
         extraNativeFormalReads: successful.reduce((sum, row) => sum + row.extraNativeFormalReads, 0),
+        extraNativeFormalCalls: successful.reduce((sum, row) => sum + row.extraNativeFormalCalls, 0),
       },
+      bySuite,
       rows,
     };
     const here = path.dirname(fileURLToPath(import.meta.url));
@@ -299,6 +380,14 @@ async function main() {
       executedScenarios: report.executedScenarios,
       successfulScenarios: report.successfulScenarios,
       metrics: report.metrics,
+      bySuite: Object.fromEntries(Object.entries(report.bySuite).map(([suite, value]) => [suite, {
+        executed: value.executed,
+        successful: value.successful,
+        baselineMedianMs: value.baselineFormalMs.medianMs,
+        speculativeMedianMs: value.speculativeFormalMs.medianMs,
+        prefetchMedianMs: value.prefetchToStoredMs.medianMs,
+        speedupMedian: value.speedupMedian,
+      }])),
       reportPath,
     }, null, 2));
   } finally {
