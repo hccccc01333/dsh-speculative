@@ -73,6 +73,7 @@ async function main() {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'dsh-paired-'));
   const wrappers = [];
   const routes = [];
+  const listeners = new Map();
   let nativeReads = 0;
 
   try {
@@ -152,7 +153,12 @@ async function main() {
         return undefined;
       },
       on(name, listener) {
-        if (name === 'tools/execute') wrappers.push(listener);
+        if (name === 'tools/execute') {
+          wrappers.push(listener);
+        } else {
+          if (!listeners.has(name)) listeners.set(name, []);
+          listeners.get(name).push(listener);
+        }
         return () => {};
       },
       effect(fn) {
@@ -209,7 +215,12 @@ async function main() {
       const waitStart = Date.now();
       while (Date.now() - waitStart < 2000) {
         waitedStats = await (await statsRoute.fetch(new Request('http://localhost/api/speculative/stats'))).json();
-        if (waitedStats.prefetch.stored > storedBefore) {
+        if (
+          waitedStats.prefetch.stored > storedBefore
+          && waitedStats.scheduler
+          && waitedStats.scheduler.active === 0
+          && waitedStats.scheduler.queued === 0
+        ) {
           stored = true;
           break;
         }
@@ -241,6 +252,13 @@ async function main() {
         prefetchNativeReads: nativeBeforeFormal - nativeBeforePrefetch,
         extraNativeFormalReads: nativeReads - nativeBeforeFormal,
       });
+      for (const listener of listeners.get('agent/disposed') ?? []) {
+        try {
+          listener({ agent: { id: sessionId } });
+        } catch {
+          // Cleanup observers must not stop the benchmark.
+        }
+      }
     }
 
     const executed = rows.filter((row) => typeof row.baselineMs === 'number');

@@ -46,6 +46,13 @@ interface InternalTransaction {
 
 function cloneValue<T>(value: T): T {
   if (value === undefined) return value;
+  if (typeof structuredClone === 'function') {
+    try {
+      return structuredClone(value);
+    } catch {
+      // Fall through to the JSON clone for non-structured-cloneable values.
+    }
+  }
   try {
     return JSON.parse(JSON.stringify(value)) as T;
   } catch {
