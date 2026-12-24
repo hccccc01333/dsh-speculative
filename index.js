@@ -144,6 +144,11 @@ export function apply(ctx, rawConfig) {
   const searchReuse = createSearchReuseCache({ ttlMs: 3000, maxEntries: 64 });
   let dropPrefetchedCache = null;
   const lastPlainRevision = new Map();
+  const applyRollback = (failure, sessionId) => {
+    const action = rollbackAction(failure);
+    if (action.dropPrefetchedCache) dropPrefetchedCache?.(sessionId);
+    return action;
+  };
   const unsubscribeTransactions = interactionBus.subscribe((event) => {
     try {
       const payload = event.payload ?? {};
@@ -157,22 +162,22 @@ export function apply(ctx, rawConfig) {
               // A rawPhase transition on the same final revision must not supersede the staged results it is about to submit.
               lastPlainRevision.set(event.sessionId, event.revision);
             } else {
-              dropPrefetchedCache?.(event.sessionId);
+              applyRollback('user-changed-intent', event.sessionId);
               lastPlainRevision.set(event.sessionId, event.revision);
               transactions.begin({ sessionId: event.sessionId, revision: event.revision, taskIds: [] });
             }
           } else {
-            dropPrefetchedCache?.(event.sessionId);
+            applyRollback('draft-cancelled', event.sessionId);
             lastPlainRevision.delete(event.sessionId);
             transactions.abortBySession(event.sessionId, 'empty-draft');
           }
         } else if (payload.rawPhase !== 'submitting' && payload.rawPhase !== 'sending') {
-          dropPrefetchedCache?.(event.sessionId);
+          applyRollback('user-changed-intent', event.sessionId);
           lastPlainRevision.delete(event.sessionId);
           transactions.abortBySession(event.sessionId, 'phase-busy');
         }
       } else if (event.type === 'draft.cancelled') {
-        if (rollbackAction('draft-cancelled').dropPrefetchedCache) dropPrefetchedCache?.(event.sessionId);
+        applyRollback('draft-cancelled', event.sessionId);
         lastPlainRevision.delete(event.sessionId);
         transactions.abortBySession(event.sessionId, 'draft-cancelled');
       } else if (event.type === 'draft.submitted') {
@@ -206,6 +211,13 @@ export function apply(ctx, rawConfig) {
               return { pattern: meta.pattern };
             })
             .filter(Boolean);
+          const stagedPreviews = staged
+            .map((item) => {
+              const meta = item.meta && typeof item.meta === 'object' ? item.meta : null;
+              if (!meta || meta.kind !== 'tool.preview' || typeof meta.tool !== 'string' || !meta.args || typeof meta.args !== 'object' || Array.isArray(meta.args)) return null;
+              return { tool: meta.tool, args: meta.args };
+            })
+            .filter(Boolean);
           const verdict = validateFinalIntent({
             transaction: tx,
             expectedRevision: lastPlainRevision.get(event.sessionId) ?? tx.revision,
@@ -216,6 +228,7 @@ export function apply(ctx, rawConfig) {
             stagedReads,
             stagedGitLogs,
             stagedSearches,
+            stagedPreviews,
           });
           if (verdict.allowed) {
             transactions.validate(tx.id, { currentRevision: tx.revision, allowed: true });
@@ -226,7 +239,10 @@ export function apply(ctx, rawConfig) {
               }
             }
           } else {
-            if (rollbackAction('final-intent-mismatch').dropPrefetchedCache) dropPrefetchedCache?.(event.sessionId);
+            const failure = verdict.reason === 'stale-submission' || verdict.reason === 'transaction-revision-mismatch'
+              ? 'stale-revision'
+              : 'final-intent-mismatch';
+            applyRollback(failure, event.sessionId);
             transactions.abort(tx.id, verdict.reason);
           }
         }

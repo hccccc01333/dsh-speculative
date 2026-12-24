@@ -3,6 +3,7 @@ import type { ToolAuthorizationDecision } from './read-only-registry.ts';
 import { AsyncScheduler } from './scheduler.ts';
 import type { JobPriority } from './scheduler.ts';
 import { speculation } from '../prefetch.js';
+import { SideEffectBoundary } from '../verification/rollback.ts';
 
 export interface DshToolDescriptor {
   readonly name: string;
@@ -48,6 +49,7 @@ export class DshToolAdapter {
   #defaultAgent: unknown;
   #environmentVersion: string | (() => string | Promise<string>) | undefined;
   #scheduler: AsyncScheduler | undefined;
+  #boundary = new SideEffectBoundary();
   #priority: JobPriority;
   #schedulerCost: number;
   #schedulerTimeoutMs: number | undefined;
@@ -118,6 +120,11 @@ export class DshToolAdapter {
     if (!signal || typeof signal.aborted !== 'boolean') throw new TypeError('AbortSignal required');
     if (signal.aborted) throw new Error('tool execution aborted');
     if (!request || typeof request.name !== 'string' || request.name.length === 0) throw new TypeError('tool request name required');
+    if (!this.#boundary.isReadOnly(request.name)) {
+      const error = new Error(`tool not authorized: ${request.name}: shell-or-write-tool-denied (WRITE_SIDE_EFFECT_BLOCKED)`);
+      (error as Error & { code?: string }).code = 'WRITE_SIDE_EFFECT_BLOCKED';
+      throw error;
+    }
     const args = request.arguments && typeof request.arguments === 'object' && !Array.isArray(request.arguments)
       ? request.arguments
       : {};

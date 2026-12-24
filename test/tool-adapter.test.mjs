@@ -99,7 +99,7 @@ test('tool adapter lists descriptors, authorizes availability and executes a gua
 
   await assert.rejects(
     adapter.execute({ name: 'write', arguments: { file_path: 'x' } }, controller.signal),
-    /tool not authorized: write: shell-or-write-tool-denied/,
+    (error) => error.code === 'WRITE_SIDE_EFFECT_BLOCKED' && /tool not authorized: write: shell-or-write-tool-denied/.test(error.message),
   );
   assert.equal(executeCalls, 2);
   const aborted = new AbortController();

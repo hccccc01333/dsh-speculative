@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { validateFinalIntent } from '../src/verification/final-intent.ts';
 
-const allowed = ['workspace.resolve', 'files.list', 'git.log', 'file.read', 'files.search'];
+const allowed = ['workspace.resolve', 'files.list', 'git.log', 'git.status', 'git.diff', 'git.show', 'file.read', 'files.search'];
 const base = {
   transaction: { id: 'tx-1', status: 'open', revision: 4 },
   expectedRevision: 4,
@@ -61,6 +61,21 @@ test('final intent validator accepts supported staged intent and rejects stale o
   assert.equal(validateFinalIntent({ ...base, intent: { ...searchIntent, arguments: {} }, stagedSearches }).reason, 'object-mismatch:no-final-search-pattern');
   assert.equal(validateFinalIntent({ ...base, intent: { ...searchIntent, candidateTools: ['file.read'] }, stagedSearches }).reason, 'object-mismatch:missing-search-capability');
   assert.equal(validateFinalIntent({ ...base, intent: { ...searchIntent, arguments: { pattern: 'todo' } }, stagedSearches }).allowed, true);
+  const listIntent = { candidateTools: ['files.list'], confidence: 0.5, arguments: {}, negations: [], authorization: 'read-only' };
+  assert.equal(validateFinalIntent({ ...base, intent: listIntent, stagedPreviews: [{ tool: 'files.list', args: {} }] }).allowed, true);
+  assert.equal(validateFinalIntent({ ...base, intent: { ...listIntent, candidateTools: ['file.read'] }, stagedPreviews: [{ tool: 'git.diff', args: {} }] }).reason, 'object-mismatch:missing-preview-capability:git.diff');
+  const globIntent = { candidateTools: ['files.search'], confidence: 0.5, arguments: { query: '**/*.ts' }, negations: [], authorization: 'read-only' };
+  assert.equal(validateFinalIntent({ ...base, intent: globIntent, stagedPreviews: [{ tool: 'glob', args: { pattern: '**/*.ts' } }] }).allowed, true);
+  assert.equal(validateFinalIntent({ ...base, intent: { ...globIntent, arguments: { query: '*.js' } }, stagedPreviews: [{ tool: 'glob', args: { pattern: '**/*.ts' } }] }).reason, 'object-mismatch:preview-args:glob');
+  assert.equal(validateFinalIntent({ ...base, intent: { ...globIntent, arguments: {} }, stagedPreviews: [{ tool: 'glob', args: { pattern: '**/*.ts' } }] }).reason, 'object-mismatch:no-final-search-pattern');
+  assert.equal(validateFinalIntent({ ...base, intent: globIntent, stagedPreviews: [{ tool: 'unknown.tool', args: {} }] }).reason, 'unsupported-preview:unknown.tool');
+  const diffIntent = { candidateTools: ['git.diff'], confidence: 0.6, arguments: {}, negations: ['不用查看差异'], authorization: 'read-only' };
+  assert.equal(validateFinalIntent({ ...base, intent: diffIntent }).reason, 'negated-capability:git.diff');
+  assert.equal(validateFinalIntent({ ...base, intent: { ...diffIntent, negations: [] }, stagedPreviews: [{ tool: 'git.diff', args: {} }] }).allowed, true);
+  const statusIntent = { candidateTools: ['git.status'], confidence: 0.6, arguments: {}, negations: [], authorization: 'read-only' };
+  assert.equal(validateFinalIntent({ ...base, intent: statusIntent, stagedPreviews: [{ tool: 'git.status', args: {} }] }).allowed, true);
+  const showIntent = { candidateTools: ['git.show'], confidence: 0.6, arguments: {}, negations: [], authorization: 'read-only' };
+  assert.equal(validateFinalIntent({ ...base, intent: showIntent, stagedPreviews: [{ tool: 'git.show', args: {} }] }).allowed, true);
 });
 
 test('final intent validator allows commits without staged results and requires complete inputs', () => {

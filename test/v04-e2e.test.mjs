@@ -311,4 +311,18 @@ test('V0.4 demo: unsent draft prefetches a read through the scheduler; formal re
     }
     assert.equal(auxiliaryCalls[toolName], before + 1, `${toolName} should auto-execute once for ${text}`);
   }
+  const submitAux = await draftRoute.fetch(new Request('http://localhost/api/speculative/draft', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ sessionId: 's1', instanceId: 'tab', revision: 8, phase: 'plain', rawPhase: 'submitting', text: 'git show' }),
+  }));
+  assert.equal(submitAux.status, 200);
+  let auxCommitted;
+  const auxCommitStarted = Date.now();
+  while (Date.now() - auxCommitStarted < 1000) {
+    auxCommitted = await (await statsRoute.fetch(new Request('http://localhost/api/speculative/stats'))).json();
+    if (auxCommitted.transactions.committed >= 2) break;
+    await sleep(5);
+  }
+  assert.ok(auxCommitted.transactions.committed >= 2, 'staged git.show preview should be covered by final intent and commit');
 });

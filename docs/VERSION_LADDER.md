@@ -7,7 +7,7 @@ Policy adopted 2026-12-24 after operator feedback: iterate one version at a time
 - `package.json` is **`0.4.0-dev`** (unreleased).
 - **0.4.0-dev was earned** by completing the V0.4 exit checklist below after freezing `0.3.0-dev` as the previous baseline.
 - `0.1.0-dev`, `0.2.0-dev`, `0.3.0-dev` were reached during earlier rapid iteration that bundled groundwork from several phases. Those commits remain in history for traceability; this policy does not retroactively relabel them as clean milestone releases, and no tags/releases were created for them.
-- **Freeze for next step:** `0.4.0-dev` now contains only V0.4 completion plus prerequisite fixes. Work on **0.5.0-dev** starts next; do not add V0.5+ features to 0.4.0-dev.
+- **Next step in progress:** `0.5.0-dev` is being developed on main while package version still reads `0.4.0-dev` (the last earned version); the version bump happens only when the V0.5 exit checklist passes. Do not bundle 0.6+ work.
 
 ## Rules
 
@@ -25,7 +25,7 @@ Policy adopted 2026-12-24 after operator feedback: iterate one version at a time
 | 0.2.0-dev | V0.2 multi-strategy prediction | Predictor protocol/engine, Rule/History/Sequence/Semantic/Trajectory, hashed SQLite history, outcome feedback | Historical baseline landed; LLM/calibration deferred |
 | 0.3.0-dev | V0.3 planning + execution baseline | TaskGraph/PlanCoordinator, scheduler, registry/adapter, gitHead fast path, transaction/search groundwork | Frozen prior baseline |
 | **0.4.0-dev** | **V0.4 tool execution/cache** | V0.4 completion: guarded grep auto execution + committed exact-pattern reuse behind opt-in TTL, auxiliary read-only auto execution, V0.4 e2e tests | **CURRENT — exit checklist complete (below), 128 tests pass** |
-| **0.5.0-dev** | **V0.5 dynamic correction/transactions** | **Only V0.5:** exact arg/negation/permission equivalence for non-read tools, full `committedResults` consumption for read/git/search, complete rollback application + write-side-effect boundary, real submit→reuse transcript | **NEXT — not started; do not bundle 0.6+** |
+| **0.5.0-dev** | **V0.5 dynamic correction/transactions** | **Only V0.5:** exact arg/negation/permission equivalence for non-read tools, full `committedResults` consumption for read/git/search, complete rollback application + write-side-effect boundary, real submit→reuse transcript | **IN PROGRESS (version not bumped yet):** staged previews for glob/files.list/git.status/diff/show validated in final-intent (pattern/missing-capability/negation), `SideEffectBoundary` now used by `DshToolAdapter`, rollback helper wired to draft change/cancel/busy/empty/stale-final paths. Remaining: read/git committedResults consumption, remaining failure mappings, live/beyond-in-process submit→reuse transcript. Keep package `0.4.0-dev` until exit. |
 | 0.6.0-dev | V0.6 asynchronous predictive interaction | Generic inference-time prediction, independent tool classes, interactive preemption priority, cross-turn prediction | Queued |
 | 0.7.0-dev | V0.7 advanced prediction | Trajectory parameter/dependency patterns, real semantic retrieval beyond lexical, budgeted SpecBox prewarm, shared trajectory nodes | Queued |
 | 0.8.0-dev | V0.8 adaptive/cost | Real token/cost accounting, LinUCB-equivalent or justified alternative, full A0–A5 incl. model-assisted A4, long-run reward evaluation | Queued |

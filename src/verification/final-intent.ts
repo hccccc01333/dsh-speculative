@@ -12,6 +12,7 @@ export interface FinalIntentValidationInput {
   readonly stagedReads?: readonly StagedReadRange[];
   readonly stagedGitLogs?: readonly StagedGitLogRange[];
   readonly stagedSearches?: readonly StagedSearchRange[];
+  readonly stagedPreviews?: readonly StagedToolPreview[];
 }
 
 export interface StagedReadRange {
@@ -26,6 +27,11 @@ export interface StagedGitLogRange {
 
 export interface StagedSearchRange {
   readonly pattern: string;
+}
+
+export interface StagedToolPreview {
+  readonly tool: string;
+  readonly args: Readonly<Record<string, unknown>>;
 }
 
 export interface FinalIntentValidationResult {
@@ -84,8 +90,11 @@ export function validateFinalIntent(input: FinalIntentValidationInput): FinalInt
   const negationPatterns: Readonly<Record<string, RegExp>> = {
     'file.read': /读取|查看文件|读文件|分析代码/,
     'files.search': /搜索|查找|检索/,
-    'files.list': /列出|文件列表|目录列表/,
-    'git.log': /提交历史|查看提交|git\s*log/i,
+  'files.list': /列出|文件列表|目录列表/,
+  'git.log': /提交历史|查看提交|git\s*log/i,
+  'git.status': /工作区状态|查看状态|git\s*status/i,
+  'git.diff': /查看差异|代码差异|git\s*diff/i,
+  'git.show': /查看提交详情|git\s*show/i,
   };
   const negatedConflicts: string[] = [];
   for (const capability of candidates) {
@@ -144,6 +153,30 @@ export function validateFinalIntent(input: FinalIntentValidationInput): FinalInt
     if (requested === null) return { allowed: false, reason: 'object-mismatch:no-final-search-pattern' };
     const covering = stagedSearches.some((search) => typeof search.pattern === 'string' && search.pattern.trim().toLowerCase() === requested);
     if (!covering) return { allowed: false, reason: 'object-mismatch:search-pattern' };
+  }
+  const stagedPreviews = Array.isArray(input.stagedPreviews) ? input.stagedPreviews : [];
+  if (input.stagedCount > 0 && stagedPreviews.length > 0) {
+    for (const preview of stagedPreviews) {
+      const tool = typeof preview?.tool === 'string' ? preview.tool : '';
+      const capability = tool === 'glob' ? 'files.search' : tool;
+      if (!['glob', 'files.list', 'git.status', 'git.diff', 'git.show'].includes(tool)) {
+        return { allowed: false, reason: 'unsupported-preview:' + tool };
+      }
+      if (!candidates.includes(capability)) {
+        return { allowed: false, reason: 'object-mismatch:missing-preview-capability:' + tool };
+      }
+      if (tool === 'glob') {
+        const requested = typeof intentArgs.query === 'string' && intentArgs.query.trim().length > 0
+          ? intentArgs.query.trim()
+          : typeof intentArgs.pattern === 'string' && intentArgs.pattern.trim().length > 0
+            ? intentArgs.pattern.trim()
+            : null;
+        if (requested === null) return { allowed: false, reason: 'object-mismatch:no-final-search-pattern' };
+        if (typeof preview.args?.pattern !== 'string' || preview.args.pattern !== requested) {
+          return { allowed: false, reason: 'object-mismatch:preview-args:glob' };
+        }
+      }
+    }
   }
   if (input.stagedCount > 0) {
     if (candidates.length === 0) return { allowed: false, reason: 'no-supported-final-intent' };
