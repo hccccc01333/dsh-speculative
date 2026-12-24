@@ -8,6 +8,7 @@ export function createGitPrefetcher({
   getAgent,
   workingDirectory,
   audit = () => {},
+  onStored = () => {},
   timeoutMs = 3000,
   now = () => Date.now(),
   gitHeadFn = gitHead,
@@ -53,13 +54,13 @@ export function createGitPrefetcher({
       },
       { once: true },
     );
-    void run(sessionId, agent, signal, controller, requestedLimit).catch(() => {
+    void run(sessionId, agent, signal, controller, requestedLimit, snapshot).catch(() => {
       const current = active.get(sessionId);
       if (current && current.controller === controller) active.delete(sessionId);
     });
   }
 
-  async function run(sessionId, agent, signal, controller, limit) {
+  async function run(sessionId, agent, signal, controller, limit, snapshot) {
     const startedAt = now();
     let cwd = null;
     const finish = () => {
@@ -162,6 +163,13 @@ export function createGitPrefetcher({
       return;
     }
     const result = batch?.results?.[0]?.result;
+    if (result && result.isError === false && typeof onStored === 'function') {
+      try {
+        await onStored({ agent, snapshot, limit, result });
+      } catch {
+        // Staging a git prefetch result is best-effort and never changes tool output.
+      }
+    }
     report({
       event: 'git-prefetch',
       outcome: result && result.isError === false ? 'ok' : 'failed',

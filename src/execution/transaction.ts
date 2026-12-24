@@ -14,6 +14,7 @@ export interface StagedResult {
   readonly taskId: string;
   readonly value: unknown;
   readonly storedAt: number;
+  readonly meta?: unknown;
 }
 
 export interface TransactionValidationContext {
@@ -149,14 +150,24 @@ export class TransactionManager {
     return latest ? this.#snapshot(latest) : null;
   }
 
-  stageResult(id: string, taskId: string, value: unknown): StagedResult {
+  stageResult(id: string, taskId: string, value: unknown, meta?: unknown): StagedResult {
     const tx = this.#require(id);
     if (tx.status !== 'open') throw new Error(`transaction is not open: ${tx.status}`);
     if (typeof taskId !== 'string' || taskId.length === 0) throw new TypeError('taskId required');
     if (!tx.taskIds.includes(taskId)) throw new Error(`task is not part of transaction: ${taskId}`);
-    const stored: StagedResult = Object.freeze({ taskId, value: cloneValue(value), storedAt: this.#now() });
+    const stored: StagedResult = Object.freeze({
+      taskId,
+      value: cloneValue(value),
+      storedAt: this.#now(),
+      ...(meta === undefined ? {} : { meta: cloneValue(meta) }),
+    });
     tx.staged.set(taskId, stored);
-    return { taskId: stored.taskId, value: cloneValue(stored.value), storedAt: stored.storedAt };
+    return {
+      taskId: stored.taskId,
+      value: cloneValue(stored.value),
+      storedAt: stored.storedAt,
+      ...(stored.meta === undefined ? {} : { meta: cloneValue(stored.meta) }),
+    };
   }
 
   beginValidation(id: string): SpeculativeTransaction {
@@ -216,6 +227,7 @@ export class TransactionManager {
       taskId: item.taskId,
       value: cloneValue(item.value),
       storedAt: item.storedAt,
+      ...(item.meta === undefined ? {} : { meta: cloneValue(item.meta) }),
     }));
   }
 
@@ -227,6 +239,7 @@ export class TransactionManager {
       taskId: item.taskId,
       value: cloneValue(item.value),
       storedAt: item.storedAt,
+      ...(item.meta === undefined ? {} : { meta: cloneValue(item.meta) }),
     }));
   }
 

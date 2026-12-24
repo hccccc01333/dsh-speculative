@@ -173,6 +173,15 @@ export function apply(ctx, rawConfig) {
               };
             })
             .filter(Boolean);
+          const stagedGitLogs = staged
+            .map((item) => {
+              const value = item.value && typeof item.value === 'object' ? item.value : null;
+              const meta = item.meta && typeof item.meta === 'object' ? item.meta : null;
+              if (!value || !value.stdout || typeof value.stdout.text !== 'string') return null;
+              if (!meta || meta.kind !== 'git.log' || !Number.isInteger(meta.limit)) return null;
+              return { limit: meta.limit };
+            })
+            .filter(Boolean);
           const verdict = validateFinalIntent({
             transaction: tx,
             expectedRevision: lastPlainRevision.get(event.sessionId) ?? tx.revision,
@@ -181,6 +190,7 @@ export function apply(ctx, rawConfig) {
             stagedCount: staged.length,
             allowedCapabilities: FINAL_INTENT_CAPABILITIES,
             stagedReads,
+            stagedGitLogs,
           });
           if (verdict.allowed) {
             transactions.validate(tx.id, { currentRevision: tx.revision, allowed: true });
@@ -469,6 +479,15 @@ export function apply(ctx, rawConfig) {
         getAgent: (sessionId) => agents?.get?.(sessionId),
         workingDirectory,
         audit: (event) => audit({ ...event, source: 'git' }),
+        onStored: async ({ agent, snapshot, limit, result }) => {
+          const sessionId = agent?.id;
+          if (typeof sessionId !== 'string' || !snapshot) return;
+          const tx = transactions.openForSession(sessionId);
+          if (!tx || tx.revision !== snapshot.revision) return;
+          const taskId = taskIdFor('git.log', { limit });
+          transactions.registerTasks(tx.id, [taskId]);
+          transactions.stageResult(tx.id, taskId, result?.value, { kind: 'git.log', limit });
+        },
         timeoutMs: config.prefetchTimeoutMs
       });
     }

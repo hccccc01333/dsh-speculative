@@ -139,6 +139,12 @@ This changelog covers the current 0.1.0-dev development line and the earlier 0.2
 
 - `AsyncScheduler` accepts optional `historyLimit` (default 32) and records `{sequence, priority, durationMs, outcome}` for terminated jobs in `stats().recent`; no ids/paths/arguments. `test/scheduler.test.mjs` checks recent summaries after FIFO completion. `client.js` adds a **Recent scheduler jobs** table (latest 8) sourced from `stats.scheduler.recent`; `test/client.test.mjs` checks the heading. Full suite **126 tests**. Still missing: cumulative time-series charts/time-saved aggregates, detailed per-task breakdown and live browser verification.
 
+### Added: git.log staged result metadata and limit equivalence
+
+- `TransactionManager.stageResult` accepts optional cloned/frozen `meta`; `stagedResults`/`committedResults` expose it without changing callers that omit it.
+- `src/git-prefetch.js` accepts `onStored({agent,snapshot,limit,result})`; `index.js` stages successful git-log prefetch values into the open transaction for the same revision with `{kind:'git.log', limit}` under `taskIdFor('git.log',{limit})`.
+- `validateFinalIntent` accepts `stagedGitLogs` and rejects a final git.log request whose limit (default 20) exceeds every staged git.log limit with `range-mismatch:git-log-limit`; final limit ≤ staged limit is supported. Tests cover 30 vs 20, 10 vs 20, default 20 vs 10/20, and git prefetch onStored details. Full suite **126 tests**. Still missing: exact parameter/authority equivalence for other non-read tools, formal committedResults consumption, full write rollback.
+
 ### Added: V0.2/V0.7 predictor integration
 
 - `src/prediction/semantic-predictor.ts`: local lexical-semantic precursor ranking recent read paths by token overlap; emits typed `read` candidates with `file_path`; no model/network/embedding claims.

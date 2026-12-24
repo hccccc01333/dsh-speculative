@@ -10,12 +10,17 @@ export interface FinalIntentValidationInput {
   readonly stagedCount: number;
   readonly allowedCapabilities: readonly string[];
   readonly stagedReads?: readonly StagedReadRange[];
+  readonly stagedGitLogs?: readonly StagedGitLogRange[];
 }
 
 export interface StagedReadRange {
   readonly path: string;
   readonly offset: number;
   readonly lines: number;
+}
+
+export interface StagedGitLogRange {
+  readonly limit: number;
 }
 
 export interface FinalIntentValidationResult {
@@ -114,6 +119,12 @@ export function validateFinalIntent(input: FinalIntentValidationInput): FinalInt
       && (requestedEnd === Infinity ? read.offset + read.lines - 1 >= requestedOffset : read.offset + read.lines - 1 >= requestedEnd),
     );
     if (!covering) return { allowed: false, reason: 'range-mismatch' };
+  }
+  const stagedGitLogs = Array.isArray(input.stagedGitLogs) ? input.stagedGitLogs : [];
+  if (input.stagedCount > 0 && stagedGitLogs.length > 0 && candidates.includes('git.log')) {
+    const requestedLimit = Number.isInteger(intentArgs.limit) && Number(intentArgs.limit) >= 1 ? Number(intentArgs.limit) : 20;
+    const covering = stagedGitLogs.some((log) => Number.isInteger(log.limit) && log.limit >= requestedLimit);
+    if (!covering) return { allowed: false, reason: 'range-mismatch:git-log-limit' };
   }
   if (input.stagedCount > 0) {
     if (candidates.length === 0) return { allowed: false, reason: 'no-supported-final-intent' };

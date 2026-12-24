@@ -64,11 +64,13 @@ test('git.log candidates prefetch through pwsh without log or toolStep', async (
     },
   };
   const audit = [];
+  const staged = [];
   const prefetcher = createGitPrefetcher({
     tools,
     getAgent: () => ({ id: 's1' }),
     workingDirectory: { ensure: async () => dir },
     audit: (event) => audit.push(event),
+    onStored: (detail) => staged.push(detail),
     timeoutMs: 1000,
     gitHeadFn: async () => 'a'.repeat(40),
   });
@@ -143,12 +145,14 @@ test('git prefetch can run on the shared background scheduler with speculation p
     },
   };
   const audit = [];
+  const staged = [];
   const prefetcher = createGitPrefetcher({
     tools,
     scheduler,
     getAgent: () => ({ id: 's1' }),
     workingDirectory: { ensure: async () => dir },
     audit: (event) => audit.push(event),
+    onStored: (detail) => staged.push(detail),
     timeoutMs: 1000,
     gitHeadFn: async () => 'a'.repeat(40),
   });
@@ -162,4 +166,8 @@ test('git prefetch can run on the shared background scheduler with speculation p
   assert.equal(storeSeen?.allows({ name: 'pwsh', arguments: { command: 'git log -20 --oneline' } }), true);
   assert.equal(scheduler.stats().submitted, 1);
   assert.equal(scheduler.stats().completed, 1);
+  assert.equal(staged.length, 1);
+  assert.equal(staged[0].limit, 20);
+  assert.equal(staged[0].snapshot.revision, 1);
+  assert.equal(staged[0].result.isError, false);
 });
