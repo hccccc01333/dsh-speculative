@@ -161,5 +161,14 @@ test('ngram adapter maps token predictions and runtime wires rule/history/sequen
   assert.equal(runtime.stats().predictions, 1);
   assert.equal(runtime.stats().candidates, candidates.length);
   assert.equal(runtime.stats().history, 'memory');
+  assert.equal(runtime.recordOutcome('s1', 'read', true), 1);
+  assert.equal(runtime.stats().outcomes.accepted, 1);
+  assert.equal(runtime.recordOutcome('s1', 'read', true), 0);
+  await runtime.predict({ sessionId: 's1', revision: 5, text: '帮我检查 src/a.js' });
+  assert.equal(runtime.recordOutcome('s1', 'read', false), 1);
+  assert.equal(runtime.stats().outcomes.rejected, 1);
+  await runtime.predict({ sessionId: 's1', revision: 6, text: '帮我检查 src/a.js' });
+  runtime.clearSession('s1');
+  assert.equal(runtime.recordOutcome('s1', 'read', true), 0);
   runtime.close();
 });

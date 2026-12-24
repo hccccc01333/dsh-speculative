@@ -14,11 +14,14 @@ export interface PredictionRuntimeOptions {
 
 export interface PredictionRuntime {
   predict(context: PredictionContext): Promise<readonly PredictionCandidate[]>;
+  recordOutcome(sessionId: string, toolName: string, ok: boolean): number;
+  clearSession(sessionId: string): void;
   stats(): Readonly<{
     predictors: readonly string[];
     predictions: number;
     candidates: number;
     errors: number;
+    outcomes: Readonly<{ accepted: number; rejected: number }>;
     history: 'sqlite' | 'memory';
   }>;
   close(): void;
@@ -62,7 +65,10 @@ export function createPredictionRuntime(options: PredictionRuntimeOptions = {}):
     }
   }
   const counters = { predictions: 0, candidates: 0, errors: 0 };
+  const outcomes = { accepted: 0, rejected: 0 };
   const store = history;
+  const pending = new Map<string, { contextText: string; candidates: PredictionCandidate[] }>();
+  const maxPending = 64;
 
   return {
     async predict(context: PredictionContext): Promise<readonly PredictionCandidate[]> {
@@ -70,11 +76,54 @@ export function createPredictionRuntime(options: PredictionRuntimeOptions = {}):
       try {
         const results = await engine.predict(context, new AbortController().signal);
         counters.candidates += results.length;
+        if (results.length > 0 && typeof context?.sessionId === 'string' && context.sessionId.length > 0) {
+          pending.delete(context.sessionId);
+          pending.set(context.sessionId, {
+            contextText: context.text ?? '',
+            candidates: [...results],
+          });
+          while (pending.size > maxPending) {
+            const oldest = pending.keys().next().value;
+            if (typeof oldest !== 'string') break;
+            pending.delete(oldest);
+          }
+        }
         return results;
       } catch {
         counters.errors += 1;
         return [];
       }
+    },
+    recordOutcome(sessionId: string, toolName: string, ok: boolean): number {
+      if (typeof sessionId !== 'string' || sessionId.length === 0 || typeof toolName !== 'string') return 0;
+      const entry = pending.get(sessionId);
+      if (!entry) return 0;
+      const index = entry.candidates.findIndex((candidate) => candidate.toolName === toolName);
+      if (index < 0) return 0;
+      const candidate = entry.candidates[index];
+      try {
+        store.record({
+          sessionId,
+          contextText: entry.contextText,
+          predictorId: candidate.source,
+          toolName,
+          confidence: candidate.confidence,
+          accepted: ok === true,
+          latencySavedMs: null,
+          extraCost: candidate.estimatedCost,
+          createdAt: Date.now(),
+        });
+      } catch {
+        return 0;
+      }
+      entry.candidates.splice(index, 1);
+      if (entry.candidates.length === 0) pending.delete(sessionId);
+      if (ok === true) outcomes.accepted += 1;
+      else outcomes.rejected += 1;
+      return 1;
+    },
+    clearSession(sessionId: string): void {
+      pending.delete(sessionId);
     },
     stats() {
       return {
@@ -82,6 +131,7 @@ export function createPredictionRuntime(options: PredictionRuntimeOptions = {}):
         predictions: counters.predictions,
         candidates: counters.candidates,
         errors: counters.errors,
+        outcomes: { accepted: outcomes.accepted, rejected: outcomes.rejected },
         history: persistent ? 'sqlite' as const : 'memory' as const,
       };
     },

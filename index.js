@@ -116,9 +116,16 @@ export function apply(ctx, rawConfig) {
   ctx.on('session/created', (session) => interactionLifecycle.onSession(session, 'created'));
   ctx.on('session/disposed', (session) => interactionLifecycle.onSession(session, 'disposed'));
   ctx.on('agent/status', (payload) => interactionLifecycle.onAgentStatus(payload));
+  let predictionRuntime = null;
   ctx.on(
     'tools/execute',
-    createToolInteractionObserver({ bus: interactionBus, revisions: interactionRevisions })
+    createToolInteractionObserver({
+      bus: interactionBus,
+      revisions: interactionRevisions,
+      onToolFinished: (sessionId, toolName, ok) => {
+        predictionRuntime?.recordOutcome(sessionId, toolName, ok);
+      }
+    })
   );
 
   const store = new ReuseStore({
@@ -163,7 +170,6 @@ export function apply(ctx, rawConfig) {
     minCount: config.sequenceMinCount,
     minConfidence: config.sequenceMinConfidence
   });
-  let predictionRuntime = null;
   try {
     predictionRuntime = createPredictionRuntime({
       filePath: config.auditFile.length > 0
@@ -582,6 +588,7 @@ export function apply(ctx, rawConfig) {
     store.dropAgent(agent.id);
     commandStore?.dropAgent(agent.id);
     feedback.delete(agent.id);
+    predictionRuntime?.clearSession(agent.id);
     interactionLifecycle.onAgentDisposed(agent);
     interactionRevisions.clear(agent.id);
   });

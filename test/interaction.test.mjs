@@ -157,7 +157,12 @@ test('tool observer emits started/finished for formal calls only and preserves r
   const bus = new InteractionEventBus({ now: () => ++clock });
   const manager = new InteractionRevisionManager({ bus });
   manager.observe({ sessionId: 's1', revision: 3, phase: 'plain', text: '帮我看看这个项目最近的提交' });
-  const observe = createToolInteractionObserver({ bus, revisions: manager });
+  const outcomes = [];
+  const observe = createToolInteractionObserver({
+    bus,
+    revisions: manager,
+    onToolFinished: (sessionId, toolName, ok) => outcomes.push({ sessionId, toolName, ok }),
+  });
 
   const start = bus.count('s1');
   const result = await observe(
@@ -171,6 +176,7 @@ test('tool observer emits started/finished for formal calls only and preserves r
   assert.equal(events[0].payload.callId, 'call-1');
   assert.equal(events[0].revision, 3);
   assert.equal(events[1].payload.ok, true);
+  assert.deepEqual(outcomes, [{ sessionId: 's1', toolName: 'read', ok: true }]);
 
   const beforeError = bus.count('s1');
   await assert.rejects(
@@ -184,6 +190,7 @@ test('tool observer emits started/finished for formal calls only and preserves r
   assert.deepEqual(events.map((event) => event.type), ['tool.started', 'tool.finished']);
   assert.equal(events[1].payload.ok, false);
   assert.equal(events[1].payload.error, 'TypeError');
+  assert.deepEqual(outcomes[1], { sessionId: 's1', toolName: 'pwsh', ok: false });
 
   const beforeSpeculation = bus.count('s1');
   let nextCalls = 0;
@@ -195,6 +202,7 @@ test('tool observer emits started/finished for formal calls only and preserves r
   );
   assert.equal(nextCalls, 1);
   assert.equal(bus.count('s1'), beforeSpeculation);
+  assert.equal(outcomes.length, 2);
 });
 
 test('lifecycle observer maps session and agent status transitions', () => {
