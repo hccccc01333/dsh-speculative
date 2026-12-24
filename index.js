@@ -203,6 +203,7 @@ export function apply(ctx, rawConfig) {
       audit,
       maxPerDraft: config.maxPrefetch,
       timeoutMs: config.prefetchTimeoutMs,
+      versionProbe: fsVersion,
       candidateWeight: (candidate, snapshot) =>
         (typeof candidate.confidence === 'number' ? candidate.confidence : 0) *
         feedback.weight(candidate.source ?? 'rule', snapshot?.sessionId),
@@ -217,6 +218,7 @@ export function apply(ctx, rawConfig) {
         audit: (event) => audit({ ...event, source: 'sequence' }),
         maxPerDraft: 1,
         timeoutMs: config.prefetchTimeoutMs,
+        versionProbe: fsVersion,
         candidateWeight: (candidate, snapshot) =>
           (typeof candidate.confidence === 'number' ? candidate.confidence : 0) *
           feedback.weight(candidate.source ?? 'sequence', snapshot?.sessionId),
@@ -232,6 +234,7 @@ export function apply(ctx, rawConfig) {
         audit: (event) => audit({ ...event, source: 'stream' }),
         maxPerDraft: 1,
         timeoutMs: config.prefetchTimeoutMs,
+        versionProbe: fsVersion,
         candidateWeight: (candidate, snapshot) =>
           (typeof candidate.confidence === 'number' ? candidate.confidence : 0) *
           feedback.weight(candidate.source ?? 'stream', snapshot?.sessionId),

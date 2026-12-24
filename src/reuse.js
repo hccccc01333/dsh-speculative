@@ -345,14 +345,26 @@ export function createReuseService({
     return result;
   }
 
-  async function recordResult({ agent, definition, args, result, signal, source = null }) {
+  async function recordResult({
+    agent,
+    definition,
+    args,
+    result,
+    signal,
+    source = null,
+    beforeVersion = null,
+    beforeStat = null,
+  }) {
     const agentId = agent?.id;
     if (typeof agentId !== 'string' || agentId.length === 0) return false;
     if (!definition || definition.name !== 'read') return false;
     if (!isReadArgs(args) || !path.isAbsolute(args.file_path)) return false;
     const schemaId = definitionFingerprint(definition);
     try {
-      return await remember({ agent, signal }, args, schemaId, agentId, result, false, source);
+      return await remember({ agent, signal }, args, schemaId, agentId, result, false, source, {
+        beforeVersion,
+        beforeStat,
+      });
     } catch {
       return false;
     }

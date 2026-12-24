@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import path from 'node:path';
-import { realpath } from 'node:fs/promises';
+import { realpath, stat as fsStat } from 'node:fs/promises';
 import { sha256Text } from './hash.js';
 
 export const speculation = new AsyncLocalStorage();
@@ -56,6 +56,7 @@ export function createPrefetcher({
   now = () => Date.now(),
   allows = (exec) => exec.name === 'read',
   realpathFn = realpath,
+  versionProbe,
   candidateWeight = (candidate) =>
     typeof candidate.confidence === 'number' ? candidate.confidence : 0,
   minWeightedConfidence = 0,
@@ -72,6 +73,16 @@ export function createPrefetcher({
     cancelled: 0,
     error: 0,
   };
+
+  async function statGuard(filePath) {
+    try {
+      const info = await fsStat(filePath);
+      if (!info.isFile()) return null;
+      return { size: info.size, mtimeMs: info.mtimeMs, ctimeMs: info.ctimeMs };
+    } catch {
+      return null;
+    }
+  }
 
   function report(event) {
     if (event && typeof event.outcome === 'string' && Object.hasOwn(counters, event.outcome)) {
@@ -212,6 +223,27 @@ export function createPrefetcher({
       return;
     }
 
+    const guards = [];
+    for (const { absolute } of readable) {
+      let beforeVersion = null;
+      let beforeStat = null;
+      if (typeof versionProbe === 'function') {
+        try {
+          const probed = await versionProbe(agent, absolute, signal);
+          if (typeof probed === 'string' && probed.length > 0) beforeVersion = probed;
+        } catch {
+          beforeVersion = null;
+        }
+      }
+      if (beforeVersion === null) beforeStat = await statGuard(absolute);
+      guards.push({ beforeVersion, beforeStat });
+    }
+    if (controller.signal.aborted || signal.aborted) {
+      report({ event: 'prefetch', outcome: 'stale', ms: now() - startedAt });
+      finish(jobKey, controller);
+      return;
+    }
+
     const calls = readable.map(({ absolute }) => ({
       type: 'tool-call',
       id: `spec_read_${++sequence}_${Date.now()}`,
@@ -262,6 +294,8 @@ export function createPrefetcher({
           result: item.result,
           signal,
           source: readable[index].target.source ?? null,
+          beforeVersion: guards[index]?.beforeVersion ?? null,
+          beforeStat: guards[index]?.beforeStat ?? null,
         });
       } catch {
         stored = false;

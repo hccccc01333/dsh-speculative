@@ -127,16 +127,18 @@ draft text.
     audit/stats shapes unchanged, and never alters the tool result. A rejected store
     increments neither `reuse.stores` nor `reuse.entries`; ordinary lookup/miss
     accounting still applies.
-- Prefetch writes through `recordResult` have no pre-read guard. They still compare
-  a non-null after-read provider/stat baseline with the post-digest sample and reject
-  on a mismatch, so changes from read completion through digest are checked. A change
-  during the prefetched read itself is not covered by that guarantee. When provider
-  versions are unavailable, the stat guard detects only `size`, `mtimeMs`, and
-  `ctimeMs` changes; it is not a content proof. These guards narrow the race window
-  but do not claim to eliminate all filesystem TOCTOU; changes after hit verification
-  remain outside the guarantee. Provider FsVersion is DSH's filesystem stale-guard
-  contract, not a content-hash proof; a provider returning an erroneous or stale
-  version is a DSH fs contract issue. Multiple candidates for one canonical path
+- File-prefetch jobs also sample a pre-read guard before `tools.execute`: the
+  prefetcher probes `versionProbe(agent, absolute, signal)` first, or falls back to a
+  regular-file `{ size, mtimeMs, ctimeMs }` stat for each readable target, then passes
+  `{ beforeVersion, beforeStat }` to `recordResult`, which forwards them to `remember`.
+  A detected provider-version or stat change during the prefetched read or digest
+  rejects the cache store (prefetcher outcome `skipped`) without altering the read
+  result. When provider versions are unavailable, the stat guard detects only `size`,
+  `mtimeMs`, and `ctimeMs` changes; it is not a content proof. These guards narrow the
+  race window but do not claim to eliminate all filesystem TOCTOU; changes after hit
+  verification remain outside the guarantee. Provider FsVersion is DSH's filesystem
+  stale-guard contract, not a content-hash proof; a provider returning an erroneous or
+  stale version is a DSH fs contract issue. Multiple candidates for one canonical path
   share one provider-version read and one fallback digest per lookup via local `Map`s.
 - Cached git-log command results are separate and local-only (`exec.host === undefined`).
   The cache wrapper is created and registered only when both `prefetchEnabled` and
