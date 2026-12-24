@@ -29,6 +29,7 @@ import { taskIdFor } from './src/planning/planner.ts';
 import { buildDiagnostics } from './src/diagnostics.ts';
 import { validateFinalIntent } from './src/verification/final-intent.ts';
 import { AsyncScheduler } from './src/execution/scheduler.ts';
+import { createScheduledToolExecutor } from './src/execution/tool-scheduler.ts';
 
 export const name = 'dsh-speculative';
 export const inject = ['tools'];
@@ -306,6 +307,9 @@ export function apply(ctx, rawConfig) {
   });
   dropPrefetchedCache = service.dropPrefetched;
 
+  prefetchScheduler = new AsyncScheduler({ maxConcurrent: Math.max(2, config.maxPrefetch), maxQueued: 64 });
+  ctx.effect(() => () => prefetchScheduler?.close());
+  ctx.on('tools/execute', createScheduledToolExecutor({ scheduler: prefetchScheduler, priority: 'foreground' }));
   ctx.on('tools/execute', (exec, next) => service.handle(exec, next));
 
   let gitService = null;
@@ -330,8 +334,6 @@ export function apply(ctx, rawConfig) {
   let drafts = null;
   if (config.prefetchEnabled) {
     const readOnlyRegistry = new ReadOnlyToolRegistry();
-    prefetchScheduler = new AsyncScheduler({ maxConcurrent: Math.max(1, config.maxPrefetch), maxQueued: 64 });
-    ctx.effect(() => () => prefetchScheduler?.close());
     const readToolAdapter = new DshToolAdapter({
       tools: ctx.tools,
       registry: readOnlyRegistry,

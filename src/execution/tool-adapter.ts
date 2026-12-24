@@ -2,6 +2,7 @@ import { ReadOnlyToolRegistry } from './read-only-registry.ts';
 import type { ToolAuthorizationDecision } from './read-only-registry.ts';
 import { AsyncScheduler } from './scheduler.ts';
 import type { JobPriority } from './scheduler.ts';
+import { speculation } from '../prefetch.js';
 
 export interface DshToolDescriptor {
   readonly name: string;
@@ -125,6 +126,7 @@ export class DshToolAdapter {
     if (!decision.allowed) throw new Error(`tool not authorized: ${request.name}: ${decision.reason}`);
 
     const callId = `spec_${++this.#sequence}_${Date.now()}`;
+    const activeSpeculation = speculation.getStore();
     const batch: Record<string, unknown> = {
       calls: [{
         type: 'tool-call',
@@ -148,7 +150,10 @@ export class DshToolAdapter {
         const executionSignal = typeof AbortSignal.any === 'function'
           ? AbortSignal.any([signal, jobSignal])
           : signal;
-        return this.#tools.execute({ ...batch, signal: executionSignal });
+        const executeBatch = () => this.#tools.execute({ ...batch, signal: executionSignal });
+        return activeSpeculation
+          ? speculation.run(activeSpeculation, executeBatch)
+          : executeBatch();
       },
     });
   }

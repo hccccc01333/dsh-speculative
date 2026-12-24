@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { ReadOnlyToolRegistry } from '../src/execution/read-only-registry.ts';
 import { DshToolAdapter } from '../src/execution/tool-adapter.ts';
 import { AsyncScheduler } from '../src/execution/scheduler.ts';
+import { speculation } from '../src/prefetch.js';
 
 test('read-only registry allows explicit safe tools and denies unknown, shell and write tools', () => {
   const registry = new ReadOnlyToolRegistry();
@@ -43,12 +44,14 @@ test('tool adapter lists descriptors, authorizes availability and executes a gua
     },
     get(name) {
       if (name === 'read') return { name: 'read', description: 'Read a file', parameters: { required: ['file_path'] } };
+      if (name === 'grep') return { name: 'grep', description: 'Search text', parameters: { required: ['pattern'] } };
       if (name === 'pwsh') return { name: 'pwsh', description: 'Run shell', parameters: { required: ['command'] } };
       throw new Error('not found');
     },
     getAll() {
       return [
         { name: 'read', description: 'Read a file', parameters: { required: ['file_path'] } },
+        { name: 'grep', description: 'Search text', parameters: { required: ['pattern'] } },
         { name: 'pwsh', description: 'Run shell', parameters: { required: ['command'] } },
       ];
     },
@@ -61,8 +64,8 @@ test('tool adapter lists descriptors, authorizes availability and executes a gua
   });
 
   const descriptors = await adapter.listTools();
-  assert.deepEqual(descriptors.map((item) => item.name), ['pwsh', 'read']);
-  assert.deepEqual(descriptors[1].requiredSlots, ['file_path']);
+  assert.deepEqual(descriptors.map((item) => item.name), ['grep', 'pwsh', 'read']);
+  assert.deepEqual(descriptors.find((item) => item.name === 'read').requiredSlots, ['file_path']);
   const decision = await adapter.authorize({ name: 'read', arguments: { file_path: 'src/a.js' } });
   assert.equal(decision.allowed, true);
   assert.equal(decision.reason, 'read-only-allowlist');
@@ -88,12 +91,17 @@ test('tool adapter lists descriptors, authorizes availability and executes a gua
   assert.equal(captured.agent.id, 'agent-1');
   assert.equal(captured.log, undefined);
   assert.equal(captured.signal, controller.signal);
+  const grepResult = await adapter.execute({ name: 'grep', arguments: { pattern: 'TODO' } }, controller.signal);
+  assert.equal(grepResult.results[0].result.isError, false);
+  assert.equal(captured.calls[0].name, 'grep');
+  assert.equal(captured.calls[0].arguments, '{"pattern":"TODO"}');
+  assert.equal(executeCalls, 2);
 
   await assert.rejects(
     adapter.execute({ name: 'write', arguments: { file_path: 'x' } }, controller.signal),
     /tool not authorized: write: shell-or-write-tool-denied/,
   );
-  assert.equal(executeCalls, 1);
+  assert.equal(executeCalls, 2);
   const aborted = new AbortController();
   aborted.abort();
   await assert.rejects(adapter.execute({ name: 'read', arguments: { file_path: 'x' } }, aborted.signal), /aborted/);
@@ -120,12 +128,15 @@ test('tool adapter can queue guarded execution on the async scheduler', async ()
     },
     async execute(batch) {
       assert.equal(batch.signal.aborted, false);
+      assert.equal(speculation.getStore()?.agentId, 'a1');
       return { results: [{ callId: batch.calls[0].id, result: { isError: false, value: { ok: true } } }] };
     },
   };
   const registry = new ReadOnlyToolRegistry();
   const adapter = new DshToolAdapter({ tools, registry, scheduler, priority: 'background' });
-  const pending = adapter.execute({ name: 'read', arguments: { file_path: 'src/a.js' } }, new AbortController().signal);
+  const pending = speculation.run({ agentId: 'a1', allows: () => true }, () =>
+    adapter.execute({ name: 'read', arguments: { file_path: 'src/a.js' } }, new AbortController().signal),
+  );
   await new Promise((resolve) => setTimeout(resolve, 15));
   assert.equal(scheduler.stats().queued, 1);
   assert.equal(scheduler.stats().active, 1);

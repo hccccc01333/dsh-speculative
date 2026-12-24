@@ -1,0 +1,160 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { apply } from '../index.js';
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+test('V0.4 demo: unsent draft prefetches a read through the scheduler; formal read reuses it without a native call', async (t) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'dsh-v04-e2e-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'demo.txt');
+  await writeFile(file, 'alpha\nbeta\ngamma');
+
+  const definition = {
+    name: 'read',
+    description: 'Read a UTF-8 text file',
+    parameters: {
+      file_path: { type: 'string', required: true },
+      offset: { type: 'number' },
+      limit: { type: 'number' },
+    },
+    output: { schema: { type: 'object' } },
+    host: 'bound',
+  };
+
+  const wrappers = [];
+  const routes = [];
+  let nativeReads = 0;
+  let batches = 0;
+  const ctx = {
+    tools: null,
+    get(name) {
+      if (name === 'workingDirectory') return { ensure: async () => dir };
+      if (name === 'agents') return { get: (id) => (id === 's1' ? { id: 's1' } : undefined) };
+      if (name === 'connection') {
+        return {
+          fetch: {
+            register(route) {
+              routes.push(route);
+              return () => {};
+            },
+          },
+        };
+      }
+      return undefined;
+    },
+    on(name, listener) {
+      if (name === 'tools/execute') wrappers.push(listener);
+      return () => {};
+    },
+    effect(fn) {
+      fn();
+      return () => {};
+    },
+  };
+
+  const nativeRead = async (exec) => {
+    nativeReads += 1;
+    const text = 'alpha\nbeta\ngamma';
+    const all = text.split('\n');
+    const start = exec.arguments.offset ?? 1;
+    const limit = exec.arguments.limit ?? all.length;
+    const lines = all.slice(start - 1, start - 1 + limit).map((line, index) => ({ number: start + index, text: line }));
+    return {
+      isError: false,
+      value: { path: file, offset: start, lines, totalLines: all.length },
+      content: [{ type: 'text', text: lines.map((line) => `${line.number}: ${line.text}`).join('\n') }],
+      meta: { path: file, offset: start, lines, totalLines: all.length },
+    };
+  };
+
+  const dispatch = async (index, exec) => {
+    if (index >= wrappers.length) return nativeRead(exec);
+    return wrappers[index](exec, () => dispatch(index + 1, exec));
+  };
+
+  const tools = {
+    get(name) {
+      return name === 'read' ? definition : undefined;
+    },
+    getAll() {
+      return [definition];
+    },
+    async execute(input) {
+      batches += 1;
+      const results = [];
+      for (const call of input.calls) {
+        const exec = {
+          name: call.name,
+          callId: call.id,
+          id: call.id,
+          arguments: JSON.parse(call.arguments),
+          definition: call.name === 'read' ? definition : undefined,
+          host: undefined,
+          agent: input.agent,
+          signal: input.signal,
+        };
+        results.push({ callId: call.id, result: await dispatch(0, exec) });
+      }
+      return { results, additionalContexts: [], concluded: false };
+    },
+  };
+  ctx.tools = tools;
+
+  apply(ctx, {
+    enabled: true,
+    draftEnabled: true,
+    prefetchEnabled: true,
+    sequenceEnabled: false,
+    streamPrefetchEnabled: false,
+    gitPrefetchEnabled: false,
+    auditFile: '',
+  });
+  const draftRoute = routes.find((route) => route.path === '/api/speculative/draft');
+  const statsRoute = routes.find((route) => route.path === '/api/speculative/stats');
+  assert.ok(draftRoute);
+  assert.ok(statsRoute);
+
+  const response = await draftRoute.fetch(new Request('http://localhost/api/speculative/draft', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      sessionId: 's1',
+      instanceId: 'tab',
+      revision: 1,
+      phase: 'plain',
+      rawPhase: 'plain',
+      text: `帮我看看 ${file} 这个文件`,
+    }),
+  }));
+  assert.equal(response.status, 200);
+
+  const started = Date.now();
+  let stats;
+  while (Date.now() - started < 2000) {
+    stats = await (await statsRoute.fetch(new Request('http://localhost/api/speculative/stats'))).json();
+    if (stats.prefetch.stored >= 1 && stats.scheduler.completed >= 1) break;
+    await sleep(10);
+  }
+  assert.ok(stats.prefetch.stored >= 1, 'prefetch did not store a result');
+  assert.ok(nativeReads >= 1);
+  const nativeBeforeFormal = nativeReads;
+
+  const formal = await tools.execute({
+    calls: [{ type: 'tool-call', id: 'formal-1', name: 'read', arguments: JSON.stringify({ file_path: file }) }],
+    signal: new AbortController().signal,
+    agent: { id: 's1' },
+  });
+  assert.equal(formal.results[0].result.isError, false);
+  assert.deepEqual(formal.results[0].result.value.lines.map((line) => line.text), ['alpha', 'beta', 'gamma']);
+  assert.equal(nativeReads, nativeBeforeFormal, 'formal read should be served from the prefetched cache');
+  assert.equal(batches >= 2, true);
+  const finalStats = await (await statsRoute.fetch(new Request('http://localhost/api/speculative/stats'))).json();
+  assert.ok(finalStats.reuse.exactHits + finalStats.reuse.rangeHits >= 1);
+  assert.ok(finalStats.scheduler.submitted >= 2);
+  assert.ok(finalStats.scheduler.completed >= 2);
+  assert.ok(finalStats.transactions.staged >= 1);
+});
