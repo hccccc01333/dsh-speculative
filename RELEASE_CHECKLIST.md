@@ -21,6 +21,7 @@
 - [x] Provider target identities prevent case-folded path-key collisions from serving another file
 - [x] Newer page instances (`instanceStartedAt`) reject late drafts from older pages (`stale-instance`)
 - [x] Reproducible microbenchmark harness (`node bench/run.mjs`)
+- [x] Deterministic synthetic policy evaluation harness (`node bench/policy.mjs`, docs/POLICY_EVAL.md)
 
 ## Maintainer steps before/after pushing
 

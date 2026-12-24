@@ -19,7 +19,7 @@ Status labels used below:
 | V0.1 | Verified reuse and draft signal | Historical internal baseline; carried into 0.2.0 |
 | V0.2 | 0.2.0 preview | **Complete for the 0.2.0 preview**; not yet published |
 | V0.3 | Intent-graph layer | **Layer complete** |
-| V0.4 | Adaptive prediction and candidate quality | **Partial**; per-session, per-source adaptive feedback weights and a per-session learned file-prefetch threshold (heuristics) are delivered; contextual bandit and candidate-quality evaluation remain planned |
+| V0.4 | Adaptive prediction and candidate quality | **Partial**; per-session, per-source adaptive feedback weights, a per-session learned file-prefetch threshold (heuristics), and a deterministic synthetic policy-evaluation harness are delivered; contextual bandit and real-world quality evaluation remain planned |
 | V0.5 | Operator surface and observability | **Partial**; raw stats, compact status indicator, and read-only Plugins dashboard tab; charts/history, persistent metrics, and controls planned |
 | V0.6 | Streaming-aware prefetch | **Prerequisite complete**; remainder planned |
 | V0.7 | Broader read-only planning | **Planned**; whitelisted git-log prefetch is a separate shipped precursor, not completion |
@@ -100,7 +100,7 @@ Not part of the completed layer: graph scheduling, execution of planned tasks, l
 
 ## V0.4 — Adaptive prediction and candidate quality (partial)
 
-**Status:** Partial; per-session, per-source adaptive feedback weights and the per-session learned file-prefetch threshold (heuristics) are implemented, while contextual bandit and candidate-quality evaluation remain planned.
+**Status:** Partial; per-session, per-source adaptive feedback weights, the per-session learned file-prefetch threshold (heuristics), and a synthetic policy-evaluation harness (`bench/policy.mjs`, `docs/POLICY_EVAL.md`) are implemented, while contextual bandit and real-world candidate-quality evaluation remain planned.
 
 Implemented subset in 0.2.0:
 
@@ -114,6 +114,7 @@ Implemented subset in 0.2.0:
 - `createReuseService` callbacks `onHit(source, sessionId)`/`onStore(source, sessionId)` and `createGitReuseService` callbacks `onHit('git', agentId)`/`onStore('git', agentId)`: prefetched successful writes (including git command stores from the template-built git prefetcher) and non-speculative real exact/range or git command-cache hits update the addressed session's feedback bucket. Speculative hits do not, ordinary real read writes have no source, callback errors are swallowed, and `agent/disposed` calls `feedback.delete(agent.id)`.
 - Weighted file-prefetch selection and per-session learned threshold: draft, sequence, and stream prefetchers compute `confidence * feedback.weight(candidate.source ?? default, snapshot?.sessionId)` and use `minWeightedConfidence: (snapshot) => feedback.threshold(snapshot?.sessionId)`. `createPrefetcher` accepts a number or `(snapshot) => number`, defaults `minWeightedConfidence` to `0`, resolves the configured value on every `schedule`, and treats any non-number/non-finite result as `0`. `schedule` validates a non-empty snapshot session, cancels the prior job for its key, invokes `candidateWeight(candidate, snapshot)`, filters `weight >= threshold`, sorts descending by weighted confidence, and then slices to `maxPerDraft`/`maxPrefetch`. For each session, `threshold` sums `stored` and `hits` across all sources in its bucket, computes `precision = (hits + 1) / (stored + 2)`, and applies `round3(clamp(0.35 + (0.5 - precision) * 0.3, 0.2, 0.5))`: no data is `0.35`, sustained hits loosen toward `0.2`, and persistent misses tighten toward `0.5`. Evicting/deleting/disposing the bucket resets the next threshold lookup to `0.35`. Candidate confidence values and draft responses are unchanged; weighting and thresholding affect only which file-prefetch candidates are selected and their order within the scheduling session. Git prefetch does not receive or apply them, though git stores/hits contribute to the session precision aggregate.
 - `GET /api/speculative/stats` reports top-level `feedback` with `stored`, `hits`, `score`, and `weight` aggregated across active session buckets by source, rounded to three decimals for the latter two, without paths, draft text, commands, session identifiers, or thresholds. Recomputing from summed counts means aggregate score/weight can differ from any single session's values; evicted and disposed sessions are excluded.
+- `bench/policy.mjs` runs a seeded synthetic candidate stream through the real `FeedbackStore` adaptive policy and a fixed-threshold static baseline; `docs/POLICY_EVAL.md` records the scenario, one 4000-round output, and interpretation limits. It is a policy-evaluation tool, not a DSH or end-to-end performance measurement; its numbers depend on the deliberately constructed scenario.
 
 Prerequisite note: the whitelisted git-log cache/prefetch, the status indicator, and the read-only dashboard tab are deterministic 0.2.0 additions, not evidence of a contextual bandit, candidate-quality model, or guaranteed policy. Git prefetch is selected by candidate capability and its command is built from a fixed template with a parsed integer limit (1–50, default 20); it is not candidate-weighted and does not receive `candidateWeight` or `minWeightedConfidence`, does not consult `feedback.weight('git', sessionId)` or `feedback.threshold(sessionId)`, and does not score candidate quality. Git command hits/stores are recorded under source `git` in the session bucket and therefore contribute to its cross-source threshold precision used later by file prefetchers, but `gitReuse` and `gitPrefetch` counters are not predictors. The per-session weighting and learned file-prefetch threshold are smoothed heuristics, not a validated probability model or an optimal policy; n-gram admission settings (`sequenceMinCount`, `sequenceMinConfidence`, `ngramOrder`) and graph probabilities remain static.
 
@@ -124,7 +125,7 @@ Planned remainder (not implemented):
 - Candidate-quality learning across rule, history, n-gram, and stream features beyond source-level weights, and any adaptive adjustment to intent-graph branch/task probabilities.
 - Richer context features beyond tool-name/read-path tokens.
 - Further metadata bounds: adding a separate numeric cap to per-session stream job-key registries. Attempt-end cleanup, per-attempt call caps, disposal, and n-gram context-total pruning are implemented in 0.2.0; no fixed per-session stream job-key cap exists yet.
-- Reproducible quality evaluation tooling for prediction precision and wasted-prefetch rates; no such evaluation or performance claims are included in 0.2.0.
+- Real-world candidate-quality evaluation for prediction precision and wasted-prefetch rates beyond the deterministic synthetic policy harness (`bench/policy.mjs`) and local microbenchmarks; no user-level or performance claims are made.
 
 ## V0.5 — Operator surface and observability (partial)
 

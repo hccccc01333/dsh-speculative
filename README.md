@@ -247,6 +247,8 @@ With `prefetchEnabled` and `streamPrefetchEnabled` true, the Host listens to `ag
 
 Feedback is an in-memory heuristic smoothing ratio and learned admission threshold, not a validated probabilistic model, a guaranteed online-learning policy, or a claim of optimal selection. With few samples in a session its weight is close to neutral and its threshold stays near the no-data value `0.35`. Repeated hits raise a source's weight in that session and push the session's cross-source precision up, which lowers the threshold toward `0.2` and lets more candidates through; repeated stores without hits lower source weights and push precision down, which raises the threshold toward `0.5` and filters more candidates at their original confidence. Session buckets and their derived thresholds persist only for the lifetime of one Host plugin instance, are not written to audit or any file, and reset on Host restart or plugin reload. An `agent/disposed` event calls `feedback.delete(agent.id)`, so that session's feedback and threshold state are removed and no longer contribute to aggregate stats or later scheduling; another session's counters are unaffected. See [Known limits and non-goals](#known-limits-and-non-goals).
 
+`bench/policy.mjs` is a deterministic synthetic evaluation that runs a fixed-threshold static baseline and the real `FeedbackStore` adaptive policy over a seeded candidate stream. Its scenario, one recorded run, and interpretation limits are in [docs/POLICY_EVAL.md](docs/POLICY_EVAL.md). It is a policy-evaluation harness, not a DSH, real-user, or end-to-end performance measurement.
+
 ### Stats endpoint
 
 When the Host connection exposes `connection.fetch.register`, `GET /api/speculative/stats` returns a same-origin JSON snapshot with `Cache-Control: no-store`. It contains aggregate data only:
@@ -365,6 +367,7 @@ The 0.2.0 suite contains 74 tests, including dedicated `fs-version` hit verifica
 - [docs/DETAIL.md](docs/DETAIL.md) — behavioral and wire-level reference for reuse decisions, git command grammar/cache, draft payloads, adaptive feedback, prefetch outcomes, prediction, streaming extraction, status indicator, dashboard tab, and audit events.
 - [docs/ROADMAP.md](docs/ROADMAP.md) — V0.0–V1.0 milestones with current progress and remaining boundaries.
 - [docs/BENCHMARKS.md](docs/BENCHMARKS.md) — reproducible local microbenchmark instructions, sample output, and interpretation limits.
+- [docs/POLICY_EVAL.md](docs/POLICY_EVAL.md) — synthetic adaptive-policy evaluation, scenario, one recorded result, and limits.
 - [CHANGELOG.md](CHANGELOG.md) — 0.2.0 preview contents and known boundaries.
 - [CONTRIBUTING.md](CONTRIBUTING.md) — development, tests, documentation, and review expectations.
 - [SECURITY.md](SECURITY.md) — private vulnerability reporting and the security model in brief.
