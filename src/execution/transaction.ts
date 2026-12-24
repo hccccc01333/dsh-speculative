@@ -123,6 +123,25 @@ export class TransactionManager {
     return tx;
   }
 
+  registerTasks(id: string, taskIds: readonly string[]): SpeculativeTransaction {
+    const tx = this.#require(id);
+    if (tx.status !== 'open' && tx.status !== 'validating') {
+      throw new Error(`transaction cannot register tasks: ${tx.status}`);
+    }
+    for (const taskId of taskIds ?? []) {
+      if (typeof taskId === 'string' && taskId.length > 0 && !tx.taskIds.includes(taskId)) tx.taskIds.push(taskId);
+    }
+    return this.#snapshot(tx);
+  }
+
+  openForSession(sessionId: string): SpeculativeTransaction | null {
+    let latest: InternalTransaction | null = null;
+    for (const tx of this.#transactions.values()) {
+      if (tx.sessionId === sessionId && (tx.status === 'open' || tx.status === 'validating')) latest = tx;
+    }
+    return latest ? this.#snapshot(latest) : null;
+  }
+
   stageResult(id: string, taskId: string, value: unknown): StagedResult {
     const tx = this.#require(id);
     if (tx.status !== 'open') throw new Error(`transaction is not open: ${tx.status}`);

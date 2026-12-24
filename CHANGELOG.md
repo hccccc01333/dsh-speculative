@@ -50,6 +50,10 @@ This changelog covers the current 0.1.0-dev development line and the earlier 0.2
 - `src/execution/transaction.ts`: `TransactionManager` with `open/validating/committed/aborted` states; `begin` supersedes older open transactions per session; `stageResult` only while open and for declared task ids; `beginValidation`/`validate(context)`/`commit`; abort on revision mismatch or rejected validation; `abort`, `abortBySession`, `clearSession`, bounded retention, cloned staged/committed result reads and `stats()`.
 - `test/transaction.test.mjs`: staged results hidden from `committedResults` until commit; revision supersession; stale-revision abort; rejected validation abort; explicit validating→commit; illegal late staging/commit validation. Remaining V0.5 gaps: production wiring, final-intent validation against real user submission, enqueueing/staging from speculative tasks, rollback table and side-effect isolation.
 
+### Integration: draft lifecycle drives transactions
+
+- `TransactionManager.registerTasks(id, taskIds)` and `openForSession(sessionId)` added. `index.js` subscribes to the interaction bus: plain non-empty `draft.changed` begins a transaction; empty plain drafts, `draft.cancelled` and non-submitting busy phases abort open transactions; `draft.submitted` validates the latest open transaction with `allowed:true` (minimal placeholder for final-intent validation); planning task ids from `PlanCoordinator` are registered; `agent/disposed` clears transactions; `stats.transactions` aggregate counters added. Prefetch results are not yet staged into transactions.
+
 Known boundary in this slice: the published DSH `InputState` has no cursor or IME composition events, so `draft.composition.started/ended` are defined in the protocol but not emitted yet. `workspace.changed` remains reserved; no direct workspace-change hook was verified. All other plan V0.1–V1.0 items remain partial/planned as recorded in `research/` and `docs/ROADMAP.md`.
 
 ## Historical prototype baseline (previously labeled 1.0.0)

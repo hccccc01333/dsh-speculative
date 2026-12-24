@@ -8,6 +8,9 @@ test('transaction stages results and exposes them only after validation commit',
   const tx = manager.begin({ sessionId: 's1', revision: 3, taskIds: ['t1', 't2', 't1'] });
   assert.equal(tx.status, 'open');
   assert.deepEqual(tx.taskIds, ['t1', 't2']);
+  assert.equal(manager.openForSession('s1').id, tx.id);
+  const registered = manager.registerTasks(tx.id, ['t3', 't1']);
+  assert.deepEqual(registered.taskIds, ['t1', 't2', 't3']);
   assert.deepEqual(manager.stagedResults(tx.id), []);
   assert.deepEqual(manager.committedResults(tx.id), []);
 
@@ -25,6 +28,7 @@ test('transaction stages results and exposes them only after validation commit',
   assert.equal(validated.committed, true);
   assert.equal(validated.transaction.status, 'committed');
   assert.equal(manager.committedResults(tx.id).length, 1);
+  assert.equal(manager.openForSession('s1'), null);
   assert.deepEqual(manager.committedResults(tx.id)[0].value, { value: { ok: true } });
   assert.throws(() => manager.stageResult(tx.id, 't2', 2), /not open/);
   assert.throws(() => manager.beginValidation(tx.id), /cannot enter validation/);

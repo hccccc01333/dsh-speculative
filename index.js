@@ -23,6 +23,7 @@ import { createPredictionRuntime } from './src/prediction/runtime.ts';
 import { createPlanningRuntime } from './src/planning/runtime.ts';
 import { ReadOnlyToolRegistry } from './src/execution/read-only-registry.ts';
 import { DshToolAdapter } from './src/execution/tool-adapter.ts';
+import { TransactionManager } from './src/execution/transaction.ts';
 
 export const name = 'dsh-speculative';
 export const inject = ['tools'];
@@ -118,6 +119,31 @@ export function apply(ctx, rawConfig) {
   });
   const planningRuntime = createPlanningRuntime({ maxSessions: config.maxDraftSessions });
   ctx.effect(() => () => planningRuntime.close());
+  const transactions = new TransactionManager({ maxTransactions: config.maxDraftSessions * 2 });
+  const unsubscribeTransactions = interactionBus.subscribe((event) => {
+    try {
+      const payload = event.payload ?? {};
+      if (event.type === 'draft.changed') {
+        if (payload.phase === 'plain') {
+          if (typeof payload.text === 'string' && payload.text.trim().length > 0) {
+            transactions.begin({ sessionId: event.sessionId, revision: event.revision, taskIds: [] });
+          } else {
+            transactions.abortBySession(event.sessionId, 'empty-draft');
+          }
+        } else if (payload.rawPhase !== 'submitting' && payload.rawPhase !== 'sending') {
+          transactions.abortBySession(event.sessionId, 'phase-busy');
+        }
+      } else if (event.type === 'draft.cancelled') {
+        transactions.abortBySession(event.sessionId, 'draft-cancelled');
+      } else if (event.type === 'draft.submitted') {
+        const tx = transactions.openForSession(event.sessionId);
+        if (tx) transactions.validate(tx.id, { currentRevision: tx.revision, allowed: true });
+      }
+    } catch {
+      // Transaction bookkeeping must never alter draft, prefetch or tool behavior.
+    }
+  });
+  ctx.effect(() => () => unsubscribeTransactions());
   ctx.on('session/created', (session) => interactionLifecycle.onSession(session, 'created'));
   ctx.on('session/disposed', (session) => interactionLifecycle.onSession(session, 'disposed'));
   ctx.on('agent/status', (payload) => interactionLifecycle.onAgentStatus(payload));
@@ -512,7 +538,21 @@ export function apply(ctx, rawConfig) {
             revision: snapshot.revision,
             text: snapshot.text
           }).then((results) => {
-            if (results.length > 0) planningRuntime.prepare(snapshot.sessionId, snapshot.revision, results);
+            if (results.length > 0) {
+              const prepared = planningRuntime.prepare(snapshot.sessionId, snapshot.revision, results);
+              if (prepared) {
+                const tx = transactions.openForSession(snapshot.sessionId);
+                if (tx && tx.revision === snapshot.revision) {
+                  const ids = [
+                    ...prepared.diff.addedNodes,
+                    ...prepared.diff.retainedNodes,
+                    ...prepared.diff.changedNodes,
+                    ...prepared.ready,
+                  ].map((node) => node.id);
+                  transactions.registerTasks(tx.id, ids);
+                }
+              }
+            }
           }).catch(() => {});
         }
         if (snapshot.phase === 'plain' && candidates.length > 0) {
@@ -572,6 +612,7 @@ export function apply(ctx, rawConfig) {
       interaction: { sessions: interactionRevisions.size(), events: interactionBus.count() },
       prediction: predictionRuntime ? predictionRuntime.stats() : null,
       planning: planningRuntime.stats(),
+      transactions: transactions.stats(),
       feedback: feedback.stats(),
       prefetch: prefetcher ? prefetcher.stats() : null,
       sequencePrefetch: sequencePrefetcher ? sequencePrefetcher.stats() : null,
@@ -607,6 +648,7 @@ export function apply(ctx, rawConfig) {
     feedback.delete(agent.id);
     predictionRuntime?.clearSession(agent.id);
     planningRuntime.clearSession(agent.id);
+    transactions.clearSession(agent.id);
     interactionLifecycle.onAgentDisposed(agent);
     interactionRevisions.clear(agent.id);
   });
