@@ -28,6 +28,7 @@ import { TransactionManager } from './src/execution/transaction.ts';
 import { taskIdFor } from './src/planning/planner.ts';
 import { buildDiagnostics } from './src/diagnostics.ts';
 import { validateFinalIntent } from './src/verification/final-intent.ts';
+import { rollbackAction } from './src/verification/rollback.ts';
 import { AsyncScheduler } from './src/execution/scheduler.ts';
 import { createScheduledToolExecutor } from './src/execution/tool-scheduler.ts';
 
@@ -151,24 +152,37 @@ export function apply(ctx, rawConfig) {
           transactions.abortBySession(event.sessionId, 'phase-busy');
         }
       } else if (event.type === 'draft.cancelled') {
-        dropPrefetchedCache?.(event.sessionId);
+        if (rollbackAction('draft-cancelled').dropPrefetchedCache) dropPrefetchedCache?.(event.sessionId);
         lastPlainRevision.delete(event.sessionId);
         transactions.abortBySession(event.sessionId, 'draft-cancelled');
       } else if (event.type === 'draft.submitted') {
         const tx = transactions.openForSession(event.sessionId);
         if (tx) {
+          const staged = transactions.stagedResults(tx.id);
+          const stagedReads = staged
+            .map((item) => {
+              const value = item.value && typeof item.value === 'object' ? item.value : null;
+              if (!value || typeof value.path !== 'string' || !Array.isArray(value.lines)) return null;
+              return {
+                path: value.path,
+                offset: Number.isInteger(value.offset) && value.offset >= 1 ? value.offset : 1,
+                lines: value.lines.length,
+              };
+            })
+            .filter(Boolean);
           const verdict = validateFinalIntent({
             transaction: tx,
             expectedRevision: lastPlainRevision.get(event.sessionId) ?? tx.revision,
             submittedRevision: event.revision,
             intent: event.payload?.intent ?? null,
-            stagedCount: transactions.stagedResults(tx.id).length,
+            stagedCount: staged.length,
             allowedCapabilities: FINAL_INTENT_CAPABILITIES,
+            stagedReads,
           });
           if (verdict.allowed) {
             transactions.validate(tx.id, { currentRevision: tx.revision, allowed: true });
           } else {
-            dropPrefetchedCache?.(event.sessionId);
+            if (rollbackAction('final-intent-mismatch').dropPrefetchedCache) dropPrefetchedCache?.(event.sessionId);
             transactions.abort(tx.id, verdict.reason);
           }
         }
@@ -308,7 +322,7 @@ export function apply(ctx, rawConfig) {
   dropPrefetchedCache = service.dropPrefetched;
 
   prefetchScheduler = new AsyncScheduler({ maxConcurrent: Math.max(2, config.maxPrefetch), maxQueued: 64 });
-  ctx.effect(() => () => prefetchScheduler?.close());
+  ctx.effect(() => () => prefetchScheduler?.close('plugin disposed', { abortActive: false }));
   ctx.on('tools/execute', createScheduledToolExecutor({ scheduler: prefetchScheduler, priority: 'foreground' }));
   ctx.on('tools/execute', (exec, next) => service.handle(exec, next));
 

@@ -168,3 +168,24 @@ test('scheduler handles timeout, cancel, queue capacity and close', async () => 
   assert.equal(scheduler.stats().active, 0);
   assert.equal(scheduler.stats().queued, 0);
 });
+
+test('graceful close rejects queued work but lets an active job settle', async () => {
+  const scheduler = new AsyncScheduler({ maxConcurrent: 1 });
+  let release;
+  const active = scheduler.submit({ id: 'active', run: () => new Promise((resolve) => { release = resolve; }) });
+  await tick();
+  const queued = scheduler.submit({ id: 'queued', run: async () => 'never' });
+  const queuedRejected = assert.rejects(queued, /plugin disposed/);
+  scheduler.close('plugin disposed', { abortActive: false });
+  await queuedRejected;
+  let activeSettled = false;
+  active.then(() => { activeSettled = true; });
+  await tick();
+  assert.equal(activeSettled, false);
+  assert.equal(scheduler.stats().active, 1);
+  release('finished');
+  assert.equal(await active, 'finished');
+  await scheduler.drain();
+  assert.equal(scheduler.stats().active, 0);
+  assert.equal(scheduler.stats().queued, 0);
+});

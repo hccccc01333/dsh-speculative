@@ -27,6 +27,23 @@ test('final intent validator accepts supported staged intent and rejects stale o
   assert.equal(validateFinalIntent({ ...base, intent: { candidateTools: [], confidence: 0.2 } }).reason, 'no-supported-final-intent');
   assert.equal(validateFinalIntent({ ...base, intent: { candidateTools: ['file.read'], confidence: 0 } }).reason, 'ambiguous-final-intent');
   assert.equal(validateFinalIntent({ ...base, intent: null }).reason, 'missing-final-intent');
+
+  const readIntent = {
+    candidateTools: ['file.read'],
+    confidence: 0.7,
+    arguments: { paths: ['src/a.js'], offset: 10, limit: 20 },
+    negations: [],
+    authorization: 'read-only',
+  };
+  const stagedReads = [{ path: 'D:\\proj\\src\\a.js', offset: 1, lines: 100 }];
+  const matched = validateFinalIntent({ ...base, intent: readIntent, stagedReads });
+  assert.equal(matched.allowed, true);
+  assert.equal(matched.reason, 'final-intent-supported');
+  assert.equal(validateFinalIntent({ ...base, intent: readIntent, stagedReads: [{ path: 'D:\\proj\\src\\b.js', offset: 1, lines: 100 }] }).reason, 'object-mismatch');
+  assert.equal(validateFinalIntent({ ...base, intent: { ...readIntent, arguments: {} }, stagedReads }).reason, 'object-mismatch:no-final-paths');
+  assert.equal(validateFinalIntent({ ...base, intent: readIntent, stagedReads: [{ path: 'D:\\proj\\src\\a.js', offset: 1, lines: 15 }] }).reason, 'range-mismatch');
+  assert.equal(validateFinalIntent({ ...base, intent: { ...readIntent, arguments: { paths: ['src/a.js'] }, negations: ['不用分析代码'] }, stagedReads }).reason, 'negated-capability:file.read');
+  assert.equal(validateFinalIntent({ ...base, intent: { ...readIntent, authorization: 'unknown' }, stagedReads }).reason, 'authorization-not-read-only');
 });
 
 test('final intent validator allows commits without staged results and requires complete inputs', () => {

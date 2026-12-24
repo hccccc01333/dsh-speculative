@@ -104,6 +104,7 @@ Trust boundaries:
 | `src/learning/adaptive.ts` | Utility formula, hard per-session budget accounting and context-bucketed UCB1 bandit foundation. | `speculativeUtility`, `BudgetManager`, `ContextualBandit` |
 | `src/diagnostics.ts` | Aggregate-only diagnostics snapshot builder with recursive sensitive-key redaction and runtime/feature metadata. | `buildDiagnostics(input)` |
 | `src/verification/final-intent.ts` | Final-intent gate for speculative transactions: state/revision consistency, supported capability subset and staged-intent requirements. | `validateFinalIntent(input)` |
+| `src/verification/rollback.ts` | Rollback table for 10 prediction failure kinds (native fallback/cleanup/cache flags) and hard write/shell side-effect boundary. | `rollbackAction`, `rollbackTable`, `SideEffectBoundary` |
 | `src/hash.js` | Stable text hash used for definition fingerprints and audit target prefixes. | `sha256Text(text)` |
 | `src/draft-store.js` | Bounded per-session draft records; same-instance revision ordering and idempotency; cross-instance `instanceStartedAt` ordering with missing-timestamp compatibility; phase clearing; bounded text. | `DraftStore`: `update`, `setCandidates`, `setGraph`, `get`, `clear`, `size` |
 | `src/draft-ingress.js` | Validates request presence, updates the draft store, derives and merges candidates, builds graph, audits, notifies prefetch callback, formats HTTP response. | `createDraftIngress(...) → ingest(body)` |

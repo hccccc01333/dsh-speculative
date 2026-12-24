@@ -106,6 +106,16 @@ export function parseIncrementalIntent(text: string, context: IntentParserContex
   }
   const searchCandidate = candidates.find((candidate: { id?: string; arguments?: Record<string, unknown> }) => candidate.id === 'files.search');
   if (typeof searchCandidate?.arguments?.query === 'string') argumentsOut.query = searchCandidate.arguments.query;
+  const offsetMatch = input.match(/(?:从第|offset)\s*(\d+)\s*行?/i);
+  if (offsetMatch) {
+    const offset = Number(offsetMatch[1]);
+    if (Number.isInteger(offset) && offset >= 1) argumentsOut.offset = offset;
+  }
+  const limitMatch = input.match(/(?:前|最多|只看前|只读前|limit)\s*(\d+)\s*行/i);
+  if (limitMatch) {
+    const limit = Number(limitMatch[1]);
+    if (Number.isInteger(limit) && limit >= 1) argumentsOut.limit = limit;
+  }
 
   const hints = context?.slotHints && typeof context.slotHints === 'object' ? context.slotHints : {};
   const requiredSlots: string[] = [];

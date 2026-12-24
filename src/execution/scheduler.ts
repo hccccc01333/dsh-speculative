@@ -119,7 +119,13 @@ export class AsyncScheduler {
   }
 
   #pump(): void {
-    if (this.#closed) return;
+    if (this.#closed) {
+      if (this.#active.size === 0 && this.#queue.length === 0) {
+        const waiters = this.#idleWaiters.splice(0);
+        for (const resolve of waiters) resolve();
+      }
+      return;
+    }
     while (this.#queue.length > 0) {
       const next = this.#queue[0];
       if (this.#active.size >= this.#maxConcurrent) break;
@@ -235,7 +241,7 @@ export class AsyncScheduler {
     });
   }
 
-  close(reason = 'scheduler closed'): void {
+  close(reason = 'scheduler closed', options: { abortActive?: boolean } = {}): void {
     if (this.#closed) return;
     this.#closed = true;
     const queued = this.#queue.splice(0);
@@ -243,6 +249,7 @@ export class AsyncScheduler {
       this.#counters.cancelled += 1;
       entry.reject(new Error(reason));
     }
+    if (options?.abortActive === false) return;
     for (const entry of this.#active.values()) {
       if (entry.cancelled || entry.timedOut || entry.preempting) continue;
       entry.cancelled = true;

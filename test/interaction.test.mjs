@@ -87,6 +87,10 @@ test('incremental intent parser extracts goal, tools, arguments, constraints and
   assert.equal(bounded.goal, 'git-history');
   assert.equal(bounded.arguments.limit, 7);
 
+  const ranged = parseIncrementalIntent('只看 src/app.js 的前 40 行，从第 10 行开始');
+  assert.equal(ranged.arguments.limit, 40);
+  assert.equal(ranged.arguments.offset, 10);
+
   const empty = parseIncrementalIntent('   ');
   assert.equal(empty.goal, 'unknown');
   assert.equal(empty.confidence, 0);

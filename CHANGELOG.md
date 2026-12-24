@@ -14,7 +14,7 @@ This changelog covers the current 0.1.0-dev development line and the earlier 0.2
 - `src/interaction/tool-observer.ts`: `tools/execute` waterfall observer registered before the cache wrappers; emits `tool.started`/`tool.finished` for formal non-speculative calls only (tool name, optional call id, latest interaction revision, ok/error status) and never changes the tool result.
 - `src/interaction/lifecycle-observer.ts`: maps verified public lifecycle events — `session/created`/`session/disposed` → `session.changed({change})`, `agent/status` running → `agent.started`, idle → `agent.finished`; suppresses duplicate statuses and clears the per-agent tracker on disposal.
 - `index.js` wires the revision manager through the draft `onSnapshot` path, exposes aggregate `interaction: { sessions, events }` in stats, and clears that session's interaction state on `agent/disposed`.
-- Tests: `test/interaction.test.mjs` covers event bus bounds/isolation, parser outputs, revision/stale/cancel/submission behavior, tool observer success/error/speculation skip, and eviction/clear; `test/draft.test.mjs` covers `rawPhase` transitions; `test/wiring.test.mjs` checks interaction stats. Full suite: **115 tests, 115 passed** on Node v24.19.0.
+- Tests: `test/interaction.test.mjs` covers event bus bounds/isolation, parser outputs, revision/stale/cancel/submission behavior, tool observer success/error/speculation skip, and eviction/clear; `test/draft.test.mjs` covers `rawPhase` transitions; `test/wiring.test.mjs` checks interaction stats. Full suite: **118 tests, 118 passed** on Node v24.19.0.
 
 ### Added: V0.2 prediction foundations (standalone modules, not yet wired into production prefetch)
 
@@ -54,6 +54,10 @@ This changelog covers the current 0.1.0-dev development line and the earlier 0.2
 - `src/execution/tool-scheduler.ts`: `createScheduledToolExecutor` waterfall queues formal non-speculative `tools/execute` calls at foreground priority, lets them cooperatively preempt background jobs, and passes through calls already inside speculation.
 - `index.js`: shared scheduler created unconditionally (`maxConcurrent = max(2, maxPrefetch)`, `maxQueued = 64`); formal tool wrapper registered before reuse/git-log wrappers; read adapter uses the same scheduler at background priority; `stats.scheduler` always exposed. `DshToolAdapter` now captures and re-enters the active speculation `AsyncLocalStorage` store inside scheduled jobs so the pre-execute guard remains effective.
 - Adapter tests now cover actual `read` and `grep` guarded execution; new `test/tool-scheduler.test.mjs` covers foreground preemption and no-double-queueing; new `test/v04-e2e.test.mjs` drives the real plugin `apply()` and an in-process DSH-like tools harness over a real temp file, proving unsent-draft prefetch through the scheduler and formal cache reuse with zero additional native reads. Full suite **115 tests**. Remaining: grep/glob not in automatic prefetch/planning, git-log prefetch not on shared scheduler, and the demo is in-process rather than a live UI/model session.
+
+### Fixed: graceful scheduler close on plugin reload
+
+- `AsyncScheduler.close(reason, { abortActive })` now supports `abortActive:false`: queued jobs are still rejected, but an active foreground job is allowed to settle. `index.js` uses this on plugin disposal. This prevents the plugin-manager reload tool call itself from being aborted by the old plugin's scheduler teardown (observed live as `Error: scheduler job cancelled` during reload). New `test/scheduler.test.mjs` case verifies graceful close; full suite **118 tests**. Live disable→enable and subsequent reload both returned `application: applied`.
 
 ### Added: V0.5 speculative transaction foundation (standalone)
 
@@ -99,6 +103,13 @@ This changelog covers the current 0.1.0-dev development line and the earlier 0.2
 
 - `src/verification/final-intent.ts`: `validateFinalIntent` checks transaction open/validating state, expected revision versus transaction revision, submitted revision not stale, supported capability subset and staged-intent/confidence requirements; returns explicit rejection reasons.
 - `index.js`: `lastPlainRevision` tracks the final plain revision; `draft.submitted` now runs this gate. Passing commits; failing drops prefetched cache entries and aborts. `test/final-intent.test.mjs` adds 2 tests; full suite **111 tests**. Still not covered: full parameter/negation/permission equivalence, rollback table and write-side-effect isolation.
+
+### Added: V0.5 equivalence checks and rollback foundation
+
+- `src/interaction/intent-parser.ts`: extracts read `offset` (`从第/offset N 行`) and `limit` (`前/最多/只看前/只读前/limit N 行`) arguments.
+- `src/verification/final-intent.ts`: extended with authorization check, keyword negation conflicts, staged-read object/path matching (Windows/relative suffix normalization), and requested range containment against staged read result ranges. New tests cover mismatch/negation/authorization/range cases.
+- `src/verification/rollback.ts`: 10-entry rollback table with native fallback/cleanup/drop cache flags; `SideEffectBoundary` hard-denies write/edit/delete/shell names with `WRITE_SIDE_EFFECT_BLOCKED`. `index.js` uses rollback actions for draft cancellation and final-intent failure.
+- `test/rollback.test.mjs` adds 2 tests; full suite **117 tests**. Remaining V0.5 gaps: exact equivalence for non-read parameters/permissions/dependencies, consuming committedResults in the formal path, and comprehensive side-effect isolation for future write-capable tools.
 
 Known boundary in this slice: the published DSH `InputState` has no cursor or IME composition events, so `draft.composition.started/ended` are defined in the protocol but not emitted yet. `workspace.changed` remains reserved; no direct workspace-change hook was verified. All other plan V0.1–V1.0 items remain partial/planned as recorded in `research/` and `docs/ROADMAP.md`.
 
