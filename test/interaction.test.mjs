@@ -52,6 +52,8 @@ test('incremental intent parser extracts goal, tools, arguments, constraints and
   assert.ok(git.candidateTools.includes('files.list'));
   assert.ok(git.candidateTools.includes('git.log'));
   assert.equal(git.arguments.limit, 20);
+  assert.deepEqual(git.requiredSlots, []);
+  assert.deepEqual(git.missingSlots, []);
   assert.deepEqual(git.negations, ['分析代码']);
   assert.equal(git.authorization, 'read-only');
   assert.equal(git.confidence, 0.65);
@@ -61,6 +63,8 @@ test('incremental intent parser extracts goal, tools, arguments, constraints and
   assert.equal(file.goal, 'file-read');
   assert.equal(file.object, 'src/app.js');
   assert.deepEqual(file.arguments.paths, ['src/app.js']);
+  assert.deepEqual(file.requiredSlots, ['file_path']);
+  assert.deepEqual(file.missingSlots, []);
   assert.ok(file.constraints.length > 0);
   assert.ok(file.negations.includes('修改文件'));
   assert.equal(file.authorization, 'unknown');
@@ -69,6 +73,14 @@ test('incremental intent parser extracts goal, tools, arguments, constraints and
   assert.equal(search.goal, 'code-search');
   assert.deepEqual(search.candidateTools, ['files.search']);
   assert.equal(typeof search.arguments.query, 'string');
+  assert.deepEqual(search.requiredSlots, ['query']);
+  assert.deepEqual(search.missingSlots, []);
+
+  const schemaContext = parseIncrementalIntent('搜索 TODO', {
+    slotHints: { 'files.search': ['query', 'scope'] },
+  });
+  assert.deepEqual(schemaContext.requiredSlots, ['query', 'scope']);
+  assert.deepEqual(schemaContext.missingSlots, ['scope']);
 
   const bounded = parseIncrementalIntent('git log -n 7 最近的提交');
   assert.equal(bounded.goal, 'git-history');
@@ -78,6 +90,8 @@ test('incremental intent parser extracts goal, tools, arguments, constraints and
   assert.equal(empty.goal, 'unknown');
   assert.equal(empty.confidence, 0);
   assert.deepEqual(empty.candidateTools, []);
+  assert.deepEqual(empty.requiredSlots, []);
+  assert.deepEqual(empty.missingSlots, []);
 });
 
 test('revision manager emits versioned draft events and cancels on cleared input', () => {

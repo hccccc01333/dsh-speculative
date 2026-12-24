@@ -33,6 +33,33 @@ function integer(value, fallback, min, max) {
   return Number.isInteger(value) && value >= min && value <= max ? value : fallback;
 }
 
+function buildIntentSlotHints(tools) {
+  const hints = {};
+  let readSlots;
+  try {
+    readSlots = tools?.get?.('read')?.parameters?.required;
+  } catch {
+    readSlots = undefined;
+  }
+  if (Array.isArray(readSlots)) {
+    const slots = readSlots.filter((slot) => typeof slot === 'string' && slot.length > 0);
+    if (slots.length > 0) hints['file.read'] = slots;
+  }
+  let grepSlots;
+  try {
+    grepSlots = tools?.get?.('grep')?.parameters?.required;
+  } catch {
+    grepSlots = undefined;
+  }
+  if (Array.isArray(grepSlots)) {
+    const slots = grepSlots
+      .filter((slot) => typeof slot === 'string' && slot.length > 0)
+      .map((slot) => (slot === 'pattern' ? 'query' : slot));
+    if (slots.length > 0) hints['files.search'] = slots;
+  }
+  return hints;
+}
+
 function numberInRange(value, fallback, min, max) {
   return typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max
     ? value
@@ -77,7 +104,8 @@ export function apply(ctx, rawConfig) {
   const interactionBus = new InteractionEventBus();
   const interactionRevisions = new InteractionRevisionManager({
     bus: interactionBus,
-    maxSessions: config.maxDraftSessions
+    maxSessions: config.maxDraftSessions,
+    slotHints: buildIntentSlotHints(ctx.tools)
   });
   const interactionLifecycle = createInteractionLifecycleObservers({
     bus: interactionBus,

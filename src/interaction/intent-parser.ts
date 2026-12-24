@@ -15,12 +15,27 @@ export interface ParsedIntent {
   readonly object: string | null;
   readonly candidateTools: readonly string[];
   readonly arguments: Readonly<Record<string, unknown>>;
+  readonly requiredSlots: readonly string[];
+  readonly missingSlots: readonly string[];
   readonly constraints: readonly string[];
   readonly negations: readonly string[];
   readonly authorization: AuthorizationState;
   readonly confidence: number;
   readonly signals: readonly string[];
 }
+
+export interface IntentParserContext {
+  /** Optional tool-schema hints keyed by capability or tool name. */
+  readonly slotHints?: Readonly<Record<string, readonly string[]>>;
+}
+
+const DEFAULT_SLOT_HINTS: Readonly<Record<string, readonly string[]>> = {
+  'file.read': ['file_path'],
+  'files.search': ['query'],
+  'files.list': [],
+  'git.log': [],
+  'workspace.resolve': [],
+};
 
 const NEGATION_PATTERN = /(?:不要|不用|别|无需|不需要|不必|don't|do not|without|no need to)\s*([^，。,.!?;；\r\n]{1,48})/i;
 const CONSTRAINT_PATTERN = /(?:只|仅|必须|需要|最多|至少|限定|only|must|at most|at least|limit(?:ed)? to)\s*([^，。,.!?;；\r\n]{1,48})/i;
@@ -43,7 +58,7 @@ function collectClauses(input: string, pattern: RegExp, limit = 4): string[] {
  * Incremental rule/schema intent parser. It uses no model call, no network,
  * and no tool execution; the Host invokes it on each changed draft revision.
  */
-export function parseIncrementalIntent(text: string): ParsedIntent {
+export function parseIncrementalIntent(text: string, context: IntentParserContext = {}): ParsedIntent {
   const input = typeof text === 'string' ? text.trim() : '';
   if (input.length === 0) {
     return {
@@ -51,6 +66,8 @@ export function parseIncrementalIntent(text: string): ParsedIntent {
       object: null,
       candidateTools: [],
       arguments: {},
+      requiredSlots: [],
+      missingSlots: [],
       constraints: [],
       negations: [],
       authorization: 'read-only',
@@ -90,6 +107,20 @@ export function parseIncrementalIntent(text: string): ParsedIntent {
   const searchCandidate = candidates.find((candidate: { id?: string; arguments?: Record<string, unknown> }) => candidate.id === 'files.search');
   if (typeof searchCandidate?.arguments?.query === 'string') argumentsOut.query = searchCandidate.arguments.query;
 
+  const hints = context?.slotHints && typeof context.slotHints === 'object' ? context.slotHints : {};
+  const requiredSlots: string[] = [];
+  for (const capability of candidateTools) {
+    const schemaSlots = Array.isArray(hints[capability]) ? hints[capability] : DEFAULT_SLOT_HINTS[capability] ?? [];
+    for (const slot of schemaSlots) {
+      if (typeof slot === 'string' && slot.length > 0 && !requiredSlots.includes(slot)) requiredSlots.push(slot);
+    }
+  }
+  const missingSlots = requiredSlots.filter((slot) => {
+    if (slot === 'file_path') return paths.length === 0;
+    const value = argumentsOut[slot];
+    return typeof value !== 'string' && !Array.isArray(value) && typeof value !== 'number';
+  });
+
   const confidence = paths.length > 0
     ? 0.7
     : flags.git
@@ -105,6 +136,8 @@ export function parseIncrementalIntent(text: string): ParsedIntent {
     object: paths[0] ?? (flags.git ? 'git-history' : flags.project ? 'project' : flags.search ? 'code-search' : null),
     candidateTools,
     arguments: argumentsOut,
+    requiredSlots,
+    missingSlots,
     constraints: collectClauses(input, CONSTRAINT_PATTERN),
     negations: collectClauses(input, NEGATION_PATTERN),
     authorization: WRITE_PATTERN.test(input) ? 'unknown' : 'read-only',

@@ -43,6 +43,7 @@ interface SessionState {
 export interface InteractionRevisionManagerOptions {
   readonly bus: InteractionEventBus;
   readonly maxSessions?: number;
+  readonly slotHints?: Readonly<Record<string, readonly string[]>>;
 }
 
 /**
@@ -55,12 +56,14 @@ export class InteractionRevisionManager {
   #bus: InteractionEventBus;
   #sessions = new Map<string, SessionState>();
   #maxSessions: number;
+  #slotHints: Readonly<Record<string, readonly string[]>>;
 
   constructor(options: InteractionRevisionManagerOptions) {
     if (!(options?.bus instanceof InteractionEventBus)) throw new TypeError('bus must be an InteractionEventBus');
     this.#bus = options.bus;
     const maxSessions = options.maxSessions ?? 64;
     this.#maxSessions = Number.isInteger(maxSessions) && maxSessions > 0 ? maxSessions : 64;
+    this.#slotHints = options.slotHints && typeof options.slotHints === 'object' ? options.slotHints : {};
   }
 
   observe(observation: DraftObservation): EventEnvelope[] {
@@ -93,7 +96,7 @@ export class InteractionRevisionManager {
       }
     }
 
-    const intent = parseIncrementalIntent(text);
+    const intent = parseIncrementalIntent(text, { slotHints: this.#slotHints });
     const emitted: EventEnvelope[] = [];
     emitted.push(
       this.#bus.emit<DraftChangedPayload>({

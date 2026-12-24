@@ -38,7 +38,7 @@ Current slice:
 
 - `src/interaction/events.ts`: typed 11-event protocol and `EventEnvelope`, bounded memory-only bus.
 - `src/interaction/revision-manager.ts`: stale-revision ignore, per-session state, `draft.changed`, `draft.cancelled` on cleared plain text, optional `draft.submitted` for a supplied raw phase, eviction/disposal cleanup.
-- `src/interaction/intent-parser.ts`: rule/schema incremental parsing of goal, object, candidate tools, arguments, constraints, negations, authorization state, confidence, signals.
+- `src/interaction/intent-parser.ts`: rule/schema incremental parsing of goal, object, candidate tools, arguments, required/missing slots (optionally fed by live `read`/`grep` tool schema `required` arrays), constraints, negations, authorization state, confidence, signals.
 - `src/interaction/tool-observer.ts`: formal non-speculative tool calls emit `tool.started`/`tool.finished`; speculative calls are skipped; result unaffected.
 - `src/interaction/lifecycle-observer.ts`: `session/created|disposed` → `session.changed`; `agent/status` running/idle → `agent.started`/`agent.finished` with duplicate suppression.
 - `client.js` / `src/draft-store.js`: raw `InputState.phase` is carried as `rawPhase` in memory; `draft.submitted` now has a real payload path when the raw phase is `submitting`/`sending`.
