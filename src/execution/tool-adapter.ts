@@ -1,5 +1,7 @@
 import { ReadOnlyToolRegistry } from './read-only-registry.ts';
 import type { ToolAuthorizationDecision } from './read-only-registry.ts';
+import { AsyncScheduler } from './scheduler.ts';
+import type { JobPriority } from './scheduler.ts';
 
 export interface DshToolDescriptor {
   readonly name: string;
@@ -27,6 +29,10 @@ export interface DshToolAdapterOptions {
   readonly registry: ReadOnlyToolRegistry;
   readonly defaultAgent?: unknown;
   readonly environmentVersion?: string | (() => string | Promise<string>);
+  readonly scheduler?: AsyncScheduler;
+  readonly priority?: JobPriority;
+  readonly schedulerCost?: number;
+  readonly schedulerTimeoutMs?: number;
 }
 
 /**
@@ -40,6 +46,10 @@ export class DshToolAdapter {
   #registry: ReadOnlyToolRegistry;
   #defaultAgent: unknown;
   #environmentVersion: string | (() => string | Promise<string>) | undefined;
+  #scheduler: AsyncScheduler | undefined;
+  #priority: JobPriority;
+  #schedulerCost: number;
+  #schedulerTimeoutMs: number | undefined;
   #sequence = 0;
 
   constructor(options: DshToolAdapterOptions) {
@@ -49,6 +59,19 @@ export class DshToolAdapter {
     this.#registry = options.registry;
     this.#defaultAgent = options.defaultAgent;
     this.#environmentVersion = options.environmentVersion;
+    if (options.scheduler !== undefined && !(options.scheduler instanceof AsyncScheduler)) {
+      throw new TypeError('scheduler must be an AsyncScheduler');
+    }
+    this.#scheduler = options.scheduler;
+    this.#priority = options.priority === 'foreground' || options.priority === 'normal' || options.priority === 'background'
+      ? options.priority
+      : 'background';
+    this.#schedulerCost = typeof options.schedulerCost === 'number' && Number.isFinite(options.schedulerCost) && options.schedulerCost >= 0
+      ? options.schedulerCost
+      : 0;
+    this.#schedulerTimeoutMs = typeof options.schedulerTimeoutMs === 'number' && Number.isFinite(options.schedulerTimeoutMs) && options.schedulerTimeoutMs > 0
+      ? options.schedulerTimeoutMs
+      : undefined;
   }
 
   async listTools(scope?: unknown): Promise<readonly DshToolDescriptor[]> {
@@ -115,7 +138,19 @@ export class DshToolAdapter {
     if (agent !== undefined) batch.agent = agent;
     if (options.log !== undefined) batch.log = options.log;
     if (options.toolStep !== undefined) batch.toolStep = options.toolStep;
-    return this.#tools.execute(batch);
+    if (!this.#scheduler) return this.#tools.execute(batch);
+    return this.#scheduler.submit({
+      priority: this.#priority,
+      cost: this.#schedulerCost,
+      ...(this.#schedulerTimeoutMs !== undefined ? { timeoutMs: this.#schedulerTimeoutMs } : {}),
+      run: (jobSignal) => {
+        if (signal.aborted) throw new Error('tool execution aborted');
+        const executionSignal = typeof AbortSignal.any === 'function'
+          ? AbortSignal.any([signal, jobSignal])
+          : signal;
+        return this.#tools.execute({ ...batch, signal: executionSignal });
+      },
+    });
   }
 
   async getEnvironmentVersion(): Promise<string> {

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ReadOnlyToolRegistry } from '../src/execution/read-only-registry.ts';
 import { DshToolAdapter } from '../src/execution/tool-adapter.ts';
+import { AsyncScheduler } from '../src/execution/scheduler.ts';
 
 test('read-only registry allows explicit safe tools and denies unknown, shell and write tools', () => {
   const registry = new ReadOnlyToolRegistry();
@@ -103,4 +104,36 @@ test('tool adapter lists descriptors, authorizes availability and executes a gua
   assert.equal(await minimal.getEnvironmentVersion(), 'fixed');
   const noVersion = new DshToolAdapter({ tools: { execute: async () => ({}) }, registry });
   assert.equal(await noVersion.getEnvironmentVersion(), 'unknown');
+});
+
+test('tool adapter can queue guarded execution on the async scheduler', async () => {
+  const scheduler = new AsyncScheduler({ maxConcurrent: 1 });
+  let releaseBlocker;
+  const blocker = scheduler.submit({
+    id: 'blocker',
+    priority: 'foreground',
+    run: () => new Promise((resolve) => { releaseBlocker = resolve; }),
+  });
+  const tools = {
+    get(name) {
+      return name === 'read' ? { name: 'read', parameters: { required: ['file_path'] } } : undefined;
+    },
+    async execute(batch) {
+      assert.equal(batch.signal.aborted, false);
+      return { results: [{ callId: batch.calls[0].id, result: { isError: false, value: { ok: true } } }] };
+    },
+  };
+  const registry = new ReadOnlyToolRegistry();
+  const adapter = new DshToolAdapter({ tools, registry, scheduler, priority: 'background' });
+  const pending = adapter.execute({ name: 'read', arguments: { file_path: 'src/a.js' } }, new AbortController().signal);
+  await new Promise((resolve) => setTimeout(resolve, 15));
+  assert.equal(scheduler.stats().queued, 1);
+  assert.equal(scheduler.stats().active, 1);
+  releaseBlocker('done');
+  assert.equal(await blocker, 'done');
+  const result = await pending;
+  assert.equal(result.results[0].result.value.ok, true);
+  assert.equal(scheduler.stats().completed, 2);
+  assert.equal(scheduler.stats().queued, 0);
+  assert.equal(await adapter.getEnvironmentVersion(), 'unknown');
 });

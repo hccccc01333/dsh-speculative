@@ -14,7 +14,7 @@ This changelog covers the current 0.1.0-dev development line and the earlier 0.2
 - `src/interaction/tool-observer.ts`: `tools/execute` waterfall observer registered before the cache wrappers; emits `tool.started`/`tool.finished` for formal non-speculative calls only (tool name, optional call id, latest interaction revision, ok/error status) and never changes the tool result.
 - `src/interaction/lifecycle-observer.ts`: maps verified public lifecycle events — `session/created`/`session/disposed` → `session.changed({change})`, `agent/status` running → `agent.started`, idle → `agent.finished`; suppresses duplicate statuses and clears the per-agent tracker on disposal.
 - `index.js` wires the revision manager through the draft `onSnapshot` path, exposes aggregate `interaction: { sessions, events }` in stats, and clears that session's interaction state on `agent/disposed`.
-- Tests: `test/interaction.test.mjs` covers event bus bounds/isolation, parser outputs, revision/stale/cancel/submission behavior, tool observer success/error/speculation skip, and eviction/clear; `test/draft.test.mjs` covers `rawPhase` transitions; `test/wiring.test.mjs` checks interaction stats. Full suite: **111 tests, 111 passed** on Node v24.19.0.
+- Tests: `test/interaction.test.mjs` covers event bus bounds/isolation, parser outputs, revision/stale/cancel/submission behavior, tool observer success/error/speculation skip, and eviction/clear; `test/draft.test.mjs` covers `rawPhase` transitions; `test/wiring.test.mjs` checks interaction stats. Full suite: **112 tests, 112 passed** on Node v24.19.0.
 
 ### Added: V0.2 prediction foundations (standalone modules, not yet wired into production prefetch)
 
@@ -44,6 +44,10 @@ This changelog covers the current 0.1.0-dev development line and the earlier 0.2
 ### Integration: read prefetchers use the read-only adapter
 
 - `src/prefetch.js` accepts an optional `adapter`; when present, each speculative `read` call is executed through `DshToolAdapter.execute` inside the existing speculation scope instead of calling `tools.execute` directly. `index.js` builds `ReadOnlyToolRegistry` + `DshToolAdapter` and passes it to draft, sequence and stream prefetchers. Tests remain green (97) with the guarded batch semantics unchanged. The git-log prefetcher stays on its fixed-template whitelist; the scheduler is not yet wired into prefetch scheduling.
+
+### Integration: scheduler-backed read prefetch execution
+
+- `DshToolAdapter` accepts an optional `AsyncScheduler`, priority (default `background`), scheduler cost and timeout; `execute` submits the guarded call to the scheduler and combines the caller signal with the job signal via `AbortSignal.any` when available. `index.js` creates one scheduler (`maxConcurrent = maxPrefetch`, `maxQueued = 64`), passes it to the read adapter, closes it on disposal and exposes `stats.scheduler`. Adapter tests cover queued execution and the full suite is **112 tests**. This wires scheduler into speculative read prefetch only; git-log prefetch and formal foreground tools do not use it yet.
 
 ### Added: V0.5 speculative transaction foundation (standalone)
 

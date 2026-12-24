@@ -28,6 +28,7 @@ import { TransactionManager } from './src/execution/transaction.ts';
 import { taskIdFor } from './src/planning/planner.ts';
 import { buildDiagnostics } from './src/diagnostics.ts';
 import { validateFinalIntent } from './src/verification/final-intent.ts';
+import { AsyncScheduler } from './src/execution/scheduler.ts';
 
 export const name = 'dsh-speculative';
 export const inject = ['tools'];
@@ -249,6 +250,7 @@ export function apply(ctx, rawConfig) {
   let sequencePrefetcher = null;
   let streamPrefetcher = null;
   let gitPrefetcher = null;
+  let prefetchScheduler = null;
   let sequenceRevision = 0;
   let streamRevision = 0;
   const streamStates = new Map();
@@ -328,10 +330,14 @@ export function apply(ctx, rawConfig) {
   let drafts = null;
   if (config.prefetchEnabled) {
     const readOnlyRegistry = new ReadOnlyToolRegistry();
+    prefetchScheduler = new AsyncScheduler({ maxConcurrent: Math.max(1, config.maxPrefetch), maxQueued: 64 });
+    ctx.effect(() => () => prefetchScheduler?.close());
     const readToolAdapter = new DshToolAdapter({
       tools: ctx.tools,
       registry: readOnlyRegistry,
       environmentVersion: VERSION,
+      scheduler: prefetchScheduler,
+      priority: 'background',
     });
     const stagePrefetchedResult = async ({ agent, snapshot, absolute, result }) => {
       if (!agent?.id || !snapshot) return;
@@ -679,6 +685,7 @@ export function apply(ctx, rawConfig) {
       interaction: { sessions: interactionRevisions.size(), events: interactionBus.count() },
       prediction: predictionRuntime ? predictionRuntime.stats() : null,
       planning: planningRuntime.stats(),
+      scheduler: prefetchScheduler ? prefetchScheduler.stats() : null,
       transactions: transactions.stats(),
       feedback: feedback.stats(),
       prefetch: prefetcher ? prefetcher.stats() : null,
