@@ -41,7 +41,8 @@ export function createReuseService({
   resolvePath,
   onRead = () => {},
   onHit = () => {},
-  onStore = () => {}
+  onStore = () => {},
+  onStale = () => {}
 }) {
   async function digest(exec, filePath) {
     try {
@@ -166,6 +167,11 @@ export function createReuseService({
       if (!verified) {
         store.drop(entry.id);
         audit({ event: 'stale', tool: 'read', ...fileField });
+        try {
+          onStale(agentId, entry.canonicalPath);
+        } catch {
+          // Stale observers must never alter tool behavior.
+        }
         continue;
       }
 

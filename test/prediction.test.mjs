@@ -230,3 +230,19 @@ test('prediction runtime registers semantic and trajectory predictors and recall
   assert.deepEqual(trajectory.recentTools('s1'), ['read', 'grep', 'read']);
   runtime.close();
 });
+
+test('prediction runtime notifies onPredictionWrong when a matched formal outcome is rejected', async () => {
+  const wrong = [];
+  const runtime = createPredictionRuntime({
+    filePath: ':memory:',
+    readPaths: () => ['D:\\proj\\src\\app.js'],
+    onPredictionWrong: (sessionId) => wrong.push(sessionId),
+  });
+  assert.ok(runtime);
+  const results = await runtime.predict({ sessionId: 's1', revision: 1, text: 'app 的报错' });
+  assert.ok(results.some((item) => item.toolName === 'read'));
+  assert.equal(runtime.recordOutcome('s1', 'read', false), 1);
+  assert.deepEqual(wrong, ['s1']);
+  assert.equal(runtime.stats().outcomes.rejected, 1);
+  runtime.close();
+});

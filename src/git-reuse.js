@@ -18,6 +18,7 @@ export function createGitReuseService({
   maxValueChars = 524288,
   onHit = () => {},
   onStore = () => {},
+  onStale = () => {},
 }) {
   async function handle(exec, next) {
     if (!exec || exec.name !== 'pwsh' || exec.host !== undefined) return next();
@@ -73,9 +74,14 @@ export function createGitReuseService({
           }
           return { isError: false, value: entry.value };
         }
-        store.drop(entry.id);
-        audit({ event: 'command-stale', plan: planned.plan.key, target });
-      }
+    store.drop(entry.id);
+    audit({ event: 'command-stale', plan: planned.plan.key, target });
+    try {
+      onStale(agentId, planned.workdir);
+    } catch {
+      // Stale observers must never alter tool behavior.
+    }
+  }
     } catch {
       // Cache errors must never change a tool call's outcome.
     }

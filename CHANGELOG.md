@@ -1,6 +1,19 @@
 # Changelog
 
-This changelog covers the current 0.4.0-dev V0.4 tool-execution/cache line and the earlier 0.1.0-dev/0.2.0-dev/0.3.0-dev development baselines plus the 0.2.0 preview/prototype history. The earlier local `v1.0.0` tag was a prototype-scope milestone under a narrower scope; it did not satisfy the full V0.0–V1.0 implementation plan and is not claimed as final plan V1.0.
+This changelog covers the current 0.5.0-dev V0.5 dynamic-correction/transactions line and the earlier 0.1.0-dev/0.2.0-dev/0.3.0-dev/0.4.0-dev development baselines plus the 0.2.0 preview/prototype history. The earlier local `v1.0.0` tag was a prototype-scope milestone under a narrower scope; it did not satisfy the full V0.0–V1.0 implementation plan and is not claimed as final plan V1.0.
+
+## 0.5.0-dev — V0.5 dynamic correction/transactions (unreleased)
+
+### V0.5 completion in this version
+
+- Formal non-speculative **read** directly consumes committed read results: staged meta `{kind:"read", fsVersion|digest}`; canonical path match, provider-version or streaming SHA-256 revalidation, offset/limit projection (default full range), hashed-target audit, `committedResults.readHits`. `test/v04-e2e.test.mjs` rev9 proves submit→committed read with zero extra native read.
+- Formal **git.log** directly consumes committed pwsh results: git prefetch `onStored` carries `{cwd, head, planKey}`; staged meta `{kind:"git.log", limit, cwd, head, planKey}`; formal wrapper requires exact planned limit/cwd/plan key and current gitHead===staged head; `committedResults.gitHits`. New `test/committed-git.test.mjs` uses real temp git repo/HEAD, zero extra native call.
+- **Search** simple exact `{pattern}` committed reuse remains opt-in `searchReuseEnabled` (default false) via 3000ms TTL cache; extra args fail closed to native.
+- **Rollback wiring completed:** `applyRollback` increments `stats.rollback` and drops caches per table; `handleFailure` aborts staged transaction when `clearStaged`. Failure classes wired: user-changed-intent (new revision/busy), draft-cancelled (empty/cancel), stale-revision/final-intent-mismatch (rejected submit), file-modified (reuse/git stale callbacks), tool-timeout (prefetch/git failure callbacks + execute timeout errors), permission-revoked (adapter/authorization denial wrapper), prediction-wrong (runtime rejected-outcome callback), plugin-error (transaction handler catch), session-switched (agent disposed).
+- `DshToolAdapter.execute` enforces `SideEffectBoundary` before registry authorization and throws code `WRITE_SIDE_EFFECT_BLOCKED` for shell/write names; test asserts code+message.
+- **Non-read equivalence:** `stagedPreviews` validation covers glob/files.list/git.status/git.diff/git.show capability coverage and exact glob pattern (`missing-preview-capability`, `preview-args:glob`, `unsupported-preview`, `no-final-search-pattern`); negations extended to git.status/diff/show; staged kinds coverage retained; mixed read/git/search search validated. `v04-e2e` submits rev8 git.show preview and asserts committed.
+- **Transcript evidence:** route-level in-process real plugin/apply with real temp file and real temp git repo covers draft→auto execution/staging→same-revision submit→formal committed read/grep/git reuse. No live DSH desktop/model UI transcript is claimed; that remains a V1.0 release gate.
+- **Full suite 130 tests / 130 passed.** V0.5 exit checklist complete; package bumped **0.4.0-dev → 0.5.0-dev**. V1.0 release gate remains NO-GO; package unreleased.
 
 ## 0.4.0-dev — V0.4 tool execution/cache (unreleased)
 

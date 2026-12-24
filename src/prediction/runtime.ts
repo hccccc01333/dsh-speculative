@@ -16,6 +16,7 @@ export interface PredictionRuntimeOptions {
   readonly trajectoryModel?: TrajectoryPredictor;
   readonly readPaths?: (sessionId: string) => readonly string[];
   readonly adaptive?: AdaptiveController;
+  readonly onPredictionWrong?: (sessionId: string) => void;
 }
 
 export interface PredictionRuntime {
@@ -189,7 +190,10 @@ export function createPredictionRuntime(options: PredictionRuntimeOptions = {}):
         // Adaptive feedback must not alter prediction-history accounting.
       }
       if (ok === true) outcomes.accepted += 1;
-      else outcomes.rejected += 1;
+      else {
+        outcomes.rejected += 1;
+        try { options.onPredictionWrong?.(sessionId); } catch { /* best-effort rollback */ }
+      }
       return 1;
     },
     clearSession(sessionId: string): void {

@@ -1,7 +1,7 @@
 # V1.0 Release Gate Assessment
 
 Date: 2026-12-24
-Decision: **NO-GO — V1.0 is not released.** Package version remains `0.4.0-dev`. The historical `v1.0.0` tag is prototype history only and is not plan-V1.0 acceptance.
+Decision: **NO-GO — V1.0 is not released.** Package version remains `0.5.0-dev`. The historical `v1.0.0` tag is prototype history only and is not plan-V1.0 acceptance.
 
 ## Evidence used
 
@@ -14,7 +14,7 @@ Decision: **NO-GO — V1.0 is not released.** Package version remains `0.4.0-dev
 
 | Gate | Required for V1.0 | Observed | Status |
 |---|---|---|---|
-| Implementation completeness V0.1–V0.9 | All plan features complete and verified | V0.4 is **complete for its 0.4.0-dev scope**; V0.1–V0.3 and V0.5–V0.9 remain partial/queued per `v1-readiness-audit.md`; missing LLM predictor, generic/comprehensive scheduling, non-read equivalence, remaining rollback failure mappings and external/live submit→reuse transcript, versioned glob/MCP/rich-grep reuse, live UI verification | **FAIL** |
+| Implementation completeness V0.1–V0.9 | All plan features complete and verified | V0.4 is **complete for its 0.5.0-dev scope**; V0.1–V0.3 and V0.5–V0.9 remain partial/queued per `v1-readiness-audit.md`; missing LLM predictor, generic/comprehensive scheduling, non-read equivalence, remaining rollback failure mappings and external/live submit→reuse transcript, versioned glob/MCP/rich-grep reuse, live UI verification | **FAIL** |
 | Scenario coverage | 300 paired scenarios B01–B10 | 90 paired (B01–B03) + 20 B07 cancellation-protocol = **110/300 touched; 190 not executed** (B04–B10 gaps) | **FAIL** |
 | Suitable-case latency improvement | Median reduction ≥20% end-to-end with real DSH+model/typing overlap | Formal-call-only median speedup 1.799× (baseline 1.4446 ms → 1.0890 ms) looks positive, but prefetch-to-stored median 26.5174 ms is excluded. Cold no-overlap: spec mean/median/P95 35.7392/27.7469/58.9583 ms vs baseline 14.0551/1.4446/42.4445 ms; median cold ΔT **−22.3994 ms**; cold median speedup **0.0554×**; `coldNoOverlapSuccess = 0/90`. | **FAIL** (no live overlap evidence; cold no-overlap negative) |
 | No meaningful regression | No significant degradation on supported cases | B02 formal P95 2.2123 ms vs baseline 1.8578 ms (worse); cold no-overlap all 90 slower; 180-line fixture formal medians negative in earlier runs | **FAIL** |

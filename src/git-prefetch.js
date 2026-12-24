@@ -9,6 +9,7 @@ export function createGitPrefetcher({
   workingDirectory,
   audit = () => {},
   onStored = () => {},
+  onFailure = null,
   timeoutMs = 3000,
   now = () => Date.now(),
   gitHeadFn = gitHead,
@@ -144,6 +145,10 @@ export function createGitPrefetcher({
           })
         : await run(signal);
     } catch (error) {
+      const timedOut = error?.name === 'TimeoutError' || /timed out|timeout/i.test(String(error?.message ?? ''));
+      if (timedOut && typeof onFailure === 'function') {
+        try { onFailure({ failure: 'tool-timeout', sessionId }); } catch { /* best-effort */ }
+      }
       const interrupted = signal.aborted
         || (typeof error?.message === 'string' && /preempted|cancelled|aborted/i.test(error.message));
       report({

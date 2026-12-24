@@ -148,9 +148,22 @@ export function apply(ctx, rawConfig) {
   const committedHits = { read: 0, git: 0 };
   let dropPrefetchedCache = null;
   const lastPlainRevision = new Map();
+  const rollbackStats = {};
   const applyRollback = (failure, sessionId) => {
     const action = rollbackAction(failure);
+    rollbackStats[failure] = (rollbackStats[failure] ?? 0) + 1;
     if (action.dropPrefetchedCache) dropPrefetchedCache?.(sessionId);
+    return action;
+  };
+  const handleFailure = (failure, sessionId) => {
+    const action = applyRollback(failure, sessionId);
+    if (action.clearStaged && typeof sessionId === 'string' && sessionId.length > 0) {
+      try {
+        transactions.abortBySession(sessionId, failure);
+      } catch {
+        // Rollback cleanup must never throw into the failing path.
+      }
+    }
     return action;
   };
   const unsubscribeTransactions = interactionBus.subscribe((event) => {
@@ -253,6 +266,11 @@ export function apply(ctx, rawConfig) {
       }
     } catch {
       // Transaction bookkeeping must never alter draft, prefetch or tool behavior.
+      try {
+        if (typeof event?.sessionId === 'string') handleFailure('plugin-error', event.sessionId);
+      } catch {
+        // Never rethrow from diagnostic rollback.
+      }
     }
   });
   ctx.effect(() => () => unsubscribeTransactions());
@@ -359,7 +377,8 @@ export function apply(ctx, rawConfig) {
       ngramModel: sequence,
       trajectoryModel: trajectoryPredictor,
       readPaths: (sessionId) => history.recent(sessionId, Math.max(config.historyLimit, 8)),
-      adaptive: adaptiveController
+      adaptive: adaptiveController,
+      onPredictionWrong: (sessionId) => handleFailure('prediction-wrong', sessionId)
     });
     if (predictionRuntime) ctx.effect(() => () => predictionRuntime.close());
   } catch {
@@ -422,7 +441,8 @@ export function apply(ctx, rawConfig) {
       history.record(agentId, filePath);
     },
     onHit: (source, sessionId) => feedback.noteHit(source, sessionId),
-    onStore: (source, sessionId) => feedback.noteStore(source, sessionId)
+    onStore: (source, sessionId) => feedback.noteStore(source, sessionId),
+    onStale: (sessionId) => handleFailure('file-modified', sessionId)
   });
   dropPrefetchedCache = (sessionId) => {
     let dropped = service.dropPrefetched(sessionId);
@@ -443,6 +463,22 @@ export function apply(ctx, rawConfig) {
 
   prefetchScheduler = new AsyncScheduler({ maxConcurrent: Math.max(2, config.maxPrefetch), maxQueued: 64 });
   ctx.effect(() => () => prefetchScheduler?.close('plugin disposed', { abortActive: false }));
+  ctx.on('tools/execute', async (exec, next) => {
+    try {
+      return await next();
+    } catch (error) {
+      const agentId = exec?.agent?.id;
+      if (typeof agentId === 'string' && agentId.length > 0) {
+        const message = String(error?.message ?? '');
+        if (error?.code === 'WRITE_SIDE_EFFECT_BLOCKED' || /not authorized|shell-or-write-tool-denied/i.test(message)) {
+          handleFailure('permission-revoked', agentId);
+        } else if (/timed out|timeout/i.test(message)) {
+          handleFailure('tool-timeout', agentId);
+        }
+      }
+      throw error;
+    }
+  });
   ctx.on('tools/execute', async (exec, next) => {
     if (!exec || speculation.getStore() || exec.host !== undefined) return next();
     const agentId = exec.agent?.id;
@@ -553,7 +589,8 @@ export function apply(ctx, rawConfig) {
       workingDirectory,
       maxValueChars: config.maxValueChars,
       onHit: (source, sessionId) => feedback.noteHit(source, sessionId),
-      onStore: (source, sessionId) => feedback.noteStore(source, sessionId)
+      onStore: (source, sessionId) => feedback.noteStore(source, sessionId),
+      onStale: (sessionId) => handleFailure('file-modified', sessionId)
     });
     ctx.on('tools/execute', (exec, next) => gitService.handle(exec, next));
   }
@@ -613,6 +650,7 @@ export function apply(ctx, rawConfig) {
       tools: ctx.tools,
       adapter: readToolAdapter,
       onStored: stagePrefetchedResult,
+      onFailure: ({ failure, sessionId }) => handleFailure(failure, sessionId),
       getAgent: (sessionId) => agents?.get?.(sessionId),
       workingDirectory,
       recordResult: service.recordResult,
@@ -630,6 +668,7 @@ export function apply(ctx, rawConfig) {
         tools: ctx.tools,
         adapter: readToolAdapter,
         onStored: stagePrefetchedResult,
+        onFailure: ({ failure, sessionId }) => handleFailure(failure, sessionId),
         getAgent: (sessionId) => agents?.get?.(sessionId),
         workingDirectory,
         recordResult: service.recordResult,
@@ -648,6 +687,7 @@ export function apply(ctx, rawConfig) {
         tools: ctx.tools,
         adapter: readToolAdapter,
         onStored: stagePrefetchedResult,
+        onFailure: ({ failure, sessionId }) => handleFailure(failure, sessionId),
         getAgent: (sessionId) => agents?.get?.(sessionId),
         workingDirectory,
         recordResult: service.recordResult,
@@ -676,7 +716,9 @@ export function apply(ctx, rawConfig) {
           const taskId = taskIdFor('git.log', { limit });
           transactions.registerTasks(tx.id, [taskId]);
           transactions.stageResult(tx.id, taskId, result?.value, { kind: 'git.log', limit, cwd, head, planKey });
+          transactions.stageResult(tx.id, taskId, result?.value, { kind: 'git.log', limit, cwd, head, planKey });
         },
+        onFailure: ({ failure, sessionId }) => handleFailure(failure, sessionId),
         timeoutMs: config.prefetchTimeoutMs
       });
     }
@@ -1089,6 +1131,7 @@ export function apply(ctx, rawConfig) {
       reuse: service.stats(),
       searchReuse: searchReuse.stats(),
       committedResults: { readHits: committedHits.read, gitHits: committedHits.git },
+      rollback: { ...rollbackStats },
       draft: { sessions: drafts ? drafts.size() : 0 },
       history: { sessions: history.size() },
       sequence: { sessions: sequence.size() },
@@ -1146,6 +1189,7 @@ export function apply(ctx, rawConfig) {
   }
 
   ctx.on('agent/disposed', ({ agent }) => {
+    handleFailure('session-switched', agent.id);
     drafts?.clear(agent.id);
     history.delete(agent.id);
     sequence.delete(agent.id);

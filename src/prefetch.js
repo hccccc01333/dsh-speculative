@@ -52,6 +52,7 @@ export function createPrefetcher({
   workingDirectory,
   recordResult,
   onStored = null,
+  onFailure = null,
   audit = () => {},
   maxPerDraft = 2,
   timeoutMs = 3000,
@@ -277,6 +278,10 @@ export function createPrefetcher({
         return tools.execute({ calls, signal, maxParallelToolCalls: 1, agent });
       });
     } catch (error) {
+      const timedOut = error?.name === 'TimeoutError' || /timed out|timeout/i.test(String(error?.message ?? ''));
+      if (timedOut && typeof onFailure === 'function') {
+        try { onFailure({ failure: 'tool-timeout', sessionId: agent.id }); } catch { /* best-effort */ }
+      }
       const interrupted = signal.aborted
         || (typeof error?.message === 'string' && /preempted|cancelled|aborted/i.test(error.message));
       report({

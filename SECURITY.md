@@ -205,7 +205,7 @@ draft text.
   session/user identifiers, paths, draft text, commands, or payloads. Its aggregate
   values can differ from any single session's weight. Feedback emits no audit event,
   writes no file, and is lost on restart or reload. The 25 configuration keys, stats and
-  audit field shapes, and version `0.4.0-dev` are unchanged.
+  audit field shapes, and version `0.5.0-dev` are unchanged.
 - The Client's read-only dashboard tab (`SpeculativeDashboard`, registered in `plugins.tab`
   as `dsh-speculative-dashboard`, order 100, label `Speculative`) and the status indicator
   share `useStatsPoll()`: same-origin `GET /api/speculative/stats`, an immediate request on
