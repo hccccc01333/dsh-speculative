@@ -18,6 +18,7 @@ import { readPackageVersion } from './src/package-version.ts';
 import { InteractionEventBus } from './src/interaction/events.ts';
 import { InteractionRevisionManager } from './src/interaction/revision-manager.ts';
 import { createToolInteractionObserver } from './src/interaction/tool-observer.ts';
+import { createInteractionLifecycleObservers } from './src/interaction/lifecycle-observer.ts';
 
 export const name = 'dsh-speculative';
 export const inject = ['tools'];
@@ -78,6 +79,13 @@ export function apply(ctx, rawConfig) {
     bus: interactionBus,
     maxSessions: config.maxDraftSessions
   });
+  const interactionLifecycle = createInteractionLifecycleObservers({
+    bus: interactionBus,
+    revisions: interactionRevisions,
+  });
+  ctx.on('session/created', (session) => interactionLifecycle.onSession(session, 'created'));
+  ctx.on('session/disposed', (session) => interactionLifecycle.onSession(session, 'disposed'));
+  ctx.on('agent/status', (payload) => interactionLifecycle.onAgentStatus(payload));
   ctx.on(
     'tools/execute',
     createToolInteractionObserver({ bus: interactionBus, revisions: interactionRevisions })
@@ -523,6 +531,7 @@ export function apply(ctx, rawConfig) {
     store.dropAgent(agent.id);
     commandStore?.dropAgent(agent.id);
     feedback.delete(agent.id);
+    interactionLifecycle.onAgentDisposed(agent);
     interactionRevisions.clear(agent.id);
   });
 }

@@ -9,7 +9,7 @@ This roadmap follows the user's original implementation plan. It is a progress r
 | Plan stage | Theme | Actual status | Evidence / gap |
 |---|---|---|---|
 | V0.0 | Access validation | **Complete (technical gates)** | `research/v0-acceptance.md`, interface matrix, upstream manifest/license audit, five POCs. Conditions/caveats: missing `dsh-agent-spine-demo`, no cursor/IME public fields, fresh-install pnpm path missing in this environment |
-| V0.1 | Real-time input and incremental intent | **In progress** | Existing draft probe/DraftStore; new Host TS `InteractionEventBus`, `EventEnvelope`, `RevisionManager`, incremental intent parser, `rawPhase` passthrough for `draft.submitted`, and `tool.started/finished` observer with tests. Not complete: cursor/IME composition, session/workspace/agent event mappings, deeper intent/authorization parsing and real keyboard/IME acceptance |
+| V0.1 | Real-time input and incremental intent | **In progress** | Existing draft probe/DraftStore; new Host TS `InteractionEventBus`, `EventEnvelope`, `RevisionManager`, incremental intent parser, `rawPhase` passthrough for `draft.submitted`, `tool.started/finished` observer, and `session.changed`/`agent.started`/`agent.finished` lifecycle mappings with tests. Not complete: cursor/IME composition, `workspace.changed`, deeper intent/authorization parsing and real keyboard/IME acceptance |
 | V0.2 | Multi-strategy prediction | **Partial** | Rule/history/N-gram heuristics, feedback weights, bounded in-memory predictor state; no unified `Predictor` protocol, Semantic/LLM predictors (LLM default off), calibrated fusion, persisted `prediction_history` SQLite/DSH adapter |
 | V0.3 | Multi-branch incremental task graph | **Partial** | Intent graph with branches/tasks/dependencies is data-only; no executable task state machine, graph diff/invalidation, shared-node scheduler, READY safety gate |
 | V0.4 | Speculative tool execution and cache | **Partial** | Only local `read` and whitelisted `git log --oneline` prefetch/cache with path/version/HEAD guards; no general `DshToolAdapter`, filesystem list/stat, git status/diff/show, code search/symbol, MCP read-only tools, priority scheduler, or complete unsubmitted-input end-to-end V0.4 demo |
@@ -40,6 +40,7 @@ Current slice:
 - `src/interaction/revision-manager.ts`: stale-revision ignore, per-session state, `draft.changed`, `draft.cancelled` on cleared plain text, optional `draft.submitted` for a supplied raw phase, eviction/disposal cleanup.
 - `src/interaction/intent-parser.ts`: rule/schema incremental parsing of goal, object, candidate tools, arguments, constraints, negations, authorization state, confidence, signals.
 - `src/interaction/tool-observer.ts`: formal non-speculative tool calls emit `tool.started`/`tool.finished`; speculative calls are skipped; result unaffected.
+- `src/interaction/lifecycle-observer.ts`: `session/created|disposed` → `session.changed`; `agent/status` running/idle → `agent.started`/`agent.finished` with duplicate suppression.
 - `client.js` / `src/draft-store.js`: raw `InputState.phase` is carried as `rawPhase` in memory; `draft.submitted` now has a real payload path when the raw phase is `submitting`/`sending`.
 - `index.js`: draft `onSnapshot` feeds the revision manager; tool observer registered on `tools/execute`; stats exposes aggregate `interaction: { sessions, events }`; disposal clears session interaction state.
 - `test/interaction.test.mjs` and wiring assertions cover these mechanics.
@@ -47,7 +48,7 @@ Current slice:
 Still required for V0.1 acceptance:
 
 - Real DSH input creates versioned intent events on edit, deletion, cancellation, submission with official hooks; cursor and IME composition are still not published by `InputState`. `draft.submitted` payload path is wired and unit-tested; a live keyboard/IME acceptance run remains to be recorded.
-- `session.changed`, `workspace.changed`, `agent.started`, and `agent.finished` still need official-hook mapping/tests; `tool.started/finished` is wired for formal calls.
+- `workspace.changed` still needs an official hook; `tool.started/finished`, `session.changed`, and `agent.started/finished` are wired and tested.
 - Deepen incremental intent parsing (schema-derived required slots, negation constraints, authorization states) and verify real keyboard/IME scenarios where possible.
 
 ## V0.2–V0.8 (remaining work)

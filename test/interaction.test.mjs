@@ -4,6 +4,7 @@ import { InteractionEventBus } from '../src/interaction/events.ts';
 import { InteractionRevisionManager } from '../src/interaction/revision-manager.ts';
 import { parseIncrementalIntent } from '../src/interaction/intent-parser.ts';
 import { createToolInteractionObserver } from '../src/interaction/tool-observer.ts';
+import { createInteractionLifecycleObservers } from '../src/interaction/lifecycle-observer.ts';
 import { speculation } from '../src/prefetch.js';
 
 test('interaction event bus emits bounded envelopes and isolates listeners', () => {
@@ -180,4 +181,39 @@ test('tool observer emits started/finished for formal calls only and preserves r
   );
   assert.equal(nextCalls, 1);
   assert.equal(bus.count('s1'), beforeSpeculation);
+});
+
+test('lifecycle observer maps session and agent status transitions', () => {
+  const bus = new InteractionEventBus({ now: () => 1 });
+  const manager = new InteractionRevisionManager({ bus });
+  manager.observe({ sessionId: 's1', revision: 2, phase: 'plain', text: '检查项目最近提交' });
+  const lifecycle = createInteractionLifecycleObservers({ bus, revisions: manager });
+  const start = bus.count('s1');
+
+  lifecycle.onSession({ id: 's1' }, 'created');
+  let events = bus.events('s1').slice(start);
+  assert.equal(events.length, 1);
+  assert.equal(events[0].type, 'session.changed');
+  assert.equal(events[0].payload.change, 'created');
+  assert.equal(events[0].revision, 2);
+
+  lifecycle.onAgentStatus({ agent: { id: 's1' }, status: 'running' });
+  lifecycle.onAgentStatus({ agent: { id: 's1' }, status: 'running' });
+  lifecycle.onAgentStatus({ agent: { id: 's1' }, status: 'idle' });
+  events = bus.events('s1').slice(start + 1);
+  assert.deepEqual(events.map((event) => event.type), ['agent.started', 'agent.finished']);
+  assert.equal(events[0].payload.status, 'running');
+  assert.equal(events[1].payload.status, 'idle');
+
+  lifecycle.onSession({ id: 's1' }, 'disposed');
+  events = bus.events('s1').slice(-1);
+  assert.equal(events[0].type, 'session.changed');
+  assert.equal(events[0].payload.change, 'disposed');
+
+  const afterDisposed = bus.count('s1');
+  lifecycle.onAgentStatus({ agent: { id: 's1' }, status: 42 });
+  lifecycle.onSession({}, 'created');
+  assert.equal(bus.count('s1'), afterDisposed);
+  lifecycle.onAgentDisposed({ id: 's1' });
+  lifecycle.dispose();
 });

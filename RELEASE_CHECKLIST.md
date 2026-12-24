@@ -10,7 +10,7 @@
   `docs/ARCHITECTURE.md`, `docs/DETAIL.md`, `docs/ROADMAP.md`, `docs/BENCHMARKS.md`,
   `docs/POLICY_EVAL.md`
 - [x] CI workflow `.github/workflows/ci.yml` for `ubuntu-latest` and `windows-latest`, Node 24
-- [x] Full local suite: `node --test "test/*.test.mjs"` → 79 tests, 79 passed, 0 failed
+- [x] Full local suite: `node --test "test/*.test.mjs"` → 80 tests, 80 passed, 0 failed
 - [x] Local DSH install: bundle loaded in the `desktop` profile with `application: applied`
 - [x] Git repository initialized on `main` with an initial commit
 - [x] Whitelisted git-log read cache and draft-driven `pwsh` prefetch, with speculation guards
