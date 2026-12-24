@@ -15,38 +15,44 @@ Scope of this run:
 - Scenario catalog total: **300** (`benchmarks/scenarios.mjs`).
 - Selected for this pilot: **B02 (30) + B03 (30) = 60** scenarios with explicit file paths.
 - Executed and successful: **60/60** in this in-process harness.
+- Fixture size: **3000 lines per file** (`fixtureLines: 3000`, about 120 KB), configurable with `PAIRED_FIXTURE_LINES`.
 - Not run: B01, B04, B05, B06, B07, B08, B09, B10 (240 scenarios) — reasons are recorded per suite in the report (`git-log measurement not included`, MCP/multi-step/transaction-change paths not implemented, IME unsupported, write/shell scenarios not executable speculative paths, fault injection not implemented).
 
 Harness:
 
-- Real `apply()` plugin wiring (draft route, prediction runtime, adaptive controller, planner, transaction manager, shared scheduler, read-only adapter + registry, reuse service, read prefetchers) over a real temporary directory containing 180-line fixture files.
-- The harness now provides a fixture `fs.resolve/stat` provider version (size:mtimeMs over immutable fixtures), exercising the same provider-FsVersion fast path as DSH; this replaces the earlier SHA-256 fallback-only measurement (which was even slower: median 0.970 ms vs 0.331 ms).
-- Baseline: direct native read of the same file/range through the harness's native implementation.
+- Real `apply()` plugin wiring (draft route, prediction runtime, adaptive controller, planner, transaction manager, shared scheduler, read-only adapter + registry, reuse service, read prefetchers) over a real temporary directory containing fixture files.
+- The harness provides a fixture `fs.resolve/stat` provider version (size:mtimeMs over immutable fixtures), exercising the same provider-FsVersion fast path as DSH; it is not the SHA-256 fallback path.
+- Baseline: direct native read of the same file/range through the harness native implementation.
 - Speculative: draft POST triggers prefetch; after it stores, the formal `read` call is measured alone.
 - `baselineMs` and `speculativeMs` measure only the formal read invocation with `performance.now()`; they exclude the prefetch wait/typing overlap. `prefetchMs` records the extra time from draft POST until stats show the prefetch stored.
 
-## Measured results (this run)
+## Latest results (3000 lines per fixture)
 
 | Metric | Baseline native read | Speculative formal read |
 |---|---:|---:|
 | Count | 60 | 60 |
-| Mean | 0.3757 ms | 0.5998 ms |
-| Median | 0.3514 ms | 0.5991 ms |
-| P95 | 0.5984 ms | 0.8735 ms |
-| Min | 0.2235 ms | 0.3267 ms |
-| Max | 1.2863 ms | 1.5973 ms |
+| Mean | 1.3022 ms | 1.4934 ms |
+| Median | **1.2494 ms** | **0.8620 ms** |
+| P95 | 1.9366 ms | 5.6549 ms |
+| Min | 0.6299 ms | 0.5840 ms |
+| Max | 3.2245 ms | 10.9073 ms |
 
 Derived:
 
-- Median `ΔT = T_baseline − T_speculative` = **−0.2139 ms** (speculative formal call is still slower in this pilot, though the gap narrowed with provider FsVersion).
-- Median speedup `T_baseline / T_speculative` = **0.5952×** (speculative formal call took about 1.68× longer than direct native read here; P95 speedup reached 1.11×, so some scenarios were faster).
-- Prefetch-to-stored time: median **13.4440 ms**, mean 10.2205 ms, P95 16.6755 ms.
+- Median `ΔT = T_baseline − T_speculative` = **+0.4087 ms**; median speedup = **1.4737×**, i.e. about **32.7%** median formal-call latency reduction on this fixture.
+- Mean `ΔT` = **−0.1912 ms** (speculative formal call is slower **on average** because of slow outliers; P95 speculative 5.65 ms vs baseline 1.94 ms).
+- Prefetch-to-stored time: median **20.83 ms**, mean 21.94 ms, P95 33.18 ms.
 - Task success (result lines identical to baseline + no extra native formal reads): **60/60 = 1.0**.
 - Extra native formal reads: **0**.
 
+## Earlier runs and size sensitivity
+
+- 180-line fixtures with provider FsVersion: baseline median 0.3514 ms, speculative median 0.5991 ms (speedup 0.5952×) — formal call was slower on small files.
+- 180-line fixtures without provider fs service (SHA-256 fallback): baseline 0.3310 ms, speculative 0.9699 ms (speedup 0.3571×).
+- A 12000-line trial produced `executedScenarios:0` because prefetch results were not reported stored within the 2 s wait window; root cause was not investigated in that trial. The default pilot size remains 3000 lines.
+
 ## Interpretation and honest limits
 
-- This pilot **does not meet** the plan's suitable-case median latency reduction ≥20% target; the measured median is still negative. It is a useful negative result: even with provider FsVersion, on tiny local files the cache-hit path (scheduler + fs.resolve/stat + reuse bookkeeping) costs more than a direct native read, and the prefetch cost is additional. The earlier fallback-only run was worse (0.970 ms spec vs 0.331 ms baseline).
-- The formal-call-only measurement is optimistic for speculative execution because prefetch work happens before the formal call; it excludes typing overlap time and does not model real model/tool latency. Real DSH + model paired experiments are still required.
-- This is **not** a live DSH/model experiment, not cross-platform CI, and not §14 release evidence. The 300-scenario catalog is not fully executable yet; 240 scenarios were skipped for unimplemented paths.
-- No claim is made that V1.0 thresholds are met or that speculative execution speeds up the real product. Possible follow-up engineering: lower hot-path hash/clone overhead, reuse provider FsVersion instead of digest when available, avoid double rendering/cloning, and measure end-to-end latency including typing/model overlap in real DSH sessions.
+- On the 3000-line in-process fixture, the **formal-call median** speedup 1.47× / 32.7% reduction is above the §14 median target numerically. **This does not mean the §14 release gate is met.** The mean is slower, the P95 is much worse, and the ~21 ms prefetch wait is additional (excluded from the formal-call metric). On smaller files the median is negative.
+- This pilot is **not** a live DSH+model experiment and not §14 release evidence. The 300-scenario catalog is not fully executable yet; 240 scenarios were skipped for unimplemented paths. Confidence intervals, real task success, extra model/token cost, and end-to-end latency including typing/model overlap are missing.
+- No claim is made that V1.0 thresholds are met or that speculative execution speeds up the real product. Next work: understand and eliminate the slow outliers (P95), reduce prefetch wait, test across file sizes and realistic I/O latency, and run live DSH paired sessions.

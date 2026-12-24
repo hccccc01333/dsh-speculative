@@ -7,6 +7,9 @@ import { apply } from '../../index.js';
 import { buildScenarioLibrary } from '../scenarios.mjs';
 
 const SUPPORTED_SUITES = new Set(['B02', 'B03']);
+const FIXTURE_LINES = Number.isInteger(Number(process.env.PAIRED_FIXTURE_LINES)) && Number(process.env.PAIRED_FIXTURE_LINES) > 0
+  ? Number(process.env.PAIRED_FIXTURE_LINES)
+  : 3000;
 const FILES = ['src/app.js', 'src/index.ts', 'src/router.ts', 'docs/guide.md', 'package.json', 'src/config.json', 'tests/unit.test.js', 'src/utils/format.js'];
 const SKIP_REASONS = {
   B01: 'git-log paired measurement is not included in this runner',
@@ -76,7 +79,7 @@ async function main() {
     for (const relative of FILES) {
       const abs = path.join(dir, relative);
       await mkdir(path.dirname(abs), { recursive: true });
-      const lines = Array.from({ length: 180 }, (_, index) => `line ${index + 1} of ${relative} benchmark fixture`);
+      const lines = Array.from({ length: FIXTURE_LINES }, (_, index) => `line ${index + 1} of ${relative} benchmark fixture`);
       await writeFile(abs, `${lines.join('\n')}\n`, 'utf8');
     }
     const definition = {
@@ -250,6 +253,7 @@ async function main() {
       kind: 'paired-inprocess-pilot',
       generatedAt: new Date().toISOString(),
       note: 'In-process paired pilot over a real temp file/tool harness. It is not a live DSH+model experiment and does not satisfy the plan §14 release gates. Formal-call latency excludes the prefetch wait and includes only the measured formal read invocation.',
+      fixtureLines: FIXTURE_LINES,
       catalogTotal: scenarios.length,
       selectedScenarios: selected.length,
       executedScenarios: executed.length,
