@@ -14,7 +14,7 @@ This acceptance covers V0.0 only. It does not claim completion of the new plan's
 - Install anchor: `D:\deepseekharness\resources\app\dsh\node_modules\@deepseek-ai\dsh`.
 - Profile: `desktop`.
 - Repository baseline: `D:\Projects\dsh-speculative`, commit `138b94e`, local tag `v1.0.0`, package `@local/dsh-speculative@1.0.0`.
-- Existing suite: 74 tests passing on Node v24.19.0 (not rerun as a new V0.0 gate; previous release validation stands).
+- Existing suite: 77 tests passing on Node v24.19.0 after the V0.1 interaction-event slice.
 - Live audit evidence: `.state/reuse-audit.jsonl` (gitignored). Snapshot counts: 2546 events before POC-05, remained 2564 after the disable-read wait (in-flight activity had settled), and reached 2568 after re-enable and a real read.
 
 ## Gate checklist
@@ -56,4 +56,4 @@ Continue with the DSH-native Host + Client bundle architecture:
 
 ## Next recommended action
 
-Run a **V0.1 entry spike**: map one real composer draft change through a typed `InteractionEvent`/revision envelope implemented in a Host TypeScript module into the existing rule-candidate pipeline, keep the 74-test baseline green, and record a new compatibility/behavior test. Preserve the JavaScript Client until its build route is addressed. After the spike, settle the event/status mapping and benchmark pilot; do not claim 300-scenario or performance gates yet.
+Run a **V0.1 entry spike**: map one real composer draft change through a typed `InteractionEvent`/revision envelope implemented in a Host TypeScript module into the existing rule-candidate pipeline, keep the existing test baseline green, and record a new compatibility/behavior test. Preserve the JavaScript Client until its build route is addressed. After the spike, settle the event/status mapping and benchmark pilot; do not claim 300-scenario or performance gates yet.

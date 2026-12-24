@@ -1,10 +1,23 @@
 # Changelog
 
-This changelog covers the stable 1.0.0 release and the prior 0.2.0 preview. Versions before 0.2.0 were internal and are not released.
+This changelog covers the current 0.1.0-dev development line and the earlier 0.2.0 preview/prototype history. The earlier local `v1.0.0` tag was a prototype-scope milestone under a narrower scope; it did not satisfy the full V0.0–V1.0 implementation plan and is not claimed as final plan V1.0.
 
-## 1.0.0 — Stable local read acceleration
+## 0.1.0-dev — V0.1 development line (unreleased)
 
-`dsh-speculative` 1.0.0 is the stable release of the Host + Client DeepSeek Harness bundle for local, read-only speculative acceleration. It targets DSH `^0.3.0-rc.2` and is licensed under the MIT License.
+### Added in the V0.1 interaction-event slice
+
+- `src/package-version.ts`: first production Host module authored in TypeScript (erasable syntax), executed directly by Node/Electron 24 native type stripping; `index.js` imports it to resolve `stats.version`.
+- `src/interaction/events.ts`: typed `InteractionEvent` union (all eleven planned event names), `EventEnvelope<T>` (`eventId`, `sessionId`, `workspaceId`, `revision`, `timestamp`, `type`, `payload`), and a bounded memory-only `InteractionEventBus` with listener isolation, per-session/global trimming, and clear-on-disposal support.
+- `src/interaction/intent-parser.ts`: incremental rule/schema intent parser (no model call, network, or tool execution). Extracts `goal`, `object`, `candidateTools`, `arguments` (paths, git limit, search query), positive `constraints`, `negations`, `authorization` state, confidence, and signals. Example: `帮我看看这个项目最近的提交，不用分析代码` → `goal: git-history`, `arguments.limit: 20`, negation `分析代码`.
+- `src/interaction/revision-manager.ts`: per-session revision reconciliation; ignores stale revisions and unchanged snapshots; emits `draft.changed` with parsed intent; emits `draft.cancelled` when a plain draft with text is cleared; supports `draft.submitted` when a raw Client phase `submitting`/`sending` is supplied; bounds sessions and clears bus events on eviction/disposal. Draft text remains in memory-only envelopes and is never written to persistence or logs.
+- `index.js` wires the revision manager through the draft `onSnapshot` path and exposes aggregate `interaction: { sessions, events }` in the stats snapshot; `agent/disposed` clears that session's interaction state.
+- Tests: new `test/interaction.test.mjs` covers event bus bounds/isolation, parser outputs, revision/stale/cancel/submission behavior, and eviction/clear; `test/wiring.test.mjs` checks interaction stats. Full suite: **77 tests, 77 passed** on Node v24.19.0.
+
+Known boundary in this slice: the published DSH `InputState` has no cursor or IME composition events, so `draft.composition.started/ended` are defined in the protocol but not emitted yet. The current Client payload normalizes phase to `plain`/`busy`; `draft.submitted` is implemented for a `rawPhase` input only when a richer Client phase is wired later. All other plan V0.1–V1.0 items remain partial/planned as recorded in `research/` and `docs/ROADMAP.md`.
+
+## Historical prototype baseline (previously labeled 1.0.0)
+
+The following records a prototype-scope milestone previously labeled 1.0.0. It is retained for history; it is not final acceptance of the user's full implementation plan.
 
 ### Highlights since the 0.2.0 preview
 
@@ -16,7 +29,7 @@ This changelog covers the stable 1.0.0 release and the prior 0.2.0 preview. Vers
 - Reproducible local microbenchmarks (`bench/run.mjs`, `docs/BENCHMARKS.md`) and a deterministic synthetic adaptive-policy evaluation (`bench/policy.mjs`, `docs/POLICY_EVAL.md`).
 - 74-test suite; the GitHub Actions workflow for `ubuntu-latest` and `windows-latest` with Node 24 remains configured (not executed in this local repository).
 
-### Boundaries in 1.0.0
+### Boundaries of the prototype baseline
 
 - Local, read-only, memory-only acceleration; no write tools, MCP/Skills prewarming, arbitrary shell execution/caching, or execution of `files.list`/`files.search`/`workspace.resolve`.
 - Git prefetch runs through the user-configured `pwsh` tool; shell profile/alias behavior remains a residual environmental risk.

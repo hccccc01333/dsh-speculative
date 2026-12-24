@@ -133,6 +133,8 @@ test('plugin wires reuse, draft route and read-only prefetch together', async (t
   ).version;
   assert.equal(stats.version, packageVersion);
   assert.equal(stats.draft.sessions, 1);
+  assert.equal(stats.interaction.sessions, 1);
+  assert.ok(stats.interaction.events >= 1);
   assert.equal(stats.prefetch.scheduled, 1);
   assert.equal(stats.prefetch.stored, 1);
   assert.equal(stats.reuse.entries, 1);

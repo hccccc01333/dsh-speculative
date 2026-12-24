@@ -15,6 +15,8 @@ import { createGitReuseService } from './src/git-reuse.js';
 import { createGitPrefetcher } from './src/git-prefetch.js';
 import { FeedbackStore } from './src/feedback.js';
 import { readPackageVersion } from './src/package-version.ts';
+import { InteractionEventBus } from './src/interaction/events.ts';
+import { InteractionRevisionManager } from './src/interaction/revision-manager.ts';
 
 export const name = 'dsh-speculative';
 export const inject = ['tools'];
@@ -69,6 +71,12 @@ export function readConfig(raw) {
 export function apply(ctx, rawConfig) {
   const config = readConfig(rawConfig);
   if (!config.enabled) return;
+
+  const interactionBus = new InteractionEventBus();
+  const interactionRevisions = new InteractionRevisionManager({
+    bus: interactionBus,
+    maxSessions: config.maxDraftSessions
+  });
 
   const store = new ReuseStore({
     maxEntries: config.maxEntries,
@@ -410,6 +418,17 @@ export function apply(ctx, rawConfig) {
           ? deriveHistoryCandidates(text, history.recent(sessionId, config.historyLimit))
           : [],
       onSnapshot: (snapshot, candidates) => {
+        try {
+          interactionRevisions.observe({
+            sessionId: snapshot.sessionId,
+            workspaceId: '',
+            revision: snapshot.revision,
+            phase: snapshot.phase,
+            text: snapshot.text
+          });
+        } catch {
+          // Interaction observation must never alter draft or prefetch behavior.
+        }
         if (snapshot.phase === 'plain' && candidates.length > 0) {
           prefetcher?.schedule(snapshot, candidates);
           gitPrefetcher?.schedule(snapshot, candidates);
@@ -464,6 +483,7 @@ export function apply(ctx, rawConfig) {
       draft: { sessions: drafts ? drafts.size() : 0 },
       history: { sessions: history.size() },
       sequence: { sessions: sequence.size() },
+      interaction: { sessions: interactionRevisions.size(), events: interactionBus.count() },
       feedback: feedback.stats(),
       prefetch: prefetcher ? prefetcher.stats() : null,
       sequencePrefetch: sequencePrefetcher ? sequencePrefetcher.stats() : null,
@@ -497,5 +517,6 @@ export function apply(ctx, rawConfig) {
     store.dropAgent(agent.id);
     commandStore?.dropAgent(agent.id);
     feedback.delete(agent.id);
+    interactionRevisions.clear(agent.id);
   });
 }

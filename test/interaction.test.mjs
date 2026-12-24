@@ -1,0 +1,124 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { InteractionEventBus } from '../src/interaction/events.ts';
+import { InteractionRevisionManager } from '../src/interaction/revision-manager.ts';
+import { parseIncrementalIntent } from '../src/interaction/intent-parser.ts';
+
+test('interaction event bus emits bounded envelopes and isolates listeners', () => {
+  let clock = 100;
+  const bus = new InteractionEventBus({ maxEvents: 4, maxPerSession: 2, now: () => ++clock });
+  const seen = [];
+  const unsubscribe = bus.subscribe((event) => seen.push(event));
+  bus.subscribe(() => {
+    throw new Error('listener failure must not escape');
+  });
+
+  const first = bus.emit({ sessionId: 's1', revision: 1, type: 'draft.changed', payload: { text: 'abc' } });
+  assert.equal(first.eventId, 'evt-1');
+  assert.equal(first.workspaceId, '');
+  assert.equal(first.timestamp, 101);
+  assert.equal(first.type, 'draft.changed');
+  assert.equal(Object.isFrozen(first), true);
+  bus.emit({ sessionId: 's1', revision: 2, type: 'draft.changed', payload: { text: 'abcd' } });
+  bus.emit({ sessionId: 's1', revision: 3, type: 'draft.cancelled', payload: { reason: 'empty-draft' } });
+  bus.emit({ sessionId: 's2', workspaceId: 'ws', revision: 1, type: 'session.changed', payload: {} });
+
+  assert.equal(bus.count(), 3);
+  assert.equal(bus.count('s1'), 2);
+  assert.deepEqual(bus.events('s1').map((event) => event.revision), [2, 3]);
+  assert.equal(bus.size(), 2);
+  assert.equal(seen.length, 4);
+
+  unsubscribe();
+  bus.emit({ sessionId: 's2', revision: 2, type: 'tool.finished', payload: {} });
+  assert.equal(seen.length, 4);
+  assert.equal(bus.count(), 4);
+
+  bus.clear('s1');
+  assert.equal(bus.count('s1'), 0);
+  assert.equal(bus.count('s2'), 2);
+  assert.throws(() => bus.emit({ sessionId: '', revision: 1, type: 'draft.changed', payload: {} }), TypeError);
+  assert.throws(() => bus.emit({ sessionId: 's1', revision: 1, type: 'not-an-event', payload: {} }), TypeError);
+});
+
+test('incremental intent parser extracts goal, tools, arguments, constraints and negations', () => {
+  const git = parseIncrementalIntent('帮我看看这个项目最近的提交，不用分析代码');
+  assert.equal(git.goal, 'git-history');
+  assert.equal(git.object, 'git-history');
+  assert.ok(git.candidateTools.includes('workspace.resolve'));
+  assert.ok(git.candidateTools.includes('files.list'));
+  assert.ok(git.candidateTools.includes('git.log'));
+  assert.equal(git.arguments.limit, 20);
+  assert.deepEqual(git.negations, ['分析代码']);
+  assert.equal(git.authorization, 'read-only');
+  assert.equal(git.confidence, 0.65);
+  assert.deepEqual(git.signals, ['project', 'git', 'recent', 'review']);
+
+  const file = parseIncrementalIntent('只检查 src/app.js 的报错，不要修改文件');
+  assert.equal(file.goal, 'file-read');
+  assert.equal(file.object, 'src/app.js');
+  assert.deepEqual(file.arguments.paths, ['src/app.js']);
+  assert.ok(file.constraints.length > 0);
+  assert.ok(file.negations.includes('修改文件'));
+  assert.equal(file.authorization, 'unknown');
+
+  const search = parseIncrementalIntent('搜索 TODO 标记');
+  assert.equal(search.goal, 'code-search');
+  assert.deepEqual(search.candidateTools, ['files.search']);
+  assert.equal(typeof search.arguments.query, 'string');
+
+  const bounded = parseIncrementalIntent('git log -n 7 最近的提交');
+  assert.equal(bounded.goal, 'git-history');
+  assert.equal(bounded.arguments.limit, 7);
+
+  const empty = parseIncrementalIntent('   ');
+  assert.equal(empty.goal, 'unknown');
+  assert.equal(empty.confidence, 0);
+  assert.deepEqual(empty.candidateTools, []);
+});
+
+test('revision manager emits versioned draft events and cancels on cleared input', () => {
+  let clock = 0;
+  const bus = new InteractionEventBus({ now: () => ++clock });
+  const manager = new InteractionRevisionManager({ bus, maxSessions: 2 });
+
+  const first = manager.observe({ sessionId: 's1', revision: 1, phase: 'plain', text: '帮我看看' });
+  assert.equal(first.length, 1);
+  assert.equal(first[0].type, 'draft.changed');
+  assert.equal(first[0].revision, 1);
+  assert.equal(first[0].payload.text, '帮我看看');
+  assert.equal(first[0].payload.intent.goal, 'unknown');
+
+  assert.equal(manager.observe({ sessionId: 's1', revision: 1, phase: 'plain', text: '帮我看看' }).length, 0);
+  assert.equal(manager.observe({ sessionId: 's1', revision: 0, phase: 'plain', text: 'stale' }).length, 0);
+
+  const second = manager.observe({ sessionId: 's1', revision: 2, phase: 'plain', text: '帮我看看这个项目' });
+  assert.equal(second.length, 1);
+  assert.equal(second[0].payload.intent.goal, 'project-review');
+  assert.ok(second[0].payload.intent.candidateTools.includes('files.list'));
+
+  const third = manager.observe({ sessionId: 's1', revision: 3, phase: 'plain', text: '' });
+  assert.deepEqual(third.map((event) => event.type), ['draft.changed', 'draft.cancelled']);
+  assert.equal(third[1].payload.reason, 'empty-draft');
+  assert.equal(manager.get('s1').chars, 0);
+
+  const submitted = manager.observe({
+    sessionId: 's1',
+    revision: 4,
+    phase: 'busy',
+    rawPhase: 'submitting',
+    text: '   ',
+  });
+  assert.deepEqual(submitted.map((event) => event.type), ['draft.changed', 'draft.submitted']);
+  assert.equal(submitted[1].payload.rawPhase, 'submitting');
+
+  manager.observe({ sessionId: 's2', revision: 1, phase: 'plain', text: '项目' });
+  manager.observe({ sessionId: 's3', revision: 1, phase: 'plain', text: '项目' });
+  assert.equal(manager.size(), 2);
+  assert.equal(manager.get('s1'), null);
+  assert.equal(bus.count('s1'), 0);
+
+  manager.clear('s2');
+  assert.equal(manager.get('s2'), null);
+  assert.equal(bus.count('s2'), 0);
+});

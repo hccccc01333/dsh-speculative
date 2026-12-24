@@ -2,16 +2,16 @@
 
 Local, read-only speculative acceleration for DeepSeek Harness (DSH).
 
-**Status:** 1.0.0 — stable release. Open source under the MIT License. The bundle targets DSH `^0.3.0-rc.2` (`package.json` → `engines.dsh`).
+**Status:** 0.1.0-dev — V0.1 development in progress. This is not yet complete against the full V0.0–V1.0 implementation plan. The earlier local `v1.0.0` tag was a prototype-scope milestone, not final plan acceptance. Open source under the MIT License; the bundle targets DSH `^0.3.0-rc.2` (`package.json` → `engines.dsh`).
 
 `dsh-speculative` is a DSH Host + Client bundle. It serves a verified, already-read file result when a qualifying local `read` repeats, using an optional provider FsVersion fast path when available and a bounded SHA-256 fallback otherwise; a stored provider target identity can additionally skip a candidate when the requested path resolves to a different file. It also serves a version-checked result when a whitelisted local `pwsh` `git log --oneline` command repeats, and may prefetch files that the current draft, a session's tool history, or an in-progress tool call makes likely to be read next. In-memory per-session, per-source feedback weights and a per-session learned weighted-confidence threshold adjust only which file-prefetch candidates are selected and their order; they do not change cached values, candidate confidence values, or real tool results. A `git.log` draft candidate can also trigger one template-built, read-only `pwsh` git-log prefetch whose limit defaults to 20 or follows an explicit count in 1–50 parsed from the draft. Draft snapshots carry a Client-generated page-instance start time so older page instances cannot overwrite newer ones under normal clock ordering. Prediction, storage, and execution stay local and bounded. Every optimization is best-effort: cache errors and failed prefetches fall back to the real tool call or disappear without affecting it. The Client includes a small status indicator and a read-only dashboard tab in the Plugins page.
 
-This release makes no end-to-end performance or speedup claims; reproducible local
+This development snapshot makes no end-to-end performance or speedup claims; reproducible local
 microbenchmarks and their limits are in [docs/BENCHMARKS.md](docs/BENCHMARKS.md). It is not
 a model, an agent, a write path, a general shell cache, an MCP/Skills prewarmer, or an
 interactive operator console.
 
-## Capabilities in 1.0.0
+## Capabilities in the current prototype (0.1.0-dev)
 
 ### Verified `read` result reuse
 
@@ -58,6 +58,18 @@ A second, independent cache accelerates only a local `pwsh` call whose command h
 - The command cache is an in-memory LRU bounded by `maxCommandEntries`; entries expire `commandTtlMs` after insertion. Cache failures are swallowed and never change the original tool result. The git cache wrapper, its store, and the git prefetcher are created/registered only when both `prefetchEnabled` and `gitPrefetchEnabled` are true. With `prefetchEnabled: false`, ordinary `pwsh` git-log calls pass through uncached and `gitReuse` is `null`.
 
 The command cache does not generalize to other git commands, revisions, flags, pipes, redirections, shell constructs, or background/timeout/sandbox variants. Its version boundary is `HEAD`, not file bytes or a full repository snapshot: worktree contents and uncommitted changes are not hashed. `git.log` prefetch, described below, uses only the fixed whitelisted command template with its job's validated limit and is a separate feature from the cache.
+
+### Interaction events and incremental intent (V0.1 slice)
+
+When a changed draft snapshot reaches the Host ingress, `index.js` forwards it to `InteractionRevisionManager` (Host TypeScript, `src/interaction/revision-manager.ts`). It ignores stale revisions and identical snapshots, then emits memory-only `EventEnvelope` records through `InteractionEventBus` (`src/interaction/events.ts`) with `eventId`, `sessionId`, `workspaceId`, `revision`, `timestamp`, `type`, and `payload`.
+
+- `draft.changed` carries normalized `phase`, optional `rawPhase`, `text`, `chars`, and an incremental `ParsedIntent` from `src/interaction/intent-parser.ts`.
+- `draft.cancelled` is emitted when a plain draft with text is cleared to empty.
+- `draft.submitted` is implemented for an optional `rawPhase` of `submitting`/`sending` (not yet supplied by the current Client payload, which normalizes phase to `plain`/`busy`).
+- `draft.composition.started` and `draft.composition.ended` are defined in the protocol but not emitted: DSH's published `InputState` exposes no cursor or IME composition fields. Other session/workspace/agent/tool event types are also reserved in the union and are not all wired yet.
+- The event bus is bounded (512 events, 128 per session by default) and memory-only. `agent/disposed` clears the session's revision and event state. Draft text is never written to the audit file, session log, stats, or disk by this layer.
+
+`parseIncrementalIntent(text)` is a rule/schema parser with no model/network/tool calls. It extracts `goal`, `object`, `candidateTools`, `arguments` (paths, git limit, search query), positive `constraints`, `negations`, `authorization` (`read-only` or `unknown`), confidence, and signals. Example: `帮我看看这个项目最近的提交，不用分析代码` yields `goal: git-history`, `limit: 20`, and negation `分析代码`. This V0.1 slice is still in progress; see `docs/ROADMAP.md` and `research/implementation-mapping.md` for remaining V0.1 requirements.
 
 ### Client draft probe
 
@@ -233,7 +245,7 @@ With `prefetchEnabled` and `streamPrefetchEnabled` true, the Host listens to `ag
 
 `src/feedback.js` exports `FeedbackStore`, an in-memory per-session, per-source counter used to weight speculative file prefetch and to derive a per-session admission threshold across sources:
 
-- State is `Map sessionId → Map source → { stored, hits }`. Each source's counters start at `0`; a missing or empty session/source lookup is neutral. The defaults are at most **64 sessions** (`maxSessions = 64`) and at most **32 distinct sources per session** (`maxSources = 32`). Both are code defaults, not `readConfig` keys; the 25-key configuration surface and version `1.0.0` are unchanged.
+- State is `Map sessionId → Map source → { stored, hits }`. Each source's counters start at `0`; a missing or empty session/source lookup is neutral. The defaults are at most **64 sessions** (`maxSessions = 64`) and at most **32 distinct sources per session** (`maxSources = 32`). Both are code defaults, not `readConfig` keys; the 25-key configuration surface and version `0.1.0-dev` are unchanged.
 - When a valid `noteStore`/`noteHit` addresses a new session while 64 session buckets already exist, the store evicts the oldest session in Map insertion order, including all of its sources, then inserts the new bucket. Updating an existing session does not move it to newest or evict another session. Within a session, a source label must be a non-empty string of at most 64 characters; invalid labels are ignored before any session is created. An existing source keeps accumulating at the 32-source cap, while a new source beyond that cap is ignored in that session.
 - Missing, empty, or non-string `sessionId` values fall back to the global compatibility bucket `'*'`; a literal `'*'` uses the same bucket. Production wiring always passes the non-empty `agentId`, so the fallback is for tests and legacy callers.
 - Methods are `noteStore(source, sessionId)`, `noteHit(source, sessionId)`, `score(source, sessionId)`, `weight(source, sessionId)`, `threshold(sessionId)`, `delete(sessionId)`, and `stats()`. `delete` removes the whole session bucket and is idempotent. `score`, `weight`, and `threshold` never create or evict state.
@@ -258,11 +270,12 @@ When the Host connection exposes `connection.fetch.register`, `GET /api/speculat
 - `reuse`: `entries`, `lookups`, `exactHits`, `rangeHits`, `misses`, `stores`, `staleDrops`;
 - `gitReuse`: `null` unless both `prefetchEnabled` and `gitPrefetchEnabled` are true; otherwise the command store's `entries`, `lookups`, `exactHits`, `rangeHits`, `misses`, `stores`, `staleDrops`. For the current git command path, hits increment `exactHits`, HEAD-change drops increment `staleDrops`, and successful writes increment `stores` (the generic lookup/miss/range counters remain zero);
 - `draft`, `history`, `sequence`: each with `sessions`;
+- `interaction`: `{ sessions, events }` aggregate counts for the in-memory interaction event layer; no text, intent payloads, paths, or session ids;
 - `feedback`: an object keyed by tracked source label (production wiring: `rule`, `history`, `sequence`, `stream`, `git`), each mapping to `{ stored, hits, score, weight }`. Counts are summed over all active session buckets by source, then `score = (hits + 1) / (stored + 2)` and `weight = 0.5 + score` are recomputed from those aggregate totals; `score` and `weight` are rounded to three decimals. It is `{}` until a source is first recorded. No session id is included, evicted or disposed sessions are excluded, and the aggregate weight may differ from any single session's weight;
 - `prefetch`, `sequencePrefetch`, `streamPrefetch`: each either `null` (disabled) or counters `scheduled`, `stored`, `skipped`, `filtered`, `stale`, `failed`, `cancelled`, `error`, plus `active`;
 - `gitPrefetch`: `null` when either master prefetch or git prefetch is disabled, otherwise `scheduled`, `ok`, `failed`, `skipped`, `cancelled`, `stale`, `error`, plus `active`.
 
-There are no file paths, command text, draft texts, or session identifiers in the response. The JSON endpoint is consumed by the small status indicator and the read-only dashboard tab; neither adds fields. Provider FsVersion verification adds no stats fields: `reuse` keeps exactly the seven counters listed above.
+There are no file paths, command text, draft texts, or session identifiers in the response. The JSON endpoint is consumed by the small status indicator and the read-only dashboard tab; neither adds fields (the dashboard ignores the new `interaction` counters). Provider FsVersion verification adds no stats fields: `reuse` keeps exactly the seven counters listed above.
 
 The learned threshold is internal scheduling state and is not added to the stats payload; `feedback` remains the per-source aggregate described above. The 25-key configuration surface, stats shape, and audit event shapes are unchanged by the threshold.
 
@@ -280,7 +293,7 @@ To disable only the diagnostic audit file, set `auditFile: ""`. The shipped bund
 
 ## Configuration
 
-Defaults and acceptance ranges come from `readConfig` in `index.js`. Invalid, non-integer, or out-of-range numeric values fall back to the listed default. Boolean switches are disabled only by an explicit `false`. The 1.0.0 surface has 25 keys.
+Defaults and acceptance ranges come from `readConfig` in `index.js`. Invalid, non-integer, or out-of-range numeric values fall back to the listed default. Boolean switches are disabled only by an explicit `false`. The 0.1.0-dev surface has 25 keys.
 
 | Key | Default | Accepted values | Effect |
 |---|---:|---|---|
@@ -359,7 +372,7 @@ Run one test file:
 node --test test/reuse.test.mjs
 ```
 
-The 1.0.0 suite contains 74 tests, including dedicated `fs-version` hit verification and `prefetch-race` provider-version/stat read-window race tests, `fs-identity` candidate-skip coverage, draft `stale-instance` ordering, per-session feedback isolation / `maxSessions` eviction / `delete` coverage, feedback weighting, the learned-threshold neutral/tighten/loosen and session-isolation formula test, the snapshot-dependent `minWeightedConfidence` prefetcher test, bounded `git.log` draft limit extraction and per-limit prefetch scheduling/allow-list assertions, git-log/git-reuse/git-prefetch, realpath containment, graph-redaction, store-freezing, bounded-digest, n-gram pruning, hard-cap, and Client stub-React rendering tests for the status indicator and dashboard. Validation on Node v24.19.0 ran the command above with **74 tests, 74 passed, 0 failed**. Tests use temporary directories and synthetic fixtures only. CI runs the same command on `ubuntu-latest` and `windows-latest` with Node 24. This is a test-suite result, not a performance benchmark. See [CONTRIBUTING.md](CONTRIBUTING.md) for change guidelines.
+The 0.1.0-dev suite contains 77 tests, including dedicated `fs-version` hit verification and `prefetch-race` provider-version/stat read-window race tests, `fs-identity` candidate-skip coverage, draft `stale-instance` ordering, per-session feedback isolation / `maxSessions` eviction / `delete` coverage, feedback weighting, the learned-threshold neutral/tighten/loosen and session-isolation formula test, the snapshot-dependent `minWeightedConfidence` prefetcher test, bounded `git.log` draft limit extraction and per-limit prefetch scheduling/allow-list assertions, git-log/git-reuse/git-prefetch, realpath containment, graph-redaction, store-freezing, bounded-digest, n-gram pruning, hard-cap, and Client stub-React rendering tests for the status indicator and dashboard. Validation on Node v24.19.0 ran the command above with **74 tests, 74 passed, 0 failed**. Tests use temporary directories and synthetic fixtures only. CI runs the same command on `ubuntu-latest` and `windows-latest` with Node 24. This is a test-suite result, not a performance benchmark. See [CONTRIBUTING.md](CONTRIBUTING.md) for change guidelines.
 
 ## Documentation
 
@@ -368,7 +381,7 @@ The 1.0.0 suite contains 74 tests, including dedicated `fs-version` hit verifica
 - [docs/ROADMAP.md](docs/ROADMAP.md) — V0.0–V1.0 milestones with current progress and remaining boundaries.
 - [docs/BENCHMARKS.md](docs/BENCHMARKS.md) — reproducible local microbenchmark instructions, sample output, and interpretation limits.
 - [docs/POLICY_EVAL.md](docs/POLICY_EVAL.md) — synthetic adaptive-policy evaluation, scenario, one recorded result, and limits.
-- [CHANGELOG.md](CHANGELOG.md) — 1.0.0 release contents, prior preview history, and known boundaries.
+- [CHANGELOG.md](CHANGELOG.md) — 0.1.0-dev release contents, prior preview history, and known boundaries.
 - [CONTRIBUTING.md](CONTRIBUTING.md) — development, tests, documentation, and review expectations.
 - [SECURITY.md](SECURITY.md) — private vulnerability reporting and the security model in brief.
 

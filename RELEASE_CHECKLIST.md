@@ -1,14 +1,16 @@
-# Release checklist — dsh-speculative 1.0.0
+# Prototype release checklist — dsh-speculative 0.1.0-dev
+
+> This checklist covers existing prototype capabilities only. It is **not** acceptance against the full V0.0–V1.0 implementation plan. The local `v1.0.0` tag was a prototype-scope milestone and must not be presented as plan V1.0.
 
 ## Done in this repository
 
 - [x] MIT `LICENSE` with `Copyright (c) 2026 dsh-speculative contributors`
-- [x] `package.json`: version `1.0.0`, `license: MIT`, description, keywords, files list
+- [x] `package.json`: version `0.1.0-dev`, `license: MIT`, description, keywords, files list
 - [x] Open-source docs: `README.md`, `CONTRIBUTING.md`, `CHANGELOG.md`, `SECURITY.md`,
   `docs/ARCHITECTURE.md`, `docs/DETAIL.md`, `docs/ROADMAP.md`, `docs/BENCHMARKS.md`,
   `docs/POLICY_EVAL.md`
 - [x] CI workflow `.github/workflows/ci.yml` for `ubuntu-latest` and `windows-latest`, Node 24
-- [x] Full local suite: `node --test "test/*.test.mjs"` → 74 tests, 74 passed, 0 failed
+- [x] Full local suite: `node --test "test/*.test.mjs"` → 77 tests, 77 passed, 0 failed
 - [x] Local DSH install: bundle loaded in the `desktop` profile with `application: applied`
 - [x] Git repository initialized on `main` with an initial commit
 - [x] Whitelisted git-log read cache and draft-driven `pwsh` prefetch, with speculation guards
@@ -29,11 +31,11 @@
 - [ ] Create the public repository and add a remote (`git remote add origin <url>`), then push `main`
 - [ ] Optionally add the repository URL to `package.json` and `README.md` once it exists
 - [ ] Confirm GitHub Actions runs both matrix jobs green on the pushed commit
-- [ ] Create tag `v1.0.0` and a GitHub release from `CHANGELOG.md`
+- [ ] Do not create a final release tag until the full implementation-plan V1.0 gates in section 14 are verified; the existing local `v1.0.0` tag is prototype-only
 - [ ] Install from a fresh clone into a clean DSH profile and run
   `POST /api/speculative/draft` plus a repeated `read` as a smoke test
 
-## Not part of 1.0.0
+## Not part of 0.1.0-dev
 
 - No npm publish, full dashboard page, write operations, MCP/Skills prewarming, or execution
   of `files.list` / `files.search` / `workspace.resolve` (only whitelisted `git.log` runs)
