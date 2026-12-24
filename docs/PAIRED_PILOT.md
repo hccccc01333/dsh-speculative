@@ -20,6 +20,7 @@ Scope of this run:
 Harness:
 
 - Real `apply()` plugin wiring (draft route, prediction runtime, adaptive controller, planner, transaction manager, shared scheduler, read-only adapter + registry, reuse service, read prefetchers) over a real temporary directory containing 180-line fixture files.
+- The harness now provides a fixture `fs.resolve/stat` provider version (size:mtimeMs over immutable fixtures), exercising the same provider-FsVersion fast path as DSH; this replaces the earlier SHA-256 fallback-only measurement (which was even slower: median 0.970 ms vs 0.331 ms).
 - Baseline: direct native read of the same file/range through the harness's native implementation.
 - Speculative: draft POST triggers prefetch; after it stores, the formal `read` call is measured alone.
 - `baselineMs` and `speculativeMs` measure only the formal read invocation with `performance.now()`; they exclude the prefetch wait/typing overlap. `prefetchMs` records the extra time from draft POST until stats show the prefetch stored.
@@ -29,23 +30,23 @@ Harness:
 | Metric | Baseline native read | Speculative formal read |
 |---|---:|---:|
 | Count | 60 | 60 |
-| Mean | 0.4633 ms | 1.7782 ms |
-| Median | 0.3310 ms | 0.9699 ms |
-| P95 | 0.5969 ms | 1.7279 ms |
-| Min | 0.2278 ms | 0.5731 ms |
-| Max | 5.6052 ms | 32.6625 ms |
+| Mean | 0.3757 ms | 0.5998 ms |
+| Median | 0.3514 ms | 0.5991 ms |
+| P95 | 0.5984 ms | 0.8735 ms |
+| Min | 0.2235 ms | 0.3267 ms |
+| Max | 1.2863 ms | 1.5973 ms |
 
 Derived:
 
-- Median `ΔT = T_baseline − T_speculative` = **−0.5935 ms** (speculative formal call is slower in this pilot).
-- Median speedup `T_baseline / T_speculative` = **0.3571×** (i.e. speculative formal call took about 2.8× longer than direct native read here).
-- Prefetch-to-stored time: median **13.4096 ms**, mean 13.0642 ms, P95 22.4275 ms.
+- Median `ΔT = T_baseline − T_speculative` = **−0.2139 ms** (speculative formal call is still slower in this pilot, though the gap narrowed with provider FsVersion).
+- Median speedup `T_baseline / T_speculative` = **0.5952×** (speculative formal call took about 1.68× longer than direct native read here; P95 speedup reached 1.11×, so some scenarios were faster).
+- Prefetch-to-stored time: median **13.4440 ms**, mean 10.2205 ms, P95 16.6755 ms.
 - Task success (result lines identical to baseline + no extra native formal reads): **60/60 = 1.0**.
 - Extra native formal reads: **0**.
 
 ## Interpretation and honest limits
 
-- This pilot **does not meet** the plan's suitable-case median latency reduction ≥20% target; the measured median is negative. It is a useful negative result: on tiny local files, the current cache-hit path (scheduler + version digest verification + cloning) costs more than a direct native read, and the prefetch cost is additional.
+- This pilot **does not meet** the plan's suitable-case median latency reduction ≥20% target; the measured median is still negative. It is a useful negative result: even with provider FsVersion, on tiny local files the cache-hit path (scheduler + fs.resolve/stat + reuse bookkeeping) costs more than a direct native read, and the prefetch cost is additional. The earlier fallback-only run was worse (0.970 ms spec vs 0.331 ms baseline).
 - The formal-call-only measurement is optimistic for speculative execution because prefetch work happens before the formal call; it excludes typing overlap time and does not model real model/tool latency. Real DSH + model paired experiments are still required.
 - This is **not** a live DSH/model experiment, not cross-platform CI, and not §14 release evidence. The 300-scenario catalog is not fully executable yet; 240 scenarios were skipped for unimplemented paths.
 - No claim is made that V1.0 thresholds are met or that speculative execution speeds up the real product. Possible follow-up engineering: lower hot-path hash/clone overhead, reuse provider FsVersion instead of digest when available, avoid double rendering/cloning, and measure end-to-end latency including typing/model overlap in real DSH sessions.

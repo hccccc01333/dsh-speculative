@@ -107,6 +107,7 @@ This changelog covers the current 0.1.0-dev development line and the earlier 0.2
 
 - `benchmarks/runner/paired.mjs` runs B02+B03 (60/300 scenarios) with real plugin wiring over temp fixture files, compares direct native read vs prefetch→formal-cache-read, writes `benchmarks/reports/paired-inprocess.json`.
 - Measured this run: 60/60 task success, extra native formal reads 0, baseline formal median 0.331 ms, speculative formal median 0.970 ms, median speedup 0.357×, prefetch-to-stored median 13.41 ms. The pilot does **not** meet §14 ≥20% latency reduction; `docs/PAIRED_PILOT.md` documents the negative result and limits (in-process harness, prefetch wait excluded from formal-call metric, 240 scenarios skipped for unimplemented paths). Also fixed `FILE_PATTERN` extension ordering so `package.json`/`config.json` are no longer truncated to `.js`.
+- Follow-up pilot run added a fixture `fs.resolve/stat` provider-Version path (modelling DSH FsVersion): 60/60 success, baseline median 0.351 ms, speculative median 0.599 ms, median speedup 0.595× (still slower than native), prefetch-to-stored median 13.44 ms. The negative result remains; provider path narrowed the gap (P95 speedup reached 1.11×).
 
 ### Added: V1.0 benchmark scenario library foundation
 

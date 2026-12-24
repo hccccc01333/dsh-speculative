@@ -1,4 +1,4 @@
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, rm, stat as fsStat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
@@ -123,6 +123,19 @@ async function main() {
       get(name) {
         if (name === 'workingDirectory') return { ensure: async () => dir };
         if (name === 'agents') return { get: (id) => ({ id }) };
+        if (name === 'fs') {
+          return {
+            async resolve(filePath) {
+              const absolute = path.resolve(dir, filePath);
+              return { targetKey: `fixture:${absolute}` };
+            },
+            async stat(target, signal) {
+              const absolute = target.targetKey.replace(/^fixture:/, '');
+              const info = await fsStat(absolute);
+              return { type: info.isFile() ? 'file' : 'other', version: `${info.size}:${info.mtimeMs}` };
+            },
+          };
+        }
         if (name === 'connection') {
           return {
             fetch: {
