@@ -18,7 +18,7 @@ This roadmap follows the user's original implementation plan. It is a progress r
 | V0.7 | Advanced prediction | **Partial** | New standalone `TrajectoryPredictor` (order-1..3 tool-transition learning, depth ≤3 chain candidates, first step executable/rest plan-only, metadata through engine). Still missing: runtime registration, parameter-dependency patterns (PASTE), incremental semantic retrieval (StreamRAG), resource prewarming (SpecBox), shared trajectory nodes and real evidence |
 | V0.8 | Adaptive prediction and cost control | **Partial** | Existing heuristic feedback weights/threshold and synthetic policy evaluation; new standalone `speculativeUtility`, per-session `BudgetManager` (tokens/cost/calls/concurrent/depth/time) and context-bucketed UCB1 `ContextualBandit` (A0–A5). Not yet wired into strategy selection, real rewards, automatic downgrade or token/cost accounting |
 | V0.9 | Native UI and productization | **Partial** | Composer status indicator (now with `prepared N` when ready tasks exist) and read-only Plugins `Speculative` dashboard; same-origin `/api/speculative/diagnostics` redacted snapshot + dashboard download link. Still missing: interactive settings prototype/copyable JSON, performance statistics/history charts, detailed prepared/running breakdown and real-session diagnostics workflow |
-| V1.0 | Formal release | **Not achieved** | No 300-scenario B01–B10 library or paired baseline-vs-speculative experiments, no §14 threshold evidence, no public GitHub release/full compatibility validation. Local prototype tag is not plan V1.0 |
+| V1.0 | Formal release | **Not achieved** | 300-scenario B01–B10 catalog now exists (`benchmarks/scenarios.mjs`, `benchmarks/reports/scenarios.json`) with planned suite counts and honest expectations; paired baseline-vs-speculative experiments, statistical metrics, §14 threshold evidence, public release/compatibility validation are still missing. Local prototype tag is not plan V1.0 |
 
 ## V0.0 — Access validation (complete)
 
@@ -69,7 +69,7 @@ Current prototype has a compact composer status and a read-only Plugins dashboar
 
 ## V1.0 — Formal release gates (not yet met)
 
-The §14 plan gates have not been measured or demonstrated:
+Status: scenario catalog foundation exists; the §14 gates have **not** been measured or demonstrated:
 
 - 300-scenario B01–B10 test library and paired baseline/speculative runner.
 - Report mean/median/P95, confidence intervals, success rate, extra cost, extra token usage.

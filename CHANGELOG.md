@@ -14,7 +14,7 @@ This changelog covers the current 0.1.0-dev development line and the earlier 0.2
 - `src/interaction/tool-observer.ts`: `tools/execute` waterfall observer registered before the cache wrappers; emits `tool.started`/`tool.finished` for formal non-speculative calls only (tool name, optional call id, latest interaction revision, ok/error status) and never changes the tool result.
 - `src/interaction/lifecycle-observer.ts`: maps verified public lifecycle events — `session/created`/`session/disposed` → `session.changed({change})`, `agent/status` running → `agent.started`, idle → `agent.finished`; suppresses duplicate statuses and clears the per-agent tracker on disposal.
 - `index.js` wires the revision manager through the draft `onSnapshot` path, exposes aggregate `interaction: { sessions, events }` in stats, and clears that session's interaction state on `agent/disposed`.
-- Tests: `test/interaction.test.mjs` covers event bus bounds/isolation, parser outputs, revision/stale/cancel/submission behavior, tool observer success/error/speculation skip, and eviction/clear; `test/draft.test.mjs` covers `rawPhase` transitions; `test/wiring.test.mjs` checks interaction stats. Full suite: **107 tests, 107 passed** on Node v24.19.0.
+- Tests: `test/interaction.test.mjs` covers event bus bounds/isolation, parser outputs, revision/stale/cancel/submission behavior, tool observer success/error/speculation skip, and eviction/clear; `test/draft.test.mjs` covers `rawPhase` transitions; `test/wiring.test.mjs` checks interaction stats. Full suite: **109 tests, 109 passed** on Node v24.19.0.
 
 ### Added: V0.2 prediction foundations (standalone modules, not yet wired into production prefetch)
 
@@ -78,6 +78,12 @@ This changelog covers the current 0.1.0-dev development line and the earlier 0.2
 - `index.js`: `GET /api/speculative/diagnostics` registered with `Cache-Control: no-store`.
 - `client.js`: dashboard `Download diagnostics` link; status indicator adds `· prepared N` when planning has ready tasks.
 - `test/diagnostics.test.mjs` + wiring/client updates: redaction, route count/response and UI link rendering; full suite **107 tests**. Remaining V0.9 gaps: interactive settings prototype with copyable JSON, performance statistics panel, detailed prepared/running task breakdown and diagnostics capture from a real session.
+
+### Added: V1.0 benchmark scenario library foundation
+
+- `benchmarks/scenarios.mjs`: deterministic 300-scenario library across B01–B10 with exact planned counts (30/30/30/30/30/30/20/20/50/30), per-scenario input/trace/expectations, honest IME unsupported flag and allowed/denied safety cases.
+- `benchmarks/runner/catalog.mjs`: validates the library and writes `benchmarks/reports/scenarios.json` (catalog only; no performance claims).
+- `test/benchmarks.test.mjs`: count/distribution/uniqueness/determinism/expectation checks; full suite **109 tests**. Remaining V1.0 gaps: paired experiments, statistical metrics, §14 gates and release.
 
 Known boundary in this slice: the published DSH `InputState` has no cursor or IME composition events, so `draft.composition.started/ended` are defined in the protocol but not emitted yet. `workspace.changed` remains reserved; no direct workspace-change hook was verified. All other plan V0.1–V1.0 items remain partial/planned as recorded in `research/` and `docs/ROADMAP.md`.
 
