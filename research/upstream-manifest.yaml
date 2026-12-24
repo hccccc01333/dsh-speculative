@@ -1,0 +1,578 @@
+schema_version: 1
+project: dsh-speculative
+title: DSH Speculative V0.0 上游技术与许可证清单
+checked_at: "2026-12-24"
+scope: "用户实施计划 UP-001..UP-015；工程来源与许可证记录，不是法律意见。"
+local_snapshot:
+  package_version: "1.0.0"
+  package_license: "MIT"
+  package_json: "package.json"
+  roadmap: "docs/ROADMAP.md"
+  architecture: "docs/ARCHITECTURE.md"
+
+methodology:
+  managed_web_search:
+    calls: 1
+    queries_submitted: 10
+    result: "failed"
+    error: "DeepSeek API HTTP 402: Insufficient Balance"
+  managed_web_fetch:
+    calls: 4
+    result: "failed"
+    error: "DeepSeek API HTTP 402: Insufficient Balance"
+  fallback:
+    transport: "PowerShell Invoke-WebRequest over public HTTPS"
+    used_for:
+      - "arXiv export API and arxiv.org/abs pages"
+      - "GitHub REST API v3: repository search, repo metadata, license endpoint, README, tags/releases, latest commit"
+      - "English Wikipedia article HTML and footer license text"
+  evidence_rule: "只把实际打开的页面或 API 返回写入 verified 字段；搜索命中但未打开许可证全文的仓库不记为已确认代码许可证。二手 OpenAlex/Crossref/Semantic Scholar 查询遇到 429，未作为证据。"
+
+status_definitions:
+  verified: "核心身份、入口与所需许可证均已核实；通用技术条目的 verified 仅表示权威参考入口及参考内容许可证已核实，不表示存在可移植代码。"
+  pending: "论文身份与内容许可证可已核实，但官方实现或许可其代码复用的许可证未核实；逐项 pending_fields 列出缺口。"
+  local_port_status:
+    none: "未发现实质对应机制；不表示未来不实施。"
+    planned: "路线图明确列为后续方向，尚未实现。"
+    partial: "仅有部分机制或类比实现，关键算法/执行层缺失，且未验证为上游移植。"
+    prototype: "仓库已有本地原创 JS 原型覆盖部分思想，但未复用上游代码、未验证为端口。"
+
+summary:
+  total_items: 15
+  overall_verified: 8
+  overall_pending: 7
+  identity_verified: 15
+  verified_ids: ["UP-002", "UP-004", "UP-007", "UP-009", "UP-012", "UP-013", "UP-014", "UP-015"]
+  pending_ids: ["UP-001", "UP-003", "UP-005", "UP-006", "UP-008", "UP-010", "UP-011"]
+  software_or_primary_project_license_verified: 4
+  software_or_primary_project_verified_ids: ["UP-002", "UP-004", "UP-007", "UP-009"]
+  unofficial_reference_implementation_license_verified: 1
+  unofficial_reference_implementation_ids: ["UP-006"]
+  paper_license_verified: 11
+  reference_content_license_verified: 3
+  official_code_license_pending_ids: ["UP-001", "UP-003", "UP-005", "UP-006", "UP-008", "UP-010", "UP-011"]
+  generic_technique_no_single_software_upstream_ids: ["UP-012", "UP-013", "UP-014", "UP-015"]
+  local_port_counts:
+    none: 7
+    planned: 1
+    partial: 4
+    prototype: 3
+
+items:
+  - id: UP-001
+    plan_name: "Speculative Interaction Agents"
+    canonical_name: "Speculative Interaction Agents: Building Real-Time Agents with Asynchronous I/O and Speculative Tool Calling"
+    kind: paper
+    authors: ["Coleman Hooper", "Minwoo Kang", "Suhong Moon", "Nicholas Lee", "Eric Wen", "John Wawrzynek", "Michael W. Mahoney", "Yakun Sophia Shao", "Amir Gholami", "Kurt Keutzer"]
+    upstream_url: "https://arxiv.org/abs/2605.13360"
+    repository_url: null
+    repository_status: "not_found_on_verified_paper_page"
+    commit_or_version: "arXiv:2605.13360v2"
+    version_evidence_url: "https://arxiv.org/abs/2605.13360"
+    license:
+      paper_or_reference:
+        spdx_or_null: "CC-BY-4.0"
+        exact_identifier: "CC-BY-4.0"
+        status: "verified"
+        evidence_url: "https://arxiv.org/abs/2605.13360"
+      repository:
+        spdx_or_null: null
+        status: "pending_official_code"
+        evidence_url: null
+    algorithm_summary: >-
+      提出 Asynchronous I/O，将 agent 的 reason-and-act 主线程与等待额外用户或环境信息解耦，让计算与外部延迟重叠。提出 Speculative Tool Calling，在尚不确定信息是否完整时提前管理任务执行；并用 clock-based training 让小模型适应流式输入和异步回复。
+    planned_use: "V0.1/V0.6 的增量输入、异步交互协议与推测工具调用的长期参考。"
+    target_versions: ["V0.1", "V0.6"]
+    local_port_status: none
+    local_port_evidence: ["docs/ROADMAP.md#L46-L75", "docs/ROADMAP.md#L151-L170", "src/draft-ingress.js", "client.js"]
+    verification_status: pending
+    pending_fields: ["repository_url", "repository_license"]
+    verification_notes: >-
+      arXiv API 与 abs 页面确认正式题名、作者、v2 提交历史；abs 的 license anchor 指向 CC-BY-4.0。论文页未给出代码仓库链接；按题名做 GitHub repository search 未找到官方仓库。未确认官方代码或其许可证，不能写成已有开源实现。
+    checked_at: "2026-12-24"
+
+  - id: UP-002
+    plan_name: "speculative-tools"
+    canonical_name: "speculative-tools"
+    kind: project
+    maintainer_observed: "joelvarun"
+    upstream_url: "https://github.com/joelvarun/speculative-tools"
+    repository_url: "https://github.com/joelvarun/speculative-tools"
+    repository_status: "verified_exact_name_project"
+    commit_or_version: "c93cad9e6449be5e3953ef563943c28b3a962629"
+    version_evidence_url: "https://api.github.com/repos/joelvarun/speculative-tools/commits?sha=master&per_page=1"
+    license:
+      paper_or_reference:
+        spdx_or_null: null
+        status: "not_applicable"
+        evidence_url: null
+      repository:
+        spdx_or_null: "MIT"
+        exact_identifier: "MIT"
+        status: "verified"
+        evidence_url: "https://github.com/joelvarun/speculative-tools/blob/master/LICENSE"
+    algorithm_summary: >-
+      观察工具调用序列，用工具名 n-gram 与历史参数多数票预测下一次调用，并把高置信预测并行预执行；确认后直接返回结果，错误预测丢弃。结果进入带 TTL 的缓存（README 写默认 30 秒），避免陈旧结果被当作命中。
+    planned_use: "V0.2/V0.4 的 N-gram、历史匹配与 TTL 缓存参考实现。"
+    target_versions: ["V0.2", "V0.4"]
+    local_port_status: prototype
+    local_port_evidence: ["src/sequence-predictor.js#L12-L134", "src/read-history.js", "src/store.js#L9-L68", "src/intent-rules.js", "README.md#L211-L244"]
+    verification_status: verified
+    pending_fields: []
+    verification_notes: >-
+      GitHub repository search 的精确名称结果中，只有该仓库同时匹配 README 所述 n-gram、历史参数预测与 TTL cache。GitHub license API 打开 LICENSE 全文并返回 MIT，Copyright (c) 2026 joelvarun。仓库无 release、无 tag，无关联论文；记录的是 2026-12-24 观察到的 master 最新 commit，而非发布版本。README 明确称受到 Speculative Actions 与 PASTE 启发，不能把它当作 Microsoft/PASTE 官方实现。本地 JS 仅覆盖同类思想，未复用该 Python 仓库代码。
+    checked_at: "2026-12-24"
+
+  - id: UP-003
+    plan_name: "PredGen"
+    canonical_name: "PredGen: Accelerated Inference of Large Language Models through Input-Time Speculation for Real-Time Speech Interaction"
+    kind: paper
+    authors: ["Shufan Li", "Aditya Grover"]
+    upstream_url: "https://arxiv.org/abs/2506.15556"
+    repository_url: null
+    repository_status: "not_found_on_verified_paper_page"
+    commit_or_version: "arXiv:2506.15556v2"
+    version_evidence_url: "https://arxiv.org/abs/2506.15556"
+    license:
+      paper_or_reference:
+        spdx_or_null: "CC-BY-4.0"
+        exact_identifier: "CC-BY-4.0"
+        status: "verified"
+        evidence_url: "https://arxiv.org/abs/2506.15556"
+      repository:
+        spdx_or_null: null
+        status: "pending_official_code"
+        evidence_url: null
+    algorithm_summary: >-
+      Predictive Generation 在用户仍在说话时进行 input-time speculative decoding，提前生成候选回复，使 TTS 可以在首句确定后立即开始合成。目标是隐藏首句生成造成的响应延迟，摘要报告约 2 倍延迟改善与较小的额外输入时计算开销。
+    planned_use: "V0.2 的剩余输入/潜在意图预测与输入期提前生成参考。"
+    target_versions: ["V0.2"]
+    local_port_status: none
+    local_port_evidence: ["docs/ROADMAP.md#L55-L82", "src/sequence-predictor.js", "src/stream-args.js"]
+    verification_status: pending
+    pending_fields: ["repository_url", "repository_license"]
+    verification_notes: >-
+      arXiv API/abs 确认题名、作者、v2 与 CC-BY-4.0。论文页无代码链接；GitHub 仅见非官方演示仓库，未取得可核实的官方实现及代码许可证。技术匹配需注意：论文预测的是用户说话期间的候选回复以提前 TTS，不是对“剩余输入文本”或“潜在意图标签”的通用预测器；计划摘要比论文实际范围更宽。
+    checked_at: "2026-12-24"
+
+  - id: UP-004
+    plan_name: "LLMCompiler"
+    canonical_name: "An LLM Compiler for Parallel Function Calling (LLMCompiler)"
+    kind: paper
+    authors: ["Sehoon Kim", "Suhong Moon", "Ryan Tabrizi", "Nicholas Lee", "Michael W. Mahoney", "Kurt Keutzer", "Amir Gholami"]
+    upstream_url: "https://arxiv.org/abs/2312.04511"
+    repository_url: "https://github.com/SqueezeAILab/LLMCompiler"
+    repository_status: "official_repo_linked_from_paper"
+    commit_or_version: "arXiv:2312.04511v3"
+    version_evidence_url: "https://arxiv.org/abs/2312.04511"
+    repository_commit_or_version: "a00c9d35507507da70e8c637eee64efc8c1857ae"
+    repository_commit_evidence_url: "https://api.github.com/repos/SqueezeAILab/LLMCompiler/commits?sha=main&per_page=1"
+    license:
+      paper_or_reference:
+        spdx_or_null: null
+        exact_identifier: "arXiv-nonexclusive-distrib-1.0"
+        status: "verified_non_spdx"
+        evidence_url: "https://arxiv.org/abs/2312.04511"
+      repository:
+        spdx_or_null: "MIT"
+        exact_identifier: "MIT"
+        status: "verified"
+        evidence_url: "https://github.com/SqueezeAILab/LLMCompiler/blob/main/LICENSE"
+    algorithm_summary: >-
+      Function Calling Planner 生成带依赖关系的函数/任务 DAG，Task Fetching Unit 在看到依赖满足后派发任务，Executor 并行执行可并行的调用。它把多步工具编排从逐步 ReAct 循环改为编译后的 DAG 调度，摘要报告最高 3.7 倍延迟加速。
+    planned_use: "V0.3 的 DAG 编译、依赖调度与并行执行参考。"
+    target_versions: ["V0.3"]
+    local_port_status: partial
+    local_port_evidence: ["src/intent-graph.js#L33-L101", "docs/ARCHITECTURE.md#L85-L99", "docs/ROADMAP.md#L95-L99", "README.md#L164-L172"]
+    verification_status: verified
+    pending_fields: []
+    verification_notes: >-
+      arXiv API/abs 确认 ICML 2024 注释、v3 与 arXiv 非独占分发许可证；abs 页给出官方 GitHub 链接。GitHub repo API 确认为 SqueezeAILab/LLMCompiler，license endpoint 全文为 MIT，Copyright (c) 2023 Sehoon Kim。无 release/tag，记录 main 的观察 commit。本地 intent graph 只有依赖字段且任务状态为 planned，不是 DAG executor，不能宣称已移植 LLMCompiler。上游传递依赖许可证未在本次范围审计。
+    checked_at: "2026-12-24"
+
+  - id: UP-005
+    plan_name: "Speculative Actions"
+    canonical_name: "Speculative Actions: A Lossless Framework for Faster Agentic Systems"
+    kind: paper
+    authors: ["Naimeng Ye", "Arnav Ahuja", "Georgios Liargkovas", "Yunan Lu", "Kostis Kaffes", "Tianyi Peng"]
+    upstream_url: "https://arxiv.org/abs/2510.04371"
+    repository_url: null
+    repository_status: "not_found_on_verified_paper_page"
+    commit_or_version: "arXiv:2510.04371v2"
+    version_evidence_url: "https://arxiv.org/abs/2510.04371"
+    license:
+      paper_or_reference:
+        spdx_or_null: "CC-BY-4.0"
+        exact_identifier: "CC-BY-4.0"
+        status: "verified"
+        evidence_url: "https://arxiv.org/abs/2510.04371"
+      repository:
+        spdx_or_null: null
+        status: "pending_official_code"
+        evidence_url: null
+    algorithm_summary: >-
+      用更快的模型预测 agent 未来可能采取的动作，并行推测执行多条分支，只有当预测与权威动作匹配时才提交结果。框架以无损加速为目标，并分析推测宽度、成本与延迟节省之间的权衡；错配分支不会成为正式结果。
+    planned_use: "V0.5 的推测事务、提交前验证、失败丢弃/回退协议参考。"
+    target_versions: ["V0.5"]
+    local_port_status: partial
+    local_port_evidence: ["src/prefetch.js", "src/reuse.js", "docs/ROADMAP.md#L130-L149", "README.md#L203-L209"]
+    verification_status: pending
+    pending_fields: ["repository_url", "repository_license"]
+    verification_notes: >-
+      arXiv API/abs 确认题名、作者、v2 及 CC-BY-4.0。论文页无代码链接；GitHub 题名相关结果只有第三方实验/演示仓库，未核实为作者官方实现，也未把其许可证作为上游依据。论文摘要强调 match 后 commit；显式事务日志、补偿或通用回滚 API 未在摘要中展开，不能据此声称已有完整 rollback 实现。本地仅有只读预取、验证与 fail-open，没有写事务或回滚层。
+    checked_at: "2026-12-24"
+
+  - id: UP-006
+    plan_name: "PASTE"
+    canonical_name: "Parallelizing Tool Execution and LLM Generation for Low-Latency Agent Serving (PASTE)"
+    aliases:
+      - "PASTE"
+      - "Act While Thinking: Accelerating LLM Agents via Pattern-Aware Speculative Tool Execution (v1 title)"
+    kind: paper
+    authors: ["Yifan Sui", "Han Zhao", "Rui Ma", "Zhiyuan He", "Hao Wang", "Kaiqiang Xu", "Kai Chen", "Jianxun Li", "Yuqing Yang"]
+    upstream_url: "https://arxiv.org/abs/2603.18897"
+    repository_url: null
+    repository_status: "official_code_not_found_on_paper_page_or_in_github_search"
+    commit_or_version: "arXiv:2603.18897v4"
+    version_evidence_url: "https://arxiv.org/abs/2603.18897"
+    historical_version_verified: "arXiv:2603.18897v1"
+    historical_version_evidence_url: "https://arxiv.org/abs/2603.18897v1"
+    license:
+      paper_or_reference:
+        spdx_or_null: "CC-BY-NC-ND-4.0"
+        exact_identifier: "CC-BY-NC-ND-4.0"
+        status: "verified_noncommercial_noderivatives"
+        evidence_url: "https://arxiv.org/abs/2603.18897"
+      repository:
+        spdx_or_null: null
+        status: "pending_official_code"
+        evidence_url: null
+      unofficial_reference_implementation:
+        spdx_or_null: "MIT"
+        exact_identifier: "MIT"
+        status: "verified_unofficial_only"
+        repository_url: "https://github.com/shivankarnitish/paste-agent"
+        evidence_url: "https://github.com/shivankarnitish/paste-agent/blob/master/LICENSE"
+    reference_implementations:
+      - name: "shivankarnitish/paste-agent"
+        official: false
+        repository_url: "https://github.com/shivankarnitish/paste-agent"
+        commit_or_version: "64d8eb434860cab23a3d1c23bf7f283b3c4f45dd"
+        commit_evidence_url: "https://api.github.com/repos/shivankarnitish/paste-agent/commits?sha=master&per_page=1"
+        license_spdx: "MIT"
+        license_evidence_url: "https://github.com/shivankarnitish/paste-agent/blob/master/LICENSE"
+        caveat: "README 自述为第三方开放实现，并明确称论文作者尚未发布代码；它按 v1 的 PrefixSpan/数据依赖设计实现，不等同于当前 v4 的官方产物。"
+    algorithm_summary: >-
+      v1 的 Pattern-Aware Speculative Tool Execution 从历史轨迹挖掘重复工具调用序列与参数传递依赖，在 LLM 生成时预测并预执行可能调用，以隐藏工具延迟。当前 v4 将 PASTE 表述为 tool-aware agent-serving 系统：从会话上下文预测具体调用，在私有工作区层隔离推测写入，校验调用与工作区状态后才采纳，并协调 GPU 调度与工具完成事件。
+    planned_use: "V0.6 的工具调用模式、参数依赖预测与隔离验证参考；计划文字更贴近 v1，而非仅 v4 的 GPU serving 调度。"
+    target_versions: ["V0.6"]
+    local_port_status: partial
+    local_port_evidence: ["src/intent-rules.js", "src/intent-graph.js", "src/stream-args.js", "src/prefetch.js", "docs/ROADMAP.md#L151-L170"]
+    verification_status: pending
+    pending_fields: ["repository_url", "repository_license"]
+    verification_notes: >-
+      arXiv API/abs 与 v1 页面确认同一 arXiv ID 发生题名/摘要漂移：v1 为 Act While Thinking 的模式感知推测，v4 改为当前题名和 serving 框架；两版 license anchor 均为 CC-BY-NC-ND-4.0。当前论文页无官方代码链接；GitHub 仅核实到第三方 paste-agent，README 明说作者未发布代码；其 MIT license 只适用于该第三方仓库，不能覆盖论文、官方未来代码或 v4 全部设计。高许可证风险，见 license-audit.md。
+    checked_at: "2026-12-24"
+
+  - id: UP-007
+    plan_name: "SPORK"
+    canonical_name: "SPORK: Self-Speculative Forking to Accelerate Agentic LLM Inference"
+    kind: paper
+    authors: ["Huajun Bai", "Weiwei Lv", "Huichuan Zheng", "Youyou Lu", "Jiwu Shu"]
+    upstream_url: "https://arxiv.org/abs/2607.03333"
+    repository_url: "https://github.com/baihuajun24/spork"
+    repository_status: "official_repo_linked_from_paper"
+    commit_or_version: "arXiv:2607.03333v1"
+    version_evidence_url: "https://arxiv.org/abs/2607.03333"
+    repository_commit_or_version: "a4db341646670503a34ea1e94a2918201a4d2e66"
+    repository_commit_evidence_url: "https://api.github.com/repos/baihuajun24/spork/commits?sha=main&per_page=1"
+    license:
+      paper_or_reference:
+        spdx_or_null: null
+        exact_identifier: "arXiv-nonexclusive-distrib-1.0"
+        status: "verified_non_spdx"
+        evidence_url: "https://arxiv.org/abs/2607.03333"
+      repository:
+        spdx_or_null: "MIT"
+        exact_identifier: "MIT"
+        status: "verified"
+        evidence_url: "https://github.com/baihuajun24/spork/blob/main/LICENSE"
+    algorithm_summary: >-
+      SPORK 在主模型生成开始时 fork 一个轻量 probe，预测接下来的工具名/调用并提前派发执行，使工具运行与剩余 chain-of-thought decode 重叠。它用置信度门控与成本模型控制是否值得推测；probe 被拒时回到串行执行，并把已采样的部分 token 复用为推测解码草稿，不要求辅助模型或离线轨迹训练。
+    planned_use: "V0.6 的推理与工具执行重叠、自推测 fork 与拒绝回退参考。"
+    target_versions: ["V0.6"]
+    local_port_status: none
+    local_port_evidence: ["docs/ROADMAP.md#L151-L170", "src/prefetch.js", "docs/ARCHITECTURE.md#L174-L194"]
+    verification_status: verified
+    pending_fields: []
+    verification_notes: >-
+      arXiv API/abs 确认 v1、5 位作者及 arXiv 非独占分发许可证；摘要与论文页注释指向 https://github.com/baihuajun24/spork。GitHub repo/license API 核实该仓库和 MIT 全文，Copyright (c) 2026 The SPORK Authors。无 release/tag，记录 main 的观察 commit。论文内容许可证与仓库 MIT 是两套授权，不混用；上游依赖许可证未审计。
+    checked_at: "2026-12-24"
+
+  - id: UP-008
+    plan_name: "SHANKS"
+    canonical_name: "SHANKS: Simultaneous Hearing and Thinking for Spoken Language Models"
+    kind: paper
+    authors: ["Cheng-Han Chiang", "Xiaofei Wang", "Linjie Li", "Chung-Ching Lin", "Kevin Lin", "Shujie Liu", "Zhendong Wang", "Zhengyuan Yang", "Hung-yi Lee", "Lijuan Wang"]
+    upstream_url: "https://arxiv.org/abs/2510.06917"
+    repository_url: null
+    repository_status: "not_found_on_verified_paper_page"
+    commit_or_version: "arXiv:2510.06917v2"
+    version_evidence_url: "https://arxiv.org/abs/2510.06917"
+    license:
+      paper_or_reference:
+        spdx_or_null: "CC-BY-4.0"
+        exact_identifier: "CC-BY-4.0"
+        status: "verified"
+        evidence_url: "https://arxiv.org/abs/2510.06917"
+      repository:
+        spdx_or_null: null
+        status: "pending_official_code"
+        evidence_url: null
+    algorithm_summary: >-
+      让 spoken language model 在用户说话时按固定时长切分流式语音 chunk，一边听取新 chunk 一边生成未说出口的 chain-of-thought，使听、推理与工具调用/打断决策异步交错。摘要报告在数学纠错与工具对话中，可在用户结束本轮前完成部分推理或工具调用。
+    planned_use: "V0.6 的输入、推理与工具执行异步交错参考。"
+    target_versions: ["V0.6"]
+    local_port_status: none
+    local_port_evidence: ["docs/ROADMAP.md#L151-L170", "src/stream-args.js", "src/prefetch.js"]
+    verification_status: pending
+    pending_fields: ["repository_url", "repository_license"]
+    verification_notes: >-
+      arXiv API/abs 确认题名、作者、v2 与 CC-BY-4.0；摘要给出演示页面，但论文页无代码仓库链接。GitHub repository search 未核实到官方代码，故不记录项目实现或代码许可证。本地只有 tool-call 参数流式提取，不含语音分块或并发 unspoken reasoning。
+    checked_at: "2026-12-24"
+
+  - id: UP-009
+    plan_name: "SpecAgent"
+    canonical_name: "Trajectory-Level Speculation with Semantic Verification for Tool-Using Agents (SpecAgent)"
+    aliases: ["SpecAgent"]
+    kind: paper
+    authors: ["Zilin Wang", "Yinhong Liu", "Chao Chen", "Qun Liu", "Zhijiang Guo"]
+    upstream_url: "https://arxiv.org/abs/2610.21463"
+    repository_url: "https://github.com/LARK-AI-Lab/SpecAgent"
+    repository_status: "official_repo_linked_from_authors_readme"
+    commit_or_version: "arXiv:2610.21463v1"
+    version_evidence_url: "https://arxiv.org/abs/2610.21463"
+    repository_commit_or_version: "76a492f0bcf932dd7de6e9cee1d588d2f9cf8140"
+    repository_commit_evidence_url: "https://api.github.com/repos/LARK-AI-Lab/SpecAgent/commits?sha=main&per_page=1"
+    license:
+      paper_or_reference:
+        spdx_or_null: "CC-BY-4.0"
+        exact_identifier: "CC-BY-4.0"
+        status: "verified"
+        evidence_url: "https://arxiv.org/abs/2610.21463"
+      repository:
+        spdx_or_null: "MIT"
+        exact_identifier: "MIT"
+        status: "verified"
+        evidence_url: "https://github.com/LARK-AI-Lab/SpecAgent/blob/main/LICENSE"
+    algorithm_summary: >-
+      SpecAgent 让弱模型一次草拟最多 K 步轨迹，并立即执行其中的只读工具调用，使草稿基于真实观察；第一个改变状态的调用被暂扣。强模型用一次 prefill 审阅草稿，提交语义有效的最长前缀，并只修复第一个被拒绝的步骤，从而减少逐步自回归生成。
+    planned_use: "V0.7 的多步轨迹草拟、语义验证、最长有效前缀提交与局部修复参考。"
+    target_versions: ["V0.7"]
+    local_port_status: none
+    local_port_evidence: ["docs/ROADMAP.md#L172-L189", "src/reuse.js", "src/prefetch.js"]
+    verification_status: verified
+    pending_fields: []
+    verification_notes: >-
+      arXiv API/abs 确认题名、作者、v1 与 CC-BY-4.0；arXiv 还有同名论文 SpecAgent: A Speculative Retrieval and Forecasting Agent for Code Completion（2510.17925），与计划描述的多步轨迹预测/验证不匹配，本项按 2610.21463 立项。官方仓库 LARK-AI-Lab/SpecAgent 的 README 带该 arXiv 号、作者与 MIT 徽章；GitHub license API 核实 LICENSE 为 MIT，Copyright (c) 2026 The SpecAgent Authors。无 release/tag，记录 main 的观察 commit。上游依赖许可证未审计。
+    checked_at: "2026-12-24"
+
+  - id: UP-010
+    plan_name: "StreamRAG"
+    canonical_name: "Stream RAG: Instant and Accurate Spoken Dialogue Systems with Streaming Tool Usage (Streaming RAG)"
+    aliases: ["Stream RAG", "Streaming RAG"]
+    kind: paper
+    authors: ["Siddhant Arora", "Haidar Khan", "Kai Sun", "Xin Luna Dong", "Sajal Choudhary", "Seungwhan Moon", "Xinyuan Zhang", "Adithya Sagar", "Surya Teja Appini", "Kaushik Patnaik", "Sanat Sharma", "Shinji Watanabe", "Anuj Kumar", "Ahmed Aly", "Yue Liu", "Florian Metze", "Zhaojiang Lin"]
+    upstream_url: "https://arxiv.org/abs/2510.02044"
+    repository_url: null
+    repository_status: "not_found_on_verified_paper_page"
+    commit_or_version: "arXiv:2510.02044v1"
+    version_evidence_url: "https://arxiv.org/abs/2510.02044"
+    license:
+      paper_or_reference:
+        spdx_or_null: null
+        exact_identifier: "arXiv-nonexclusive-distrib-1.0"
+        status: "verified_non_spdx"
+        evidence_url: "https://arxiv.org/abs/2510.02044"
+      repository:
+        spdx_or_null: null
+        status: "pending_official_code"
+        evidence_url: null
+    algorithm_summary: >-
+      将工具调用引入 speech-in/speech-out 对话，并用 Streaming RAG 在用户尚未说完时并行预测检索查询、提前发起工具调用。后训练流程教模型在持续语音输入中选择调用时机，并把音频查询与检索到的文本结果融合成口头摘要，以降低感知延迟。
+    planned_use: "V0.7 的流式检索、提前查询预测与工具延迟隐藏参考。"
+    target_versions: ["V0.7"]
+    local_port_status: partial
+    local_port_evidence: ["src/stream-args.js", "src/prefetch.js", "docs/ROADMAP.md#L151-L170"]
+    verification_status: pending
+    pending_fields: ["repository_url", "repository_license"]
+    verification_notes: >-
+      arXiv API/abs 确认正式题名是带空格的 Stream RAG，作者 17 人、v1、arXiv 非独占分发许可证；论文页无代码链接，GitHub 精确题名搜索无官方实现。名称与 GitHub video-db/StreamRAG（视频检索项目）冲突，后者与本文无关，不记录为上游。本地只有部分工具参数流式触发预取，没有语音/检索查询预测或后训练模型。
+    checked_at: "2026-12-24"
+
+  - id: UP-011
+    plan_name: "SpecBox"
+    canonical_name: "SpecBox: Speculative Sandbox Scheduling for Efficient LLM Agent Serving"
+    kind: paper
+    authors: ["Yihui Zhang", "Tianyu Wo", "Jinghao Wang", "Xiaoyang Sun", "Menghao Zhang", "Cangzhou Yuan", "Li Li", "Chunming Hu", "Albert Y. Zomaya", "Renyu Yang"]
+    upstream_url: "https://arxiv.org/abs/2607.23933"
+    repository_url: null
+    repository_status: "not_found_on_verified_paper_page"
+    commit_or_version: "arXiv:2607.23933v2"
+    version_evidence_url: "https://arxiv.org/abs/2607.23933"
+    license:
+      paper_or_reference:
+        spdx_or_null: null
+        exact_identifier: "arXiv-nonexclusive-distrib-1.0"
+        status: "verified_non_spdx"
+        evidence_url: "https://arxiv.org/abs/2607.23933"
+      repository:
+        spdx_or_null: null
+        status: "pending_official_code"
+        evidence_url: null
+    algorithm_summary: >-
+      SpecBox 用关键词匹配与流式语义嵌入，在 LLM 生成 token 的中途识别可能的工具/MCP 沙箱需求，提前分配 sandbox，把启动与模型推理重叠。它还基于 sandbox 依赖图做上下文感知的随机预取，并用语义结果缓存与共享内存传输减少重复调用和拷贝开销。
+    planned_use: "V0.7 的沙箱/运行资源预热、依赖图预取与冷启动隐藏参考。"
+    target_versions: ["V0.7"]
+    local_port_status: none
+    local_port_evidence: ["docs/ROADMAP.md#L172-L189", "README.md#L324-L331", "index.js"]
+    verification_status: pending
+    pending_fields: ["repository_url", "repository_license"]
+    verification_notes: >-
+      arXiv API/abs 确认题名、作者、v2 与 arXiv 非独占分发许可证。论文页无代码链接，GitHub 题名/关键词仓库搜索未核实到官方代码。未确认开源实现或代码许可证；本地没有 sandbox 运行时、预热池或 MCP 资源管理。
+    checked_at: "2026-12-24"
+
+  - id: UP-012
+    plan_name: "Contextual Bandit"
+    canonical_name: "Contextual bandit / LinUCB（代表性参考）"
+    kind: technique
+    canonical_source_applicable: false
+    reference_title: "A Contextual-Bandit Approach to Personalized News Article Recommendation"
+    reference_authors: ["Lihong Li", "Wei Chu", "John Langford", "Robert E. Schapire"]
+    upstream_url: null
+    reference_url: "https://arxiv.org/abs/1003.0146"
+    repository_url: null
+    repository_status: "not_applicable_generic_technique"
+    commit_or_version: null
+    reference_version: "arXiv:1003.0146v2"
+    version_evidence_url: "https://arxiv.org/abs/1003.0146"
+    license:
+      paper_or_reference:
+        spdx_or_null: null
+        exact_identifier: "arXiv-nonexclusive-distrib-1.0"
+        status: "verified_non_spdx"
+        evidence_url: "https://arxiv.org/abs/1003.0146"
+      repository:
+        spdx_or_null: null
+        status: "not_applicable"
+        evidence_url: null
+    algorithm_summary: >-
+      上下文赌博机是通用在线决策框架：每轮观察上下文，选择一个动作/预测策略，依据奖励反馈更新估计，在探索与利用之间权衡。这里引用的 Li 等论文是代表性 LinUCB 来源，用上下文特征和置信上界选择动作；它不是唯一算法，也不是可直接粘贴的库。
+    planned_use: "V0.8 的自适应预测策略/臂选择参考，用结果反馈学习何时选哪类预测器。"
+    target_versions: ["V0.8"]
+    local_port_status: planned
+    local_port_evidence: ["src/feedback.js#L12-L84", "docs/ROADMAP.md#L101-L128"]
+    verification_status: verified
+    pending_fields: []
+    verification_notes: >-
+      arXiv API/abs 核实代表性论文题名、作者、v2 与 arXiv 非独占分发许可证。技术类目无单一 canonical 代码仓库；未找到也不声称有官方开源实现。当前 FeedbackStore 是人为设定的平滑命中率权重与阈值启发式，不是 contextual bandit、概率最优策略或线上学习保证；ROADMAP 明确把 bandit 列为 planned。
+    checked_at: "2026-12-24"
+
+  - id: UP-013
+    plan_name: "增量计算"
+    canonical_name: "Incremental computation（增量计算）"
+    kind: technique
+    canonical_source_applicable: false
+    upstream_url: null
+    reference_url: "https://en.wikipedia.org/wiki/Incremental_computing"
+    repository_url: null
+    repository_status: "not_applicable_generic_technique"
+    commit_or_version: null
+    reference_version: null
+    license:
+      paper_or_reference:
+        spdx_or_null: "CC-BY-SA-4.0"
+        exact_identifier: "CC-BY-SA-4.0"
+        status: "verified_reference_content_only"
+        evidence_url: "https://en.wikipedia.org/wiki/Incremental_computing"
+      repository:
+        spdx_or_null: null
+        status: "not_applicable"
+        evidence_url: null
+    algorithm_summary: >-
+      增量计算在输入变化时只重算受影响的结果，而非从头执行整个程序。通用实现依靠依赖图/动态依赖追踪、脏标记传播、局部失效与可能的早停（early cutoff）来复用未受影响的计算；具体算法依框架而变，没有单一上游代码库。
+    planned_use: "V0.3/V0.5 的依赖追踪、局部失效、预测/缓存状态增量更新参考。"
+    target_versions: ["V0.3", "V0.5"]
+    local_port_status: none
+    local_port_evidence: ["src/intent-graph.js", "src/store.js", "docs/ROADMAP.md#L85-L99"]
+    verification_status: verified
+    pending_fields: []
+    verification_notes: >-
+      这是教科书级通用技术，Wikipedia 仅作为可验证概览与术语入口，不是上游实现，也不声称其代码可复用。已打开条目并核对页脚 Creative Commons Attribution-ShareAlike 4.0 License。本地 intent graph 的 dependencies 是静态 planned 关系，没有增量失效/重算引擎。
+    checked_at: "2026-12-24"
+
+  - id: UP-014
+    plan_name: "内容寻址缓存"
+    canonical_name: "Content-addressable storage / content-addressed cache（内容寻址缓存）"
+    kind: technique
+    canonical_source_applicable: false
+    upstream_url: null
+    reference_url: "https://en.wikipedia.org/wiki/Content-addressable_storage"
+    repository_url: null
+    repository_status: "not_applicable_generic_technique"
+    commit_or_version: null
+    reference_version: null
+    license:
+      paper_or_reference:
+        spdx_or_null: "CC-BY-SA-4.0"
+        exact_identifier: "CC-BY-SA-4.0"
+        status: "verified_reference_content_only"
+        evidence_url: "https://en.wikipedia.org/wiki/Content-addressable_storage"
+      repository:
+        spdx_or_null: null
+        status: "not_applicable"
+        evidence_url: null
+    algorithm_summary: >-
+      内容寻址存储以内容摘要派生地址/键；相同字节得到相同标识，可去重并校验完整性，版本随内容改变而非随可变的文件路径改变。用于缓存时通常组合不可变内容对象、索引映射、TTL/容量淘汰与复用策略；摘要算法、寻址范围和一致性策略需自行设计。
+    planned_use: "V0.4 的结果版本管理、内容身份去重、稳定复用与失效参考。"
+    target_versions: ["V0.4"]
+    local_port_status: prototype
+    local_port_evidence: ["src/store.js#L9-L68", "src/reuse.js", "src/version.js", "src/git-reuse.js", "README.md#L16-L60"]
+    verification_status: verified
+    pending_fields: []
+    verification_notes: >-
+      通用技术，无单一上游实现；Wikipedia 仅作概览，页脚为 CC-BY-SA-4.0。本地是“content-addressed-ish”原型而非真正 CAS：read 条目按 session/tool/path/definition/args 建键，流式 SHA-256 用于命中前后新鲜度校验；git-log 用 HEAD 作版本、真实路径/计划作键。没有以摘要为存储地址的内容去重层，不能宣称已实现内容寻址缓存。
+    checked_at: "2026-12-24"
+
+  - id: UP-015
+    plan_name: "CPU 推测执行"
+    canonical_name: "CPU speculative execution（分支预测、推测执行与错误预测回退）"
+    kind: technique
+    canonical_source_applicable: false
+    upstream_url: null
+    reference_url: "https://en.wikipedia.org/wiki/Speculative_execution"
+    repository_url: null
+    repository_status: "not_applicable_generic_technique"
+    commit_or_version: null
+    reference_version: null
+    license:
+      paper_or_reference:
+        spdx_or_null: "CC-BY-SA-4.0"
+        exact_identifier: "CC-BY-SA-4.0"
+        status: "verified_reference_content_only"
+        evidence_url: "https://en.wikipedia.org/wiki/Speculative_execution"
+      repository:
+        spdx_or_null: null
+        status: "not_applicable"
+        evidence_url: null
+    algorithm_summary: >-
+      CPU 推测执行由分支预测器猜测控制流方向，并在结果未确定前提前执行后续指令；预测正确时隐藏延迟，预测错误时丢弃推测结果并回滚到可恢复的体系结构状态。微架构实现涉及其重排序缓冲、寄存器重命名、异常/内存顺序等具体约束，不存在可直接移植的通用软件实现。
+    planned_use: "V0.3/V0.5 的推测—验证—丢弃/回退架构隐喻与术语参考。"
+    target_versions: ["V0.3", "V0.5"]
+    local_port_status: prototype
+    local_port_evidence: ["src/prefetch.js", "docs/ARCHITECTURE.md#L174-L194", "docs/ARCHITECTURE.md#L222-L233", "README.md#L203-L209"]
+    verification_status: verified
+    pending_fields: []
+    verification_notes: >-
+      通用体系结构技术，无代码上游；Wikipedia 为术语/机制概览，页脚 CC-BY-SA-4.0。本地只读预取借用了 branch prediction/speculation 的类比：依据规则、历史、n-gram、流式参数提前 read，cwd guard 与 allow-list 约束，错误或失效结果丢弃并回退真实调用。它没有 CPU 分支预测器、写状态快照或通用 rollback；不能写成 CPU 端口。
+    checked_at: "2026-12-24"

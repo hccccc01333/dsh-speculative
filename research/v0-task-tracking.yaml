@@ -1,0 +1,134 @@
+schema_version: 1
+project: dsh-speculative
+plan: "DSH Speculative 实施方案 V0.0—V1.0"
+tracked_at: "2026-12-24"
+baseline:
+  repository_commit: "138b94e"
+  local_tag: "v1.0.0"
+  runtime_dsh: "0.3.0-rc.5"
+  note: "Existing JavaScript prototype is treated as a feasibility baseline for the new plan, not as completion of the plan's 49 task items."
+
+plan_task_buckets:
+  # Counts from the user's tracking widget (0/49 total).
+  V0.0: { planned: 4, completed: 0 }
+  V0.1: { planned: 4, completed: 0 }
+  V0.2: { planned: 4, completed: 0 }
+  V0.3: { planned: 4, completed: 0 }
+  V0.4: { planned: 5, completed: 0 }
+  V0.5: { planned: 4, completed: 0 }
+  V0.6: { planned: 5, completed: 0 }
+  V0.7: { planned: 5, completed: 0 }
+  V0.8: { planned: 4, completed: 0 }
+  V0.9: { planned: 6, completed: 0 }
+  V1.0: { planned: 4, completed: 0 }
+note: >
+  The bucket counts above preserve the user's widget as a planning baseline; its individual 49 task names were not supplied.
+  The launch sequence in section 19 lists eight V0.0 items, so V0.0 is tracked below at that finer granularity.
+  Only V0.0 work is assessed in this file; later buckets remain untracked under the new plan.
+
+v0_launch_sequence:
+  - id: SPEC-0001
+    subject: DSH 官方源码与接口审查
+    status: completed
+    evidence:
+      - research/dsh-interface-matrix.md
+      - research/v0-source-review.md
+    summary: >
+      Installed DSH 0.3.0-rc.5 source verified for tools, agent, agent-loop, session data, Composer/Slots,
+      workingDirectory, fs, web connection, MCP packages. dsh-agent-spine-demo is absent from this installation.
+      Source-verified and runtime-observed evidence are separated in the review.
+
+  - id: SPEC-0002
+    subject: 上游技术与许可证审查
+    status: completed_with_pending_items
+    evidence:
+      - research/upstream-manifest.yaml
+      - research/license-audit.md
+    summary: >
+      UP-001..UP-015 identities verified (15/15). Overall license/code verification: 8 verified, 7 pending.
+      Four primary project code licenses verified MIT (UP-002/004/007/009). No upstream code has been imported yet.
+      Pending items require official code/license confirmation before reuse; UP-006 has CC-BY-NC-ND paper risk and
+      an unofficial third-party MIT repository that is not the official code.
+
+  - id: SPEC-0003
+    subject: 输入框监听 POC (POC-01)
+    status: completed
+    evidence:
+      - research/poc-report.md#poc-01--unsent-input-observation
+      - client.js
+      - test/client.test.mjs
+      - test/draft.test.mjs
+    summary: >
+      Live draft audit events (125) and published InputState draft/draftRev/phase verified. Cursor and IME
+      composition events are not exposed by the public state.
+
+  - id: SPEC-0004
+    subject: 工具提前执行 POC (POC-02)
+    status: completed
+    evidence:
+      - research/poc-report.md#poc-02--independent-authorized-read-only-execution
+      - src/prefetch.js
+      - src/git-prefetch.js
+      - test/prefetch.test.mjs
+      - test/git-prefetch.test.mjs
+    summary: >
+      Live stream/prefetch audit events and guarded tools.execute calls verified for read and whitelisted git log.
+      Arbitrary shell and other read-only tools are not executed.
+
+  - id: SPEC-0005
+    subject: 正式工具结果复用 POC (POC-03)
+    status: completed
+    evidence:
+      - research/poc-report.md#poc-03--formal-tool-call-interception-and-reuse
+      - src/reuse.js
+      - src/git-reuse.js
+      - test/reuse.test.mjs
+      - test/fs-version.test.mjs
+    summary: >
+      Live read hit audit with verifiedBy fs plus git command-hit evidence verified. Reuse is same-session,
+      memory-only, local-host, strict-argument, and version-checked.
+
+  - id: SPEC-0006
+    subject: 任务取消与回退 POC (POC-04)
+    status: completed_for_read_only_scope
+    evidence:
+      - research/poc-report.md#poc-04--cancel-or-invalidate-background-work-on-input-change
+      - src/prefetch.js
+      - test/prefetch.test.mjs
+    summary: >
+      Cancellation/invalidation on new draft/phase change/timeout/disposal is test-backed and implemented with
+      controller identity. No write rollback is needed for read-only prefetch; a speculative transaction layer
+      remains V0.5 plan scope.
+
+  - id: SPEC-0007
+    subject: 插件工程初始化
+    status: partial
+    evidence:
+      - research/v0-engineering-decision.md
+      - package.json
+      - .github/workflows/ci.yml
+    summary: >
+      Existing plugin remains runnable at 1.0.0 with 74 tests; research/ directory and plan mapping initialized.
+      TypeScript build/loading route is unresolved: no tsc/tsx/npm/pnpm on PATH, Node 24.19 runs erasable TS
+      directly in a probe, DSH Client bundle currently serves JavaScript. No empty TS placeholders were created.
+
+  - id: SPEC-0008
+    subject: V0.0 真实环境验收
+    status: completed_with_conditions
+    evidence:
+      - research/v0-acceptance.md
+      - research/poc-report.md
+    summary: >
+      Interface matrix, upstream manifest, and five POCs are recorded. Conditions for V0.1 entry: settle
+      TypeScript toolchain, approve which upstream licenses permit reuse, and confirm the interaction-event
+      envelope mapping. No claim is made for 300-scenario benchmarks or performance thresholds.
+
+v0_status_counts:
+  tracked_items: 8
+  completed: 4
+  completed_with_pending_items: 1   # SPEC-0002
+  completed_for_read_only_scope: 1  # SPEC-0006
+  completed_with_conditions: 1      # SPEC-0008
+  partial: 1                        # SPEC-0007
+  pending: 0
+  note: "Granular status keys are intentionally descriptive; no single percentage is used to imply completion of the remaining 41+ plan tasks."
