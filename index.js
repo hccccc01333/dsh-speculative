@@ -21,6 +21,7 @@ import { createToolInteractionObserver } from './src/interaction/tool-observer.t
 import { createInteractionLifecycleObservers } from './src/interaction/lifecycle-observer.ts';
 import { createModelStreamObserver } from './src/interaction/model-observer.ts';
 import { createPredictionRuntime } from './src/prediction/runtime.ts';
+import { TrajectoryPredictor } from './src/prediction/trajectory-predictor.ts';
 import { createPlanningRuntime } from './src/planning/runtime.ts';
 import { ReadOnlyToolRegistry } from './src/execution/read-only-registry.ts';
 import { DshToolAdapter } from './src/execution/tool-adapter.ts';
@@ -196,11 +197,15 @@ export function apply(ctx, rawConfig) {
   ctx.on('session/disposed', (session) => interactionLifecycle.onSession(session, 'disposed'));
   ctx.on('agent/status', (payload) => interactionLifecycle.onAgentStatus(payload));
   let predictionRuntime = null;
+  let trajectoryPredictor = null;
   ctx.on(
     'tools/execute',
     createToolInteractionObserver({
       bus: interactionBus,
       revisions: interactionRevisions,
+      onToolStarted: (sessionId, toolName) => {
+        trajectoryPredictor?.observe(sessionId, toolName);
+      },
       onToolFinished: (sessionId, toolName, ok) => {
         predictionRuntime?.recordOutcome(sessionId, toolName, ok);
       }
@@ -249,13 +254,22 @@ export function apply(ctx, rawConfig) {
     minCount: config.sequenceMinCount,
     minConfidence: config.sequenceMinConfidence
   });
+  trajectoryPredictor = new TrajectoryPredictor({
+    maxSessions: config.maxDraftSessions,
+    maxDepth: 3,
+    maxOrder: 3,
+    minCount: config.sequenceMinCount,
+    minConfidence: config.sequenceMinConfidence
+  });
   try {
     predictionRuntime = createPredictionRuntime({
       filePath: config.auditFile.length > 0
         ? path.resolve(pluginDir, '.state', 'prediction-history.sqlite')
         : ':memory:',
       slotHints: intentSlotHints,
-      ngramModel: sequence
+      ngramModel: sequence,
+      trajectoryModel: trajectoryPredictor,
+      readPaths: (sessionId) => history.recent(sessionId, Math.max(config.historyLimit, 8))
     });
     if (predictionRuntime) ctx.effect(() => () => predictionRuntime.close());
   } catch {
@@ -641,6 +655,32 @@ export function apply(ctx, rawConfig) {
                   transactions.registerTasks(tx.id, ids);
                 }
               }
+              if (prefetcher && drafts && typeof drafts.get === 'function') {
+                const current = drafts.get(snapshot.sessionId);
+                if (current && current.revision === snapshot.revision && current.phase === 'plain') {
+                  const seen = new Set(
+                    (candidates ?? [])
+                      .map((candidate) => candidate?.arguments?.path)
+                      .filter((value) => typeof value === 'string')
+                  );
+                  const extra = [];
+                  for (const predicted of results) {
+                    if (predicted.toolName !== 'read') continue;
+                    const filePath = predicted.arguments?.file_path;
+                    if (typeof filePath !== 'string' || filePath.length === 0 || seen.has(filePath)) continue;
+                    seen.add(filePath);
+                    extra.push({
+                      id: 'file.read',
+                      capability: 'file.read',
+                      title: '预测读取',
+                      arguments: { path: filePath },
+                      confidence: predicted.confidence,
+                      source: predicted.source
+                    });
+                  }
+                  if (extra.length > 0) prefetcher.schedule(snapshot, [...(candidates ?? []), ...extra]);
+                }
+              }
             }
           }).catch(() => {});
         }
@@ -754,6 +794,7 @@ export function apply(ctx, rawConfig) {
     commandStore?.dropAgent(agent.id);
     feedback.delete(agent.id);
     predictionRuntime?.clearSession(agent.id);
+    trajectoryPredictor?.delete(agent.id);
     planningRuntime.clearSession(agent.id);
     transactions.clearSession(agent.id);
     lastPlainRevision.delete(agent.id);

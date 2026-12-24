@@ -138,7 +138,7 @@ test('plugin wires reuse, draft route and read-only prefetch together', async (t
   assert.equal(stats.draft.sessions, 1);
   assert.equal(stats.interaction.sessions, 1);
   assert.ok(stats.interaction.events >= 1);
-  assert.deepEqual(stats.prediction.predictors, ['rule', 'history', 'sequence']);
+  assert.deepEqual(stats.prediction.predictors, ['rule', 'history', 'semantic', 'sequence', 'trajectory']);
   assert.equal(stats.prediction.history, 'memory');
   assert.equal(typeof stats.planning.sessions, 'number');
   assert.equal(typeof stats.planning.tasks, 'number');

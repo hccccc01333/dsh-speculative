@@ -179,4 +179,8 @@ export class TrajectoryPredictor implements Predictor {
   delete(sessionId: string): void {
     this.#sessions.delete(sessionId);
   }
+
+  recentTools(sessionId: string): string[] {
+    return [...(this.#sessions.get(sessionId)?.tokens ?? [])];
+  }
 }

@@ -4,12 +4,16 @@ import { PredictionHistoryStore } from './history-store.ts';
 import { NGramPredictor } from './ngram-predictor.ts';
 import type { NGramModel } from './ngram-predictor.ts';
 import { RulePredictor } from './rule-predictor.ts';
+import { SemanticPredictor } from './semantic-predictor.ts';
+import { TrajectoryPredictor } from './trajectory-predictor.ts';
 import type { PredictionCandidate, PredictionContext } from './types.ts';
 
 export interface PredictionRuntimeOptions {
   readonly filePath?: string;
   readonly slotHints?: Readonly<Record<string, readonly string[]>>;
   readonly ngramModel?: NGramModel;
+  readonly trajectoryModel?: TrajectoryPredictor;
+  readonly readPaths?: (sessionId: string) => readonly string[];
 }
 
 export interface PredictionRuntime {
@@ -57,11 +61,25 @@ export function createPredictionRuntime(options: PredictionRuntimeOptions = {}):
   const engine = new PredictionEngine({ maxCandidates: 5, sourceWeights: { rule: 1, history: 0.8, sequence: 0.9 } });
   engine.register(new RulePredictor({ slotHints: options.slotHints }));
   engine.register(new HistoryPredictor({ store: history }));
+  if (typeof options.readPaths === 'function') {
+    try {
+      engine.register(new SemanticPredictor({ pathProvider: options.readPaths }));
+    } catch {
+      // Semantic predictor is optional.
+    }
+  }
   if (options.ngramModel) {
     try {
       engine.register(new NGramPredictor({ model: options.ngramModel }));
     } catch {
       // Keep the engine usable if the optional model adapter is invalid.
+    }
+  }
+  if (options.trajectoryModel) {
+    try {
+      engine.register(options.trajectoryModel);
+    } catch {
+      // Keep the engine usable if the optional trajectory model is invalid.
     }
   }
   const counters = { predictions: 0, candidates: 0, errors: 0 };
@@ -74,7 +92,11 @@ export function createPredictionRuntime(options: PredictionRuntimeOptions = {}):
     async predict(context: PredictionContext): Promise<readonly PredictionCandidate[]> {
       counters.predictions += 1;
       try {
-        const results = await engine.predict(context, new AbortController().signal);
+        const recentTools = options.trajectoryModel?.recentTools(context.sessionId);
+        const results = await engine.predict(
+          recentTools && recentTools.length > 0 ? { ...context, recentTools } : context,
+          new AbortController().signal,
+        );
         counters.candidates += results.length;
         if (results.length > 0 && typeof context?.sessionId === 'string' && context.sessionId.length > 0) {
           pending.delete(context.sessionId);

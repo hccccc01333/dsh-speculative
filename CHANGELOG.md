@@ -14,7 +14,7 @@ This changelog covers the current 0.1.0-dev development line and the earlier 0.2
 - `src/interaction/tool-observer.ts`: `tools/execute` waterfall observer registered before the cache wrappers; emits `tool.started`/`tool.finished` for formal non-speculative calls only (tool name, optional call id, latest interaction revision, ok/error status) and never changes the tool result.
 - `src/interaction/lifecycle-observer.ts`: maps verified public lifecycle events — `session/created`/`session/disposed` → `session.changed({change})`, `agent/status` running → `agent.started`, idle → `agent.finished`; suppresses duplicate statuses and clears the per-agent tracker on disposal.
 - `index.js` wires the revision manager through the draft `onSnapshot` path, exposes aggregate `interaction: { sessions, events }` in stats, and clears that session's interaction state on `agent/disposed`.
-- Tests: `test/interaction.test.mjs` covers event bus bounds/isolation, parser outputs, revision/stale/cancel/submission behavior, tool observer success/error/speculation skip, and eviction/clear; `test/draft.test.mjs` covers `rawPhase` transitions; `test/wiring.test.mjs` checks interaction stats. Full suite: **118 tests, 118 passed** on Node v24.19.0.
+- Tests: `test/interaction.test.mjs` covers event bus bounds/isolation, parser outputs, revision/stale/cancel/submission behavior, tool observer success/error/speculation skip, and eviction/clear; `test/draft.test.mjs` covers `rawPhase` transitions; `test/wiring.test.mjs` checks interaction stats. Full suite: **120 tests, 120 passed** on Node v24.19.0.
 
 ### Added: V0.2 prediction foundations (standalone modules, not yet wired into production prefetch)
 
@@ -110,6 +110,13 @@ This changelog covers the current 0.1.0-dev development line and the earlier 0.2
 - `src/verification/final-intent.ts`: extended with authorization check, keyword negation conflicts, staged-read object/path matching (Windows/relative suffix normalization), and requested range containment against staged read result ranges. New tests cover mismatch/negation/authorization/range cases.
 - `src/verification/rollback.ts`: 10-entry rollback table with native fallback/cleanup/drop cache flags; `SideEffectBoundary` hard-denies write/edit/delete/shell names with `WRITE_SIDE_EFFECT_BLOCKED`. `index.js` uses rollback actions for draft cancellation and final-intent failure.
 - `test/rollback.test.mjs` adds 2 tests; full suite **117 tests**. Remaining V0.5 gaps: exact equivalence for non-read parameters/permissions/dependencies, consuming committedResults in the formal path, and comprehensive side-effect isolation for future write-capable tools.
+
+### Added: V0.2/V0.7 predictor integration
+
+- `src/prediction/semantic-predictor.ts`: local lexical-semantic precursor ranking recent read paths by token overlap; emits typed `read` candidates with `file_path`; no model/network/embedding claims.
+- `src/prediction/runtime.ts`: registers optional SemanticPredictor (`readPaths`) and TrajectoryPredictor; feeds recent formal tools into prediction context.
+- `src/interaction/tool-observer.ts`: optional `onToolStarted(sessionId, toolName)`; `index.js` feeds formal tool starts into `TrajectoryPredictor.observe` and clears on agent disposal.
+- `index.js`: engine `read` candidates with a new explicit `file_path` schedule an additional prefetch pass for the current plain draft revision. `test/v04-e2e.test.mjs` now also verifies a path-less draft `再检查 demo 的报错` recalls the recently read file via SemanticPredictor and causes a second scheduled/stored prefetch. Full suite **120 tests**. Remaining: LLM predictor, calibrated fusion, parameter-dependency learning, StreamRAG/SpecBox, broader engine-driven execution and real quality evaluation.
 
 Known boundary in this slice: the published DSH `InputState` has no cursor or IME composition events, so `draft.composition.started/ended` are defined in the protocol but not emitted yet. `workspace.changed` remains reserved; no direct workspace-change hook was verified. All other plan V0.1–V1.0 items remain partial/planned as recorded in `research/` and `docs/ROADMAP.md`.
 

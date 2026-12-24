@@ -5,6 +5,7 @@ import type { InteractionRevisionManager } from './revision-manager.ts';
 export interface ToolObserverOptions {
   readonly bus: InteractionEventBus;
   readonly revisions: InteractionRevisionManager;
+  readonly onToolStarted?: (sessionId: string, toolName: string) => void;
   readonly onToolFinished?: (sessionId: string, toolName: string, ok: boolean) => void;
 }
 
@@ -17,6 +18,7 @@ export function createToolInteractionObserver(
   options: ToolObserverOptions,
 ): (exec: any, next: () => Promise<any>) => Promise<any> {
   const { bus, revisions } = options;
+  const onToolStarted = typeof options.onToolStarted === 'function' ? options.onToolStarted : null;
   const onToolFinished = typeof options.onToolFinished === 'function' ? options.onToolFinished : null;
   return async function observeTool(exec: any, next: () => Promise<any>): Promise<any> {
     const agentId = exec?.agent?.id;
@@ -46,6 +48,13 @@ export function createToolInteractionObserver(
     };
 
     emit('tool.started', { tool, callId });
+    if (onToolStarted) {
+      try {
+        onToolStarted(agentId, tool);
+      } catch {
+        // Start observers must never change a formal tool call.
+      }
+    }
     try {
       const result = await next();
       const ok = result?.isError === false;

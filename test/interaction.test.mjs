@@ -163,9 +163,11 @@ test('tool observer emits started/finished for formal calls only and preserves r
   const manager = new InteractionRevisionManager({ bus });
   manager.observe({ sessionId: 's1', revision: 3, phase: 'plain', text: '帮我看看这个项目最近的提交' });
   const outcomes = [];
+  const startedTools = [];
   const observe = createToolInteractionObserver({
     bus,
     revisions: manager,
+    onToolStarted: (sessionId, toolName) => startedTools.push({ sessionId, toolName }),
     onToolFinished: (sessionId, toolName, ok) => outcomes.push({ sessionId, toolName, ok }),
   });
 
@@ -182,6 +184,7 @@ test('tool observer emits started/finished for formal calls only and preserves r
   assert.equal(events[0].revision, 3);
   assert.equal(events[1].payload.ok, true);
   assert.deepEqual(outcomes, [{ sessionId: 's1', toolName: 'read', ok: true }]);
+  assert.deepEqual(startedTools, [{ sessionId: 's1', toolName: 'read' }]);
 
   const beforeError = bus.count('s1');
   await assert.rejects(
@@ -208,6 +211,7 @@ test('tool observer emits started/finished for formal calls only and preserves r
   assert.equal(nextCalls, 1);
   assert.equal(bus.count('s1'), beforeSpeculation);
   assert.equal(outcomes.length, 2);
+  assert.equal(startedTools.length, 2);
 });
 
 test('lifecycle observer maps session and agent status transitions', () => {

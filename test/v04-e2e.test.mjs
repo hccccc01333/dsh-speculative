@@ -157,4 +157,30 @@ test('V0.4 demo: unsent draft prefetches a read through the scheduler; formal re
   assert.ok(finalStats.scheduler.submitted >= 2);
   assert.ok(finalStats.scheduler.completed >= 2);
   assert.ok(finalStats.transactions.staged >= 1);
+
+  // Second draft has no explicit path: SemanticPredictor recalls the recently read file from history,
+  // and the prediction engine candidate drives an additional scheduled prefetch.
+  const secondResponse = await draftRoute.fetch(new Request('http://localhost/api/speculative/draft', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      sessionId: 's1',
+      instanceId: 'tab',
+      revision: 2,
+      phase: 'plain',
+      rawPhase: 'plain',
+      text: '再检查 demo 的报错',
+    }),
+  }));
+  assert.equal(secondResponse.status, 200);
+  const secondStarted = Date.now();
+  let secondStats;
+  while (Date.now() - secondStarted < 2000) {
+    secondStats = await (await statsRoute.fetch(new Request('http://localhost/api/speculative/stats'))).json();
+    if (secondStats.prefetch.scheduled >= 2 && secondStats.prefetch.stored >= 2) break;
+    await sleep(10);
+  }
+  assert.ok(secondStats.prediction.predictors.includes('semantic'));
+  assert.ok(secondStats.prefetch.scheduled >= 2, 'semantic prediction should schedule an extra prefetch');
+  assert.ok(secondStats.prefetch.stored >= 2, 'semantic prediction prefetch should store a result');
 });

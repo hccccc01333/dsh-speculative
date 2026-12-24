@@ -9,6 +9,8 @@ import { HistoryPredictor } from '../src/prediction/history-predictor.ts';
 import { PredictionEngine } from '../src/prediction/engine.ts';
 import { NGramPredictor } from '../src/prediction/ngram-predictor.ts';
 import { createPredictionRuntime } from '../src/prediction/runtime.ts';
+import { SemanticPredictor } from '../src/prediction/semantic-predictor.ts';
+import { TrajectoryPredictor } from '../src/prediction/trajectory-predictor.ts';
 
 test('prediction history hashes scope/context, persists SQLite rows and bounds retention', () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'dsh-spec-history-'));
@@ -170,5 +172,46 @@ test('ngram adapter maps token predictions and runtime wires rule/history/sequen
   await runtime.predict({ sessionId: 's1', revision: 6, text: '帮我检查 src/a.js' });
   runtime.clearSession('s1');
   assert.equal(runtime.recordOutcome('s1', 'read', true), 0);
+  runtime.close();
+});
+
+test('semantic predictor ranks recent paths by lexical overlap without a model call', async () => {
+  const predictor = new SemanticPredictor({
+    pathProvider: () => ['D:\\proj\\src\\app.js', 'D:\\proj\\docs\\guide.md'],
+    minMatches: 1,
+    limit: 2,
+  });
+  const results = await predictor.predict(
+    { sessionId: 's1', revision: 3, text: '再检查一下 app 的报错' },
+    new AbortController().signal,
+  );
+  assert.equal(results.length, 1);
+  assert.equal(results[0].toolName, 'read');
+  assert.equal(results[0].arguments.file_path, 'D:\\proj\\src\\app.js');
+  assert.equal(results[0].source, 'semantic');
+  assert.ok(results[0].confidence > 0.45);
+  assert.deepEqual(await predictor.predict({ sessionId: 's1', revision: 3, text: '你好' }, new AbortController().signal), []);
+  const aborted = new AbortController();
+  aborted.abort();
+  assert.deepEqual(await predictor.predict({ sessionId: 's1', revision: 3, text: 'app' }, aborted.signal), []);
+});
+
+test('prediction runtime registers semantic and trajectory predictors and recalls recent tools', async () => {
+  const trajectory = new TrajectoryPredictor({ maxDepth: 2, minCount: 1, minConfidence: 0.1 });
+  trajectory.observeSequence('s1', ['read', 'grep']);
+  trajectory.observeSequence('s1', ['read', 'grep']);
+  trajectory.observe('s1', 'read');
+  const runtime = createPredictionRuntime({
+    filePath: ':memory:',
+    readPaths: () => ['D:\\proj\\src\\app.js', 'D:\\proj\\docs\\guide.md'],
+    trajectoryModel: trajectory,
+  });
+  assert.ok(runtime);
+  assert.deepEqual(runtime.stats().predictors, ['rule', 'history', 'semantic', 'trajectory']);
+  const results = await runtime.predict({ sessionId: 's1', revision: 2, text: '检查 app 的报错' });
+  assert.ok(results.some((item) => item.source === 'semantic' && item.arguments.file_path === 'D:\\proj\\src\\app.js'));
+  assert.ok(results.some((item) => item.source === 'trajectory' && item.toolName === 'grep'));
+  assert.equal(results.find((item) => item.source === 'trajectory').speculativeExecutable, true);
+  assert.deepEqual(trajectory.recentTools('s1'), ['read', 'grep', 'read']);
   runtime.close();
 });
