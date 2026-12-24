@@ -2,16 +2,16 @@
 
 ## Verdict
 
-**V1.0 is NOT achieved.** The repository contains a substantially extended, locally tested prototype (120 passing tests, package `0.1.0-dev`), but the original implementation plan's V0.1–V0.9 milestones are not all complete and the §14 release gates have not been measured. The earlier local `v1.0.0` tag remains a prototype-scope milestone and is not acceptance against this plan.
+**V1.0 is NOT achieved.** The repository contains a substantially extended, locally tested prototype (123 passing tests, package `0.1.0-dev`), but the original implementation plan's V0.1–V0.9 milestones are not all complete and the §14 release gates have not been measured. The earlier local `v1.0.0` tag remains a prototype-scope milestone and is not acceptance against this plan.
 
 This audit closes the 24-round autonomous goal window honestly. No benchmark, latency, success-rate or "zero defect" claim is made beyond what the listed local tests and earlier live POCs actually establish.
 
 ## Baseline and verification
 
-- Repository: `D:\Projects\dsh-speculative`, branch `main`; latest code state includes predictor-integration commit `04de7e1`.
+- Repository: `D:\Projects\dsh-speculative`, branch `main`; latest code state includes adaptive-controller integration commit `b42ccf9`.
 - Package: `@local/dsh-speculative@0.1.0-dev` (deliberately set from the misleading prototype `1.0.0` to the actual plan stage).
 - Runtime used for live POCs: DSH `0.3.0-rc.5`, Electron Node `v24.22.3`, `desktop` profile.
-- Local suite: `node --test "test/*.test.mjs"` → **120 tests / 120 passed / 0 failed** on Node `v24.19.0`.
+- Local suite: `node --test "test/*.test.mjs"` → **123 tests / 123 passed / 0 failed** on Node `v24.19.0`.
 - Plugin: installed local bundle `include:dsh-speculative`; last reload reported `changed:false, application:applied, warnings:[]`; live audit showed prefetch stored/hit events.
 - Local environment limitation still recorded: `plugin_manager.install_bundle` for a fresh disposable bundle failed because `D:\deepseekharness\resources\runtime\primary-runtime\dependencies\pnpm\bin\pnpm.mjs` and its parent path are absent. Existing linked bundle reload works. Host TypeScript native type-stripping loading was proven (`src/package-version.ts`, later TS modules).
 
@@ -27,7 +27,7 @@ This audit closes the 24-round autonomous goal window honestly. No benchmark, la
 | V0.5 Transactions | **Partial** | `TransactionManager` staged results, revision supersession, validation/commit/abort, session cleanup, `registerTasks`, `openForSession`; draft lifecycle wiring; prefetch `onStored` stages canonical read values; abort/supersede drops prefetched reuse entries; final-intent gate extended with authorization, keyword-negation conflicts, staged read path/object matching and requested range containment; rollback table (10 failures) and `SideEffectBoundary` added; prefetch scheduler preemption classified as cancelled | Exact equivalence for non-read parameters/permissions/dependencies not implemented; `committedResults` not consumed by formal path (reuse still comes from ReuseStore); keyword negation heuristics are limited; no real submit→reuse transcript |
 | V0.6 Async predictive interaction | **Partial** | Streaming read argument prefetch; unified interaction bus now carries draft/tool/session/agent/model stream metadata/task-graph updates; model observer excludes chunk content | No generic inference-time tool prediction; independent parallel tools not wired (scheduler standalone); no interactive preemption priority; no cross-turn prediction; no unified inference scheduler evidence |
 | V0.7 Advanced prediction | **Partial** | `TrajectoryPredictor` registered in runtime and fed by formal `tool.started`; depth ≤3 chain candidates (first executable/rest plan-only); recent tools passed to engine; lexical `SemanticPredictor` drives extra read prefetch | Parameter-dependency learning (PASTE), embedding/incremental retrieval (StreamRAG), resource prewarming (SpecBox), shared trajectory nodes and real evidence absent |
-| V0.8 Adaptive/cost control | **Partial foundation** | Heuristic feedback weights/threshold, synthetic policy evaluation, `speculativeUtility`, per-session hard `BudgetManager`, context-bucketed UCB1 `ContextualBandit`; tests | Not wired into mode selection/rewards; not LinUCB; no automatic downgrade; no token/cost production accounting; no real-world policy evaluation |
+| V0.8 Adaptive/cost control | **Partial** | `speculativeUtility`, `BudgetManager`, UCB1 `ContextualBandit` and `AdaptiveController` now drive predictor subsets in the runtime; per-session call/concurrency/depth/time budgets; matched formal outcomes and zero-result feedback update arm rewards; low-reward streak downgrades to A1; budget refusal forces prediction-off cooldown; `stats.prediction.adaptive`. | Real token/cost accounting, LinUCB/equivalent, full A4 model-assisted arm and real long-run reward evaluation absent; budgets are fixed constants, not user-configurable |
 | V0.9 Native UI/productization | **Partial** | Composer status/reuse/prefetch/prepared count; read-only Plugins dashboard; `/api/speculative/diagnostics` aggregate redacted snapshot; dashboard download link; tests | Interactive settings prototype/copyable JSON; performance history/charts; detailed prepared/running breakdown; real-session diagnostics export; no live browser click verification |
 | V1.0 Formal release | **Not achieved** | 300-scenario deterministic catalog `benchmarks/scenarios.mjs` + `benchmarks/reports/scenarios.json`, exact B01–B10 counts, validator/test; local microbench/policy docs | Paired experiments not run; no statistical metrics or §14 threshold evidence; no public repository/remote/push/release; no hosted CI run; no fresh-profile installation verification |
 
@@ -60,5 +60,5 @@ This audit closes the 24-round autonomous goal window honestly. No benchmark, la
 
 - This repository does **not** currently satisfy V1.0 of the user's original implementation plan.
 - The 300-scenario catalog is a fixture library, not measurement evidence.
-- The 120 tests are local Windows Node tests, not cross-platform hosted CI results.
+- The 123 tests are local Windows Node tests, not cross-platform hosted CI results.
 - The earlier `v1.0.0` tag is retained only as a historical prototype milestone.
