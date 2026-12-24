@@ -131,6 +131,13 @@ Tests in `test/transaction.test.mjs` cover staging/validation/commit exposure, s
 
 Tests in `test/adaptive.test.mjs` cover utility arithmetic/clamping, atomic budget enforcement/release/reset, and per-context bandit exploration/exploitation. These modules are not yet wired into prediction mode selection, token/cost accounting or automatic downgrade; that integration and real feedback evaluation remain V0.8 work.
 
+### Trajectory prediction foundation (V0.7, standalone)
+
+- `src/prediction/trajectory-predictor.ts`: `TrajectoryPredictor` learns per-session tool transitions for orders 1–3 (`observe`, `observeSequence`), backs off from longer contexts, and predicts a short plan chain up to `maxDepth` (default 3, capped at 3). Each step returns a typed candidate carrying the cumulative `trajectory`; only the first step has `speculativeExecutable: true`, later steps are plan-only because data dependencies are not established. `minCount`/`minConfidence` gate weak transitions; sessions are bounded and isolated; `AbortSignal` stops prediction.
+- `src/prediction/types.ts` and `engine.ts` carry the optional `trajectory` and `speculativeExecutable` metadata through fusion.
+
+Tests in `test/trajectory.test.mjs` cover chain prediction, first-step-only executability, max depth, support threshold, abort, session isolation and metadata preservation. The predictor is not yet registered in the production runtime; parameter-dependency learning, StreamRAG retrieval, SpecBox prewarming and shared trajectory nodes remain V0.7 work.
+
 ### Client draft probe
 
 `client.js` registers a headless component in the `conversation.composer.dock` slot (`id: "dsh-speculative-draft"`, `order: 100`). It reads `draft`, `draftRev`, and `phase` from the composer's published input state through the slot's `useInput` hook and sends a same-origin `POST /api/speculative/draft` with:
@@ -435,7 +442,7 @@ Run one test file:
 node --test test/reuse.test.mjs
 ```
 
-The 0.1.0-dev suite contains 101 tests, including dedicated `fs-version` hit verification and `prefetch-race` provider-version/stat read-window race tests, `fs-identity` candidate-skip coverage, draft `stale-instance` ordering, per-session feedback isolation / `maxSessions` eviction / `delete` coverage, feedback weighting, the learned-threshold neutral/tighten/loosen and session-isolation formula test, the snapshot-dependent `minWeightedConfidence` prefetcher test, bounded `git.log` draft limit extraction and per-limit prefetch scheduling/allow-list assertions, git-log/git-reuse/git-prefetch, realpath containment, graph-redaction, store-freezing, bounded-digest, n-gram pruning, hard-cap, and Client stub-React rendering tests for the status indicator and dashboard. Validation on Node v24.19.0 ran the command above with **74 tests, 74 passed, 0 failed**. Tests use temporary directories and synthetic fixtures only. CI runs the same command on `ubuntu-latest` and `windows-latest` with Node 24. This is a test-suite result, not a performance benchmark. See [CONTRIBUTING.md](CONTRIBUTING.md) for change guidelines.
+The 0.1.0-dev suite contains 104 tests, including dedicated `fs-version` hit verification and `prefetch-race` provider-version/stat read-window race tests, `fs-identity` candidate-skip coverage, draft `stale-instance` ordering, per-session feedback isolation / `maxSessions` eviction / `delete` coverage, feedback weighting, the learned-threshold neutral/tighten/loosen and session-isolation formula test, the snapshot-dependent `minWeightedConfidence` prefetcher test, bounded `git.log` draft limit extraction and per-limit prefetch scheduling/allow-list assertions, git-log/git-reuse/git-prefetch, realpath containment, graph-redaction, store-freezing, bounded-digest, n-gram pruning, hard-cap, and Client stub-React rendering tests for the status indicator and dashboard. Validation on Node v24.19.0 ran the command above with **74 tests, 74 passed, 0 failed**. Tests use temporary directories and synthetic fixtures only. CI runs the same command on `ubuntu-latest` and `windows-latest` with Node 24. This is a test-suite result, not a performance benchmark. See [CONTRIBUTING.md](CONTRIBUTING.md) for change guidelines.
 
 ## Documentation
 

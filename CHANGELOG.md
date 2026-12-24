@@ -14,7 +14,7 @@ This changelog covers the current 0.1.0-dev development line and the earlier 0.2
 - `src/interaction/tool-observer.ts`: `tools/execute` waterfall observer registered before the cache wrappers; emits `tool.started`/`tool.finished` for formal non-speculative calls only (tool name, optional call id, latest interaction revision, ok/error status) and never changes the tool result.
 - `src/interaction/lifecycle-observer.ts`: maps verified public lifecycle events — `session/created`/`session/disposed` → `session.changed({change})`, `agent/status` running → `agent.started`, idle → `agent.finished`; suppresses duplicate statuses and clears the per-agent tracker on disposal.
 - `index.js` wires the revision manager through the draft `onSnapshot` path, exposes aggregate `interaction: { sessions, events }` in stats, and clears that session's interaction state on `agent/disposed`.
-- Tests: `test/interaction.test.mjs` covers event bus bounds/isolation, parser outputs, revision/stale/cancel/submission behavior, tool observer success/error/speculation skip, and eviction/clear; `test/draft.test.mjs` covers `rawPhase` transitions; `test/wiring.test.mjs` checks interaction stats. Full suite: **101 tests, 101 passed** on Node v24.19.0.
+- Tests: `test/interaction.test.mjs` covers event bus bounds/isolation, parser outputs, revision/stale/cancel/submission behavior, tool observer success/error/speculation skip, and eviction/clear; `test/draft.test.mjs` covers `rawPhase` transitions; `test/wiring.test.mjs` checks interaction stats. Full suite: **104 tests, 104 passed** on Node v24.19.0.
 
 ### Added: V0.2 prediction foundations (standalone modules, not yet wired into production prefetch)
 
@@ -58,6 +58,12 @@ This changelog covers the current 0.1.0-dev development line and the earlier 0.2
 
 - `src/learning/adaptive.ts`: `speculativeUtility` (`pV-(1-p)W-C-Q`), per-session `BudgetManager` (tokens/cost/calls/concurrent/depth/time hard limits, atomic `tryConsume`, `consume` with `BUDGET_EXCEEDED`, `release`, `remaining`, `reset`), and context-bucketed UCB1 `ContextualBandit` (arms A0..A5, allowed subset, normalized rewards, bounded contexts, per-arm stats).
 - `test/adaptive.test.mjs`: utility arithmetic/clamping, atomic budget enforcement and release/reset, bandit exploration/exploitation and isolation. Remaining V0.8 gaps: selecting predictor strategies from bandit output in the live runtime, recording real rewards, cost/token accounting, automatic downgrade/conservative mode and real-world evaluation.
+
+### Added: V0.7 trajectory prediction foundation (standalone)
+
+- `src/prediction/trajectory-predictor.ts`: per-session order-1..3 tool-transition learning with backoff, bounded max depth 3, support/confidence gates, chain candidates with cumulative confidence, `trajectory` array and `speculativeExecutable` (first step true, later steps plan-only), abort and session isolation.
+- `src/prediction/types.ts` + `engine.ts`: optional `trajectory`/`speculativeExecutable` metadata preserved through engine fusion.
+- `test/trajectory.test.mjs`: 3 tests for chain prediction/metadata, depth/support/abort, isolation. Remaining V0.7 gaps: runtime registration, parameter-dependency learning (PASTE-like), semantic incremental retrieval (StreamRAG), resource prewarming (SpecBox), shared trajectory nodes and real evidence.
 
 Known boundary in this slice: the published DSH `InputState` has no cursor or IME composition events, so `draft.composition.started/ended` are defined in the protocol but not emitted yet. `workspace.changed` remains reserved; no direct workspace-change hook was verified. All other plan V0.1–V1.0 items remain partial/planned as recorded in `research/` and `docs/ROADMAP.md`.
 

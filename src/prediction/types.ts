@@ -6,6 +6,7 @@ export interface PredictionContext {
   readonly text: string;
   readonly intent?: ParsedIntent;
   readonly paths?: readonly string[];
+  readonly recentTools?: readonly string[];
 }
 
 export interface PredictionCandidate {
@@ -19,6 +20,8 @@ export interface PredictionCandidate {
   readonly estimatedCost: number;
   readonly revision: number;
   readonly capability?: string;
+  readonly trajectory?: readonly string[];
+  readonly speculativeExecutable?: boolean;
 }
 
 export interface Predictor {

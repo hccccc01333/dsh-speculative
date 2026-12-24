@@ -96,6 +96,10 @@ export class PredictionEngine {
             : 0,
           revision: Number.isInteger(raw.revision) ? raw.revision : context.revision,
           ...(typeof raw.capability === 'string' ? { capability: raw.capability } : {}),
+          ...(Array.isArray(raw.trajectory)
+            ? { trajectory: raw.trajectory.filter((item): item is string => typeof item === 'string' && item.length > 0) }
+            : {}),
+          ...(typeof raw.speculativeExecutable === 'boolean' ? { speculativeExecutable: raw.speculativeExecutable } : {}),
         };
         const key = `${candidate.toolName}|${stableArguments(candidate.arguments)}`;
         const existing = fused.get(key);
