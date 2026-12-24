@@ -14,7 +14,7 @@ This changelog covers the current 0.1.0-dev development line and the earlier 0.2
 - `src/interaction/tool-observer.ts`: `tools/execute` waterfall observer registered before the cache wrappers; emits `tool.started`/`tool.finished` for formal non-speculative calls only (tool name, optional call id, latest interaction revision, ok/error status) and never changes the tool result.
 - `src/interaction/lifecycle-observer.ts`: maps verified public lifecycle events — `session/created`/`session/disposed` → `session.changed({change})`, `agent/status` running → `agent.started`, idle → `agent.finished`; suppresses duplicate statuses and clears the per-agent tracker on disposal.
 - `index.js` wires the revision manager through the draft `onSnapshot` path, exposes aggregate `interaction: { sessions, events }` in stats, and clears that session's interaction state on `agent/disposed`.
-- Tests: `test/interaction.test.mjs` covers event bus bounds/isolation, parser outputs, revision/stale/cancel/submission behavior, tool observer success/error/speculation skip, and eviction/clear; `test/draft.test.mjs` covers `rawPhase` transitions; `test/wiring.test.mjs` checks interaction stats. Full suite: **95 tests, 95 passed** on Node v24.19.0.
+- Tests: `test/interaction.test.mjs` covers event bus bounds/isolation, parser outputs, revision/stale/cancel/submission behavior, tool observer success/error/speculation skip, and eviction/clear; `test/draft.test.mjs` covers `rawPhase` transitions; `test/wiring.test.mjs` checks interaction stats. Full suite: **97 tests, 97 passed** on Node v24.19.0.
 
 ### Added: V0.2 prediction foundations (standalone modules, not yet wired into production prefetch)
 
@@ -40,6 +40,11 @@ This changelog covers the current 0.1.0-dev development line and the earlier 0.2
 - `src/execution/tool-adapter.ts`: `DshToolAdapter` implementing `listTools`, `authorize`, `execute(request, signal, options)`, and `getEnvironmentVersion` over the public `ctx.tools` shape; guarded batch uses one tool-call block, `maxParallelToolCalls:1`, optional agent/log/toolStep, no default durable log.
 - `src/execution/scheduler.ts`: `AsyncScheduler` with bounded concurrency/queue/cost, priority ordering, per-job timeout, cancellation, cooperative preemption of lower-priority active work by higher-priority queued work, `drain` and counters.
 - `test/tool-adapter.test.mjs` + `test/scheduler.test.mjs`: registry policy/validation/denial, descriptor mapping, availability check, batch shape, unauthorized/abort rejection, version reporting; scheduler concurrency/cost caps, FIFO/priority order, preemption, timeout, cancellation, queue capacity and close. Remaining V0.4 gaps: wiring adapter/registry/scheduler into the live speculation guard and prefetch, expanding read-only execution beyond `read`/whitelisted git log, full cache-key/version coverage and the end-to-end V0.4 demo.
+
+### Added: V0.5 speculative transaction foundation (standalone)
+
+- `src/execution/transaction.ts`: `TransactionManager` with `open/validating/committed/aborted` states; `begin` supersedes older open transactions per session; `stageResult` only while open and for declared task ids; `beginValidation`/`validate(context)`/`commit`; abort on revision mismatch or rejected validation; `abort`, `abortBySession`, `clearSession`, bounded retention, cloned staged/committed result reads and `stats()`.
+- `test/transaction.test.mjs`: staged results hidden from `committedResults` until commit; revision supersession; stale-revision abort; rejected validation abort; explicit validating→commit; illegal late staging/commit validation. Remaining V0.5 gaps: production wiring, final-intent validation against real user submission, enqueueing/staging from speculative tasks, rollback table and side-effect isolation.
 
 Known boundary in this slice: the published DSH `InputState` has no cursor or IME composition events, so `draft.composition.started/ended` are defined in the protocol but not emitted yet. `workspace.changed` remains reserved; no direct workspace-change hook was verified. All other plan V0.1–V1.0 items remain partial/planned as recorded in `research/` and `docs/ROADMAP.md`.
 

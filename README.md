@@ -111,6 +111,13 @@ Tests in `test/task-graph.test.mjs` and `test/planning.test.mjs` cover shared no
 
 Tests in `test/tool-adapter.test.mjs` and `test/scheduler.test.mjs` cover default allow/deny decisions, required-slot and validator failures, explicit MCP registration, descriptor listing, tool-unavailable denial, guarded batch shape, unauthorized/abort rejection, environment version, concurrency/cost caps, priority ordering, preemption, timeout, cancellation, queue capacity and shutdown. The adapter/registry/scheduler are not yet wired into the existing speculation guard or prefetch pipeline; that integration and expanded read-only execution remain V0.4 work.
 
+### Speculative transaction foundation (V0.5, standalone)
+
+- `src/execution/transaction.ts`: `TransactionManager` with statuses `open → validating → committed | aborted`; `begin` supersedes older open/validating transactions for the same session with `superseded-by-revision`; `stageResult` accepts only open transactions and task ids in the transaction; `validate(context)` aborts on revision mismatch or `allowed:false`, otherwise commits; explicit `beginValidation` + `commit` is supported.
+- Results remain in memory: `stagedResults` is inspectable, `committedResults` returns entries only for committed transactions, and staged values are cloned on read/write. `abort`, `abortBySession`, `clearSession`, bounded transaction retention and aggregate `stats()` are provided.
+
+Tests in `test/transaction.test.mjs` cover staging/validation/commit exposure, superseding on new revisions, stale revision abort, rejected validation, explicit commit and abort transitions. The manager is not yet wired into prefetch/cache or formal-intent validation; that integration and the rollback table remain V0.5 work.
+
 ### Client draft probe
 
 `client.js` registers a headless component in the `conversation.composer.dock` slot (`id: "dsh-speculative-draft"`, `order: 100`). It reads `draft`, `draftRev`, and `phase` from the composer's published input state through the slot's `useInput` hook and sends a same-origin `POST /api/speculative/draft` with:
@@ -414,7 +421,7 @@ Run one test file:
 node --test test/reuse.test.mjs
 ```
 
-The 0.1.0-dev suite contains 95 tests, including dedicated `fs-version` hit verification and `prefetch-race` provider-version/stat read-window race tests, `fs-identity` candidate-skip coverage, draft `stale-instance` ordering, per-session feedback isolation / `maxSessions` eviction / `delete` coverage, feedback weighting, the learned-threshold neutral/tighten/loosen and session-isolation formula test, the snapshot-dependent `minWeightedConfidence` prefetcher test, bounded `git.log` draft limit extraction and per-limit prefetch scheduling/allow-list assertions, git-log/git-reuse/git-prefetch, realpath containment, graph-redaction, store-freezing, bounded-digest, n-gram pruning, hard-cap, and Client stub-React rendering tests for the status indicator and dashboard. Validation on Node v24.19.0 ran the command above with **74 tests, 74 passed, 0 failed**. Tests use temporary directories and synthetic fixtures only. CI runs the same command on `ubuntu-latest` and `windows-latest` with Node 24. This is a test-suite result, not a performance benchmark. See [CONTRIBUTING.md](CONTRIBUTING.md) for change guidelines.
+The 0.1.0-dev suite contains 97 tests, including dedicated `fs-version` hit verification and `prefetch-race` provider-version/stat read-window race tests, `fs-identity` candidate-skip coverage, draft `stale-instance` ordering, per-session feedback isolation / `maxSessions` eviction / `delete` coverage, feedback weighting, the learned-threshold neutral/tighten/loosen and session-isolation formula test, the snapshot-dependent `minWeightedConfidence` prefetcher test, bounded `git.log` draft limit extraction and per-limit prefetch scheduling/allow-list assertions, git-log/git-reuse/git-prefetch, realpath containment, graph-redaction, store-freezing, bounded-digest, n-gram pruning, hard-cap, and Client stub-React rendering tests for the status indicator and dashboard. Validation on Node v24.19.0 ran the command above with **74 tests, 74 passed, 0 failed**. Tests use temporary directories and synthetic fixtures only. CI runs the same command on `ubuntu-latest` and `windows-latest` with Node 24. This is a test-suite result, not a performance benchmark. See [CONTRIBUTING.md](CONTRIBUTING.md) for change guidelines.
 
 ## Documentation
 
