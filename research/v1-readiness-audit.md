@@ -2,16 +2,16 @@
 
 ## Verdict
 
-**V1.0 is NOT achieved.** The repository contains a substantially extended, locally tested prototype (115 passing tests, package `0.1.0-dev`), but the original implementation plan's V0.1–V0.9 milestones are not all complete and the §14 release gates have not been measured. The earlier local `v1.0.0` tag remains a prototype-scope milestone and is not acceptance against this plan.
+**V1.0 is NOT achieved.** The repository contains a substantially extended, locally tested prototype (118 passing tests, package `0.1.0-dev`), but the original implementation plan's V0.1–V0.9 milestones are not all complete and the §14 release gates have not been measured. The earlier local `v1.0.0` tag remains a prototype-scope milestone and is not acceptance against this plan.
 
 This audit closes the 24-round autonomous goal window honestly. No benchmark, latency, success-rate or "zero defect" claim is made beyond what the listed local tests and earlier live POCs actually establish.
 
 ## Baseline and verification
 
-- Repository: `D:\Projects\dsh-speculative`, branch `main`; latest code state includes V0.4 formal scheduling/demo commit `919e7ef`.
+- Repository: `D:\Projects\dsh-speculative`, branch `main`; latest code state includes V0.5 equivalence/rollback commit `61a0f3b` and prefetch preemption classification commit `45ded29`.
 - Package: `@local/dsh-speculative@0.1.0-dev` (deliberately set from the misleading prototype `1.0.0` to the actual plan stage).
 - Runtime used for live POCs: DSH `0.3.0-rc.5`, Electron Node `v24.22.3`, `desktop` profile.
-- Local suite: `node --test "test/*.test.mjs"` → **115 tests / 115 passed / 0 failed** on Node `v24.19.0`.
+- Local suite: `node --test "test/*.test.mjs"` → **118 tests / 118 passed / 0 failed** on Node `v24.19.0`.
 - Plugin: installed local bundle `include:dsh-speculative`; last reload reported `changed:false, application:applied, warnings:[]`; live audit showed prefetch stored/hit events.
 - Local environment limitation still recorded: `plugin_manager.install_bundle` for a fresh disposable bundle failed because `D:\deepseekharness\resources\runtime\primary-runtime\dependencies\pnpm\bin\pnpm.mjs` and its parent path are absent. Existing linked bundle reload works. Host TypeScript native type-stripping loading was proven (`src/package-version.ts`, later TS modules).
 
@@ -24,7 +24,7 @@ This audit closes the 24-round autonomous goal window honestly. No benchmark, la
 | V0.2 Multi-strategy prediction | **Partial** | `Predictor` protocol, `PredictionEngine` weighted-max fusion, `RulePredictor`, `HistoryPredictor`, `NGramPredictor`, `TrajectoryPredictor` standalone, hashed SQLite `prediction_history`, runtime draft invocation, accepted/rejected outcome recording, aggregate stats | Semantic and LLM predictors missing; `TrajectoryPredictor` not registered in runtime; engine candidates do not yet drive prefetch/execution; calibration and real-user history evaluation missing; outcome matching is tool-name-only for pending candidates |
 | V0.3 Task graph/scheduling | **Partial** | `TaskGraph` state machine, shared task merge, diff with transitive invalidation, slot/risk/budget/authorization READY gate, `planTasksFromCandidates`, `PlanCoordinator`, per-session `PlanningRuntime` invoked from draft prediction path, stats | Tasks never execute through DSH tools; no scheduler integration; no real shared-task lifecycle evidence; graph completion not connected to formal tool outcomes |
 | V0.4 Tool execution/cache | **Partial** | Shared `AsyncScheduler`: formal non-speculative `tools/execute` calls queue at foreground priority via `tool-scheduler.ts` and cooperatively preempt background read prefetch; adapter preserves the speculation `AsyncLocalStorage` store across queueing; adapter executes `read` and `grep` under the registry; in-process plugin demo `test/v04-e2e.test.mjs` proves unsent draft → scheduled prefetch → formal read reuse with zero additional native reads; `read` + whitelisted git log caching with path/version/HEAD guards | Git-log prefetch not yet on the shared scheduler; grep/glob not wired into automatic prefetch/planning; files.list/git status/diff/show/MCP not actually executed; demo is in-process with a DSH-like harness rather than a live UI/model transcript → prefetch → formal Agent reuse); full cache-key field coverage missing |
-| V0.5 Transactions | **Partial** | `TransactionManager` staged results, revision supersession, validation/commit/abort, session cleanup, `registerTasks`, `openForSession`; draft lifecycle wiring; prefetch `onStored` stages canonical read values; abort/supersede drops prefetched reuse entries; final-intent gate (`final-intent.ts`) checks state/revision/supported capabilities/staged intent confidence; tests | Full parameter/negation/permission equivalence checks absent; `committedResults` not consumed by formal path (reuse still comes from ReuseStore); rollback table and write-side-effect isolation absent; no real submit→reuse transcript |
+| V0.5 Transactions | **Partial** | `TransactionManager` staged results, revision supersession, validation/commit/abort, session cleanup, `registerTasks`, `openForSession`; draft lifecycle wiring; prefetch `onStored` stages canonical read values; abort/supersede drops prefetched reuse entries; final-intent gate extended with authorization, keyword-negation conflicts, staged read path/object matching and requested range containment; rollback table (10 failures) and `SideEffectBoundary` added; prefetch scheduler preemption classified as cancelled | Exact equivalence for non-read parameters/permissions/dependencies not implemented; `committedResults` not consumed by formal path (reuse still comes from ReuseStore); keyword negation heuristics are limited; no real submit→reuse transcript |
 | V0.6 Async predictive interaction | **Partial** | Streaming read argument prefetch; unified interaction bus now carries draft/tool/session/agent/model stream metadata/task-graph updates; model observer excludes chunk content | No generic inference-time tool prediction; independent parallel tools not wired (scheduler standalone); no interactive preemption priority; no cross-turn prediction; no unified inference scheduler evidence |
 | V0.7 Advanced prediction | **Partial foundation** | Standalone `TrajectoryPredictor` (order 1–3 transitions, depth ≤3 chain, first step executable only, later plan-only); tests | Not registered in runtime; parameter-dependency learning, incremental semantic retrieval, resource prewarming, shared trajectory nodes and real evidence absent |
 | V0.8 Adaptive/cost control | **Partial foundation** | Heuristic feedback weights/threshold, synthetic policy evaluation, `speculativeUtility`, per-session hard `BudgetManager`, context-bucketed UCB1 `ContextualBandit`; tests | Not wired into mode selection/rewards; not LinUCB; no automatic downgrade; no token/cost production accounting; no real-world policy evaluation |
@@ -48,7 +48,7 @@ This audit closes the 24-round autonomous goal window honestly. No benchmark, la
 
 ## Honest remaining work (priority order)
 
-1. **V0.5 completion**: full final-intent equivalence (arguments/paths/object, negation constraints, permission/version/dependency), commit/abort integration with formal tool results, cache invalidation semantics on failed validation, rollback table, write-side-effect isolation.
+1. **V0.5 completion**: read path/range/authorization/keyword-negation checks and rollback table now exist; still implement exact equivalence for non-read parameters, permission/version/dependency relations, consuming `committedResults` in the formal path, and comprehensive side-effect isolation for future write-capable tools.
 2. **V0.4 integration**: foreground/formal scheduling + preemption and in-process end-to-end demo are now in place; still wire grep/glob/git status/diff/show and explicitly registered MCP into the automatic read-only execution path, unify git-log prefetch onto the shared scheduler, and record a live UI/model end-to-end transcript.
 3. **V0.2/V0.7 integration**: register `TrajectoryPredictor` and optional Semantic predictor; use engine candidates in prefetch/planning; calibrate fusion; connect accepted outcomes to history across real tasks.
 4. **V0.6/V0.8 wiring**: async scheduling/preemption/cross-turn behavior; bandit selects predictor modes from real context/reward; budget accounting and automatic downgrade.
@@ -60,5 +60,5 @@ This audit closes the 24-round autonomous goal window honestly. No benchmark, la
 
 - This repository does **not** currently satisfy V1.0 of the user's original implementation plan.
 - The 300-scenario catalog is a fixture library, not measurement evidence.
-- The 115 tests are local Windows Node tests, not cross-platform hosted CI results.
+- The 118 tests are local Windows Node tests, not cross-platform hosted CI results.
 - The earlier `v1.0.0` tag is retained only as a historical prototype milestone.
