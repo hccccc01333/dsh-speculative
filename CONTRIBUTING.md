@@ -2,7 +2,7 @@
 
 Thanks for helping improve `dsh-speculative`. The project is a small, local-first DSH Host + Client bundle. Contributions are expected to keep speculative execution allow-listed, bounded, privacy-preserving, and easy to audit.
 
-This guide applies to the 0.2.0 preview and later versions unless a release note says otherwise. The 0.2.0 preview is not yet published.
+This guide applies to the 1.0.0 release and later versions unless a release note says otherwise.
 
 ## Before changing code
 
@@ -37,7 +37,7 @@ Run one file while iterating:
 node --test test/reuse.test.mjs
 ```
 
-The 0.2.0 preview suite has 74 tests, including dedicated `fs-version` hit verification and provider-version/stat read-window race tests, `fs-identity` candidate-skip coverage, draft `stale-instance` ordering coverage, `feedback` coverage for per-session isolation / `maxSessions` eviction / `delete`, the learned-threshold neutral/tighten/loosen formula and session-isolation test, the snapshot-dependent `minWeightedConfidence` prefetcher test, bounded `git.log` draft limit extraction and per-limit prefetch scheduling/allow-list assertions, `git-log`, `git-reuse`, `git-prefetch`, `client` registration and stub-React rendering tests for the status indicator and dashboard, realpath containment, graph-redaction, store-freezing, bounded-digest, n-gram pruning, and hardening tests. It uses synthetic fixtures and temporary directories only. Tests must not require network access, real DSH user sessions, real user files, credentials, or external services. Clean up temporary directories with `t.after(...)` as the existing tests do. CI runs the same test command on `ubuntu-latest` and `windows-latest` with Node 24. Validation on Node v24.19.0 ran it with 74 tests, 74 passed, 0 failed.
+The 1.0.0 suite has 74 tests, including dedicated `fs-version` hit verification and provider-version/stat read-window race tests, `fs-identity` candidate-skip coverage, draft `stale-instance` ordering coverage, `feedback` coverage for per-session isolation / `maxSessions` eviction / `delete`, the learned-threshold neutral/tighten/loosen formula and session-isolation test, the snapshot-dependent `minWeightedConfidence` prefetcher test, bounded `git.log` draft limit extraction and per-limit prefetch scheduling/allow-list assertions, `git-log`, `git-reuse`, `git-prefetch`, `client` registration and stub-React rendering tests for the status indicator and dashboard, realpath containment, graph-redaction, store-freezing, bounded-digest, n-gram pruning, and hardening tests. It uses synthetic fixtures and temporary directories only. Tests must not require network access, real DSH user sessions, real user files, credentials, or external services. Clean up temporary directories with `t.after(...)` as the existing tests do. CI runs the same test command on `ubuntu-latest` and `windows-latest` with Node 24. Validation on Node v24.19.0 ran it with 74 tests, 74 passed, 0 failed.
 
 Every behavior change needs tests. Bug fixes should include a regression test that fails before the fix. Safety-related changes should include negative-path tests showing what is denied, filtered, cancelled, or omitted.
 
@@ -48,7 +48,7 @@ Every behavior change needs tests. Bug fixes should include a regression test th
 - Use ESM imports and built-in `node:` modules. Keep modules small and purpose-specific.
 - Keep configuration defaults and validation ranges in `readConfig` (`index.js`). When adding or changing a key:
   1. implement the default and range in `readConfig`;
-  2. update the preview preset in `cordis.patch.yml` when the key should ship enabled;
+  2. update the bundle preset in `cordis.patch.yml` when the key should ship enabled;
   3. update the configuration table in `README.md` and any relevant docs;
   4. add tests for defaults, invalid values, and boundary values.
 - Keep state bounded. New Maps/sets/queues need an explicit cap, eviction rule, and lifecycle cleanup. Prefer wiring session cleanup through the existing `agent/disposed` handling when appropriate.

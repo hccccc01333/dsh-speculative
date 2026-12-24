@@ -69,7 +69,7 @@ test('client module registers draft probe and speculative status in the composer
 
 test('status and dashboard components render aggregate stats with a stub React', () => {
   const sample = {
-    version: '0.2.0',
+    version: '1.0.0',
     features: { draftEnabled: true, prefetchEnabled: true, sequenceEnabled: false },
     reuse: { entries: 2, lookups: 3, exactHits: 1, rangeHits: 1, misses: 1, stores: 2, staleDrops: 0 },
     gitReuse: { entries: 1, lookups: 0, exactHits: 1, rangeHits: 0, misses: 0, stores: 1, staleDrops: 0 },
@@ -115,7 +115,7 @@ test('status and dashboard components render aggregate stats with a stub React',
 
   const dashboard = registrations.find(({ options }) => options.id === 'dsh-speculative-dashboard');
   const text = textOf(dashboard.component());
-  for (const expected of ['Speculative acceleration', 'v0.2.0', 'Reuse caches', 'Prefetch jobs', 'Adaptive feedback', 'rule', '1.250']) {
+  for (const expected of ['Speculative acceleration', 'v1.0.0', 'Reuse caches', 'Prefetch jobs', 'Adaptive feedback', 'rule', '1.250']) {
     assert.equal(text.includes(expected), true, `missing ${expected}`);
   }
 });

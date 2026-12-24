@@ -1,8 +1,31 @@
 # Changelog
 
-This is the first changelog entry for `dsh-speculative`. Versions before 0.2.0 were internal and are not released. The 0.2.0 preview is prepared but not yet published.
+This changelog covers the stable 1.0.0 release and the prior 0.2.0 preview. Versions before 0.2.0 were internal and are not released.
 
-## 0.2.0 — First preview (not yet published)
+## 1.0.0 — Stable local read acceleration
+
+`dsh-speculative` 1.0.0 is the stable release of the Host + Client DeepSeek Harness bundle for local, read-only speculative acceleration. It targets DSH `^0.3.0-rc.2` and is licensed under the MIT License.
+
+### Highlights since the 0.2.0 preview
+
+- Verified `read` reuse uses the optional DSH `FsVersion` fast path with bounded streaming SHA-256 fallback, provider target-identity checks, pre-read provider/stat guards for ordinary misses and file-prefetch writes, and deep-frozen clones.
+- Whitelisted `git log --oneline` command cache/prefetch with bounded draft limit hints (integer 1–50, default 20), a per-job allow-list, HEAD-versioned entries, realpath containment, and the local `pwsh` execution environment.
+- Draft ingress with opaque graph summaries, `instanceStartedAt` page-instance ordering (`stale-instance`), memory-only draft state, per-session/per-source adaptive feedback weights, per-session learned prefetch thresholds, and disposal cleanup.
+- Streaming tool-call extraction with top-level-only partial parsing, hard buffer/call/attempt caps, and per-session job-key cleanup.
+- Client composer status indicator and a read-only `Speculative` dashboard tab in the Plugins page; both use the same aggregated stats endpoint and bounded polling/cleanup.
+- Reproducible local microbenchmarks (`bench/run.mjs`, `docs/BENCHMARKS.md`) and a deterministic synthetic adaptive-policy evaluation (`bench/policy.mjs`, `docs/POLICY_EVAL.md`).
+- 74-test suite; the GitHub Actions workflow for `ubuntu-latest` and `windows-latest` with Node 24 remains configured (not executed in this local repository).
+
+### Boundaries in 1.0.0
+
+- Local, read-only, memory-only acceleration; no write tools, MCP/Skills prewarming, arbitrary shell execution/caching, or execution of `files.list`/`files.search`/`workspace.resolve`.
+- Git prefetch runs through the user-configured `pwsh` tool; shell profile/alias behavior remains a residual environmental risk.
+- `FsVersion` fast-path correctness depends on the DSH `fs` stale-guard contract; stat fallback is metadata-based, not content proof. Some filesystem TOCTOU windows may remain.
+- No contextual-bandit policy or real-world candidate-quality evaluation; feedback weights and thresholds are heuristics. No user-level performance figures are claimed.
+- The dashboard tab is read-only and non-interactive; there is no independent main panel, persistent metrics store, charts/history, or configuration-editing UI.
+- CI must be run by the maintainer on the public repository; the package remains a local DSH bundle with no registry publish.
+
+## 0.2.0 — First preview (historical)
 
 `dsh-speculative` 0.2.0 is the first open-source preview of a Host + Client DeepSeek Harness bundle for local, read-only speculative acceleration. It targets DSH `^0.3.0-rc.2` and is licensed under the MIT License.
 

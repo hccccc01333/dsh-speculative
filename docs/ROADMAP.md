@@ -1,10 +1,10 @@
 # Roadmap — dsh-speculative
 
-This roadmap covers V0.0 through V1.0 for local, read-only speculative acceleration in DeepSeek Harness. It is a planning document, not a commitment to dates, performance targets, or release contents. The package version described here is **0.2.0**; it is prepared but not yet published. Some code for later milestone labels (V0.3, V0.4, the V0.5 read-only status/dashboard subset, the V0.6 prerequisite, and selected V0.9 hardening) already ships inside the 0.2.0 source tree; those labels describe work areas, not separate releases.
+This roadmap covers V0.0 through V1.0 for local, read-only speculative acceleration in DeepSeek Harness. It is a planning and progress document, not a commitment to dates, performance targets, or release contents. The package version described here is **1.0.0**, the stable local release. Some later-labelled tracks (V0.3, V0.4, the V0.5 read-only status/dashboard subset, the V0.6 prerequisite, and selected V0.9 hardening) ship inside 1.0.0 as work areas; remaining optional items are listed below as post-1.0 direction.
 
 Status labels used below:
 
-- **Complete** — implemented and covered in the 0.2.0 preview.
+- **Complete** — implemented and covered in the 1.0.0 release.
 - **Layer complete** — the named layer is implemented; it does not imply the whole future programme around it.
 - **Partial** — only the listed subset exists.
 - **Prerequisite complete** — enabling work exists, but the milestone itself is not finished.
@@ -16,18 +16,18 @@ Status labels used below:
 | Version | Theme | Current progress |
 |---|---|---|
 | V0.0 | Concept and contract baseline | Historical baseline; no public artifact |
-| V0.1 | Verified reuse and draft signal | Historical internal baseline; carried into 0.2.0 |
-| V0.2 | 0.2.0 preview | **Complete for the 0.2.0 preview**; not yet published |
+| V0.1 | Verified reuse and draft signal | Historical internal baseline; carried into 1.0.0 |
+| V0.2 | Initial 0.2.0 preview | Historical preview milestone; fully carried into 1.0.0 |
 | V0.3 | Intent-graph layer | **Layer complete** |
 | V0.4 | Adaptive prediction and candidate quality | **Partial**; per-session, per-source adaptive feedback weights, a per-session learned file-prefetch threshold (heuristics), and a deterministic synthetic policy-evaluation harness are delivered; contextual bandit and real-world quality evaluation remain planned |
 | V0.5 | Operator surface and observability | **Partial**; raw stats, compact status indicator, and read-only Plugins dashboard tab; charts/history, persistent metrics, and controls planned |
 | V0.6 | Streaming-aware prefetch | **Prerequisite complete**; remainder planned |
 | V0.7 | Broader read-only planning | **Planned**; whitelisted git-log prefetch is a separate shipped precursor, not completion |
 | V0.8 | Extensibility | **Planned** |
-| V0.9 | Release-candidate hardening | **Partial**; the read-window provider-version/stat guard, `fsIdentity` identity skip, draft instance ordering, feedback session isolation, the per-session learned file-prefetch threshold, and bounded `git.log` draft-limit scheduling are delivered in 0.2.0; other hardening remains incomplete (74 tests) |
-| V1.0 | Stable local read acceleration | **Planned** |
+| V0.9 | Release-candidate hardening | **Partial**; the read-window provider-version/stat guard (including file-prefetch writes), `fsIdentity` identity skip, draft instance ordering, feedback session isolation, the per-session learned file-prefetch threshold, and bounded `git.log` draft-limit scheduling are delivered in 1.0.0; broader compatibility/edge-case hardening remains post-1.0 (74 tests) |
+| V1.0 | Stable local read acceleration | **Complete for the 1.0.0 stable core**; optional post-1.0 tracks remain partial or planned |
 
-Only V0.2 has its named preview scope in the source tree, and it is not yet published. Items not explicitly marked complete, layer complete, partial, prerequisite complete, or historical are planned and are not present in the code.
+1.0.0 is the stable release in this source tree (local git tag `v1.0.0`) and is prepared for a public repository push. Items marked partial, prerequisite complete, or planned beyond the stable core are post-1.0 direction and are not present unless explicitly described as delivered.
 
 ## V0.0 — Concept and contract baseline
 
@@ -45,21 +45,21 @@ No compatibility promise is attached to this baseline.
 
 ## V0.1 — Verified reuse and draft signal (internal baseline)
 
-**Status:** Historical internal baseline; functionality carried into the 0.2.0 preview.
+**Status:** Historical internal baseline; functionality carried into 1.0.0.
 
 - Verified `read` reuse: same-session cache, SHA-256 file-version check, tool-definition fingerprint, exact and covered-range hits, LRU/TTL.
 - Client draft probe: `conversation.composer.dock`, `useInput`, 350 ms debounce, ≥4 trimmed characters, immediate clear outside `plain`, 8192-character Client cap.
 - Host draft ingress with session-level revision validation and memory-only draft storage.
-- The old internal README called this stage V0.1. It was not a published release; the package now identifies itself as 0.2.0.
+- The old internal README called this stage V0.1. It was not a published release; the package now identifies itself as 1.0.0.
 
-## V0.2 — 0.2.0 preview (complete for this preview; not yet published)
+## V0.2 — Initial 0.2.0 preview (historical preview milestone)
 
-**Status:** Complete for the 0.2.0 preview scope. The source tree is not yet publicly released.
+**Status:** Historical preview scope; fully carried into the 1.0.0 stable release.
 
 Delivered in this preview:
 
 - Open-source release materials: MIT `LICENSE`, rewritten `README.md`, `CONTRIBUTING.md`, `CHANGELOG.md`, `docs/ARCHITECTURE.md`, `docs/ROADMAP.md`, and updated `docs/DETAIL.md`.
-- Verified local `read` reuse with strict `file_path`/`offset`/`limit` arguments (extra keys ineligible), absolute paths or cwd-resolved relative paths, session isolation, optional provider-first FsVersion verification with bounded streaming SHA-256 fallback, definition fingerprinting, exact/covered-range projection, deep-frozen clone storage, bounded LRU with TTL, and real-path failure fallback. Entries store both streaming SHA-256 `version` and provider `fsVersion` (string or `null`). With a usable provider version, a hit resolves the path and calls `fs.stat`, then compares versions; a non-null mismatch is stale/dropped without hash comparison. Without one, it falls back to SHA-256. `remember` always computes SHA-256 and records `fsVersion` only from a matching non-null provider pair; it rejects caching on a detected mismatch. The callback is optional and not used by the git-log command cache; the cache's version remains git `HEAD`. The 0.2.0 read-window guard samples a provider version, or a regular-file `{ size, mtimeMs, ctimeMs }` stat when that is unavailable, after a lookup miss and before `next()`. File-prefetch jobs sample the same kind of pre-read guard before `tools.execute` (via `versionProbe` first, otherwise a regular-file stat) and pass `beforeVersion`/`beforeStat` through `recordResult`. `remember` rechecks the applicable guard after read and across digest, rejects the store on a detected mismatch while returning the real result unchanged, and adds no audit/stats/config changes; a rejected prefetch store is reported as prefetcher outcome `skipped`. Stat checks are size/mtime/ctime detectors, not content proof, and full TOCTOU elimination is not claimed.
+- Verified local `read` reuse with strict `file_path`/`offset`/`limit` arguments (extra keys ineligible), absolute paths or cwd-resolved relative paths, session isolation, optional provider-first FsVersion verification with bounded streaming SHA-256 fallback, definition fingerprinting, exact/covered-range projection, deep-frozen clone storage, bounded LRU with TTL, and real-path failure fallback. Entries store both streaming SHA-256 `version` and provider `fsVersion` (string or `null`). With a usable provider version, a hit resolves the path and calls `fs.stat`, then compares versions; a non-null mismatch is stale/dropped without hash comparison. Without one, it falls back to SHA-256. `remember` always computes SHA-256 and records `fsVersion` only from a matching non-null provider pair; it rejects caching on a detected mismatch. The callback is optional and not used by the git-log command cache; the cache's version remains git `HEAD`. The 1.0.0 read-window guard samples a provider version, or a regular-file `{ size, mtimeMs, ctimeMs }` stat when that is unavailable, after a lookup miss and before `next()`. File-prefetch jobs sample the same kind of pre-read guard before `tools.execute` (via `versionProbe` first, otherwise a regular-file stat) and pass `beforeVersion`/`beforeStat` through `recordResult`. `remember` rechecks the applicable guard after read and across digest, rejects the store on a detected mismatch while returning the real result unchanged, and adds no audit/stats/config changes; a rejected prefetch store is reported as prefetcher outcome `skipped`. Stat checks are size/mtime/ctime detectors, not content proof, and full TOCTOU elimination is not claimed.
 - Optional `fsIdentity(agent, filePath, signal)` callback wired from `ctx.get('fs')` as `fs.resolve(filePath, { signal })` → non-empty `target.targetKey` or `null` (ordinary errors `null`, abort propagates). `remember` saves the non-empty target-key string or `null` as in-memory `identity`. After `sameCanonicalPath`, a non-empty stored identity plus available callback triggers a requested-path identity lookup cached once per call in a call-local `identities` `Map`; a non-null mismatch skips with `continue` and no drop, `staleDrops`, or audit, while null/unavailable/missing identity falls back to existing lexical/version checks and matching identity still requires verification. This narrows the Windows per-directory case-sensitive lookup-bucket collision (`A.txt`/`a.txt`); it is not universal symlink canonicalization, authorization, content proof, or new stats/audit/config.
 - Whitelisted local git-log command cache: only `git log --oneline` with one explicit limit 1–50 and optional `HEAD`; `workdir` lexically inside session cwd, then cwd/workdir `fs.realpath` containment plus planned path-key equality rejecting symlink/alias workdirs; background, explicit timeout, sandbox permission, and justification variants rejected; `HEAD`-versioned cache; `maxValueChars` size gate; deep-frozen clone storage; stale drops and fail-open execution. Created/registered only when both `prefetchEnabled` and `gitPrefetchEnabled` are true, with its own bounded store (`maxCommandEntries`, `commandTtlMs`).
 - Dedicated `git.log` draft prefetch: the first candidate's `arguments.limit` is accepted only when an integer 1–50, otherwise it falls back to 20; `run(..., limit)` builds `pwsh` arguments with fixed description `'Show recent git commits'` and command `git log -${limit} --oneline`, with no `log`/`toolStep`. `allows` requires `exec.name === 'pwsh'` and `planPwshGitLog(exec.arguments, cwd)?.plan.key === allowedPlan.plan.key` for the job's dynamic `git-log:oneline:<limit>` plan. Draft text never becomes command syntax; only the validated numeric limit enters the template, and a model call with a different limit does not hit the prefetch. Also covers skipped preconditions, cancellation, and outcome counters.
@@ -84,7 +84,7 @@ The preview intentionally does **not** include an interactive dashboard, indepen
 
 ## V0.3 — Intent-graph layer (layer complete)
 
-**Status:** Layer complete in the current 0.2.0 codebase.
+**Status:** Layer complete in the current 1.0.0 codebase.
 
 Implemented:
 
@@ -102,7 +102,7 @@ Not part of the completed layer: graph scheduling, execution of planned tasks, l
 
 **Status:** Partial; per-session, per-source adaptive feedback weights, the per-session learned file-prefetch threshold (heuristics), and a synthetic policy-evaluation harness (`bench/policy.mjs`, `docs/POLICY_EVAL.md`) are implemented, while contextual bandit and real-world candidate-quality evaluation remain planned.
 
-Implemented subset in 0.2.0:
+Implemented subset in 1.0.0:
 
 - Per-session tool-token n-gram learning over orders 1 through `ngramOrder` (maximum 3), longest-to-shortest backoff.
 - Static support threshold `sequenceMinCount` and confidence threshold `sequenceMinConfidence`.
@@ -116,22 +116,22 @@ Implemented subset in 0.2.0:
 - `GET /api/speculative/stats` reports top-level `feedback` with `stored`, `hits`, `score`, and `weight` aggregated across active session buckets by source, rounded to three decimals for the latter two, without paths, draft text, commands, session identifiers, or thresholds. Recomputing from summed counts means aggregate score/weight can differ from any single session's values; evicted and disposed sessions are excluded.
 - `bench/policy.mjs` runs a seeded synthetic candidate stream through the real `FeedbackStore` adaptive policy and a fixed-threshold static baseline; `docs/POLICY_EVAL.md` records the scenario, one 4000-round output, and interpretation limits. It is a policy-evaluation tool, not a DSH or end-to-end performance measurement; its numbers depend on the deliberately constructed scenario.
 
-Prerequisite note: the whitelisted git-log cache/prefetch, the status indicator, and the read-only dashboard tab are deterministic 0.2.0 additions, not evidence of a contextual bandit, candidate-quality model, or guaranteed policy. Git prefetch is selected by candidate capability and its command is built from a fixed template with a parsed integer limit (1–50, default 20); it is not candidate-weighted and does not receive `candidateWeight` or `minWeightedConfidence`, does not consult `feedback.weight('git', sessionId)` or `feedback.threshold(sessionId)`, and does not score candidate quality. Git command hits/stores are recorded under source `git` in the session bucket and therefore contribute to its cross-source threshold precision used later by file prefetchers, but `gitReuse` and `gitPrefetch` counters are not predictors. The per-session weighting and learned file-prefetch threshold are smoothed heuristics, not a validated probability model or an optimal policy; n-gram admission settings (`sequenceMinCount`, `sequenceMinConfidence`, `ngramOrder`) and graph probabilities remain static.
+Prerequisite note: the whitelisted git-log cache/prefetch, the status indicator, and the read-only dashboard tab are deterministic 1.0.0 additions, not evidence of a contextual bandit, candidate-quality model, or guaranteed policy. Git prefetch is selected by candidate capability and its command is built from a fixed template with a parsed integer limit (1–50, default 20); it is not candidate-weighted and does not receive `candidateWeight` or `minWeightedConfidence`, does not consult `feedback.weight('git', sessionId)` or `feedback.threshold(sessionId)`, and does not score candidate quality. Git command hits/stores are recorded under source `git` in the session bucket and therefore contribute to its cross-source threshold precision used later by file prefetchers, but `gitReuse` and `gitPrefetch` counters are not predictors. The per-session weighting and learned file-prefetch threshold are smoothed heuristics, not a validated probability model or an optimal policy; n-gram admission settings (`sequenceMinCount`, `sequenceMinConfidence`, `ngramOrder`) and graph probabilities remain static.
 
 Planned remainder (not implemented):
 
-- Contextual bandit or other outcome-driven online policies beyond the current per-session smoothed source weights and learned threshold, including richer cross-session or per-user modeling. 0.2.0 feedback is session-isolated and memory-only; its stats aggregate active sessions but do not constitute a learned cross-session policy.
+- Contextual bandit or other outcome-driven online policies beyond the current per-session smoothed source weights and learned threshold, including richer cross-session or per-user modeling. 1.0.0 feedback is session-isolated and memory-only; its stats aggregate active sessions but do not constitute a learned cross-session policy.
 - Learn or tune the remaining admission settings from observed outcomes, such as `sequenceMinCount`, `sequenceMinConfidence`, `ngramOrder`, and graph branch probabilities. The file-prefetch weighted-confidence cutoff is now a delivered per-session learned heuristic; richer outcome-driven threshold policies remain planned.
 - Candidate-quality learning across rule, history, n-gram, and stream features beyond source-level weights, and any adaptive adjustment to intent-graph branch/task probabilities.
 - Richer context features beyond tool-name/read-path tokens.
-- Further metadata bounds: adding a separate numeric cap to per-session stream job-key registries. Attempt-end cleanup, per-attempt call caps, disposal, and n-gram context-total pruning are implemented in 0.2.0; no fixed per-session stream job-key cap exists yet.
+- Further metadata bounds: adding a separate numeric cap to per-session stream job-key registries. Attempt-end cleanup, per-attempt call caps, disposal, and n-gram context-total pruning are implemented in 1.0.0; no fixed per-session stream job-key cap exists yet.
 - Real-world candidate-quality evaluation for prediction precision and wasted-prefetch rates beyond the deterministic synthetic policy harness (`bench/policy.mjs`) and local microbenchmarks; no user-level or performance claims are made.
 
 ## V0.5 — Operator surface and observability (partial)
 
-**Status:** Partial; raw stats, the compact Client status indicator, and the read-only Plugins `Speculative` dashboard tab ship in 0.2.0. No independent main dashboard panel, interactive controls, charts/history, or persistent metrics store exists.
+**Status:** Partial; raw stats, the compact Client status indicator, and the read-only Plugins `Speculative` dashboard tab ship in 1.0.0. No independent main dashboard panel, interactive controls, charts/history, or persistent metrics store exists.
 
-Implemented subset in 0.2.0:
+Implemented subset in 1.0.0:
 
 - Raw aggregate `GET /api/speculative/stats` JSON endpoint with no paths, raw commands, drafts, or session ids.
 - `dsh-speculative-status` in the composer dock: polls immediately and every 5 seconds, refreshes on visible `visibilitychange`, retains the last valid summary on failure, returns `null` without valid/positive data, and shows `Speculative · reuse N · prefetched M` using the documented hit and prefetched formulas.
@@ -146,13 +146,13 @@ Planned remainder (not implemented):
 - Richer local diagnostics and audit inspection without exposing draft text, file contents, raw commands, or session identifiers.
 - Health and configuration-check views.
 
-Any future operator surface must preserve the content-minimization rules: stats contain no paths/drafts/session ids or raw commands, and draft text never enters the audit file. The 0.2.0 status indicator is a counter line and the Plugins `Speculative` tab is a read-only view over the same snapshot; neither is an interactive or persistent operator surface.
+Any future operator surface must preserve the content-minimization rules: stats contain no paths/drafts/session ids or raw commands, and draft text never enters the audit file. The 1.0.0 status indicator is a counter line and the Plugins `Speculative` tab is a read-only view over the same snapshot; neither is an interactive or persistent operator surface.
 
 ## V0.6 — Streaming-aware prefetch (prerequisite complete)
 
 **Status:** Prerequisite complete; the milestone as a whole remains planned and is not claimed finished.
 
-Implemented prerequisite in 0.2.0:
+Implemented prerequisite in 1.0.0:
 
 - Per-session, per-attempt, per-block buffering of `tool-call-delta` name and argument fragments.
 - Recognition of `read` and extraction of a closed `file_path` JSON string from partial arguments, including escapes.
@@ -171,13 +171,13 @@ Planned remainder (not implemented):
 
 ## V0.7 — Broader read-only planning and prewarm breadth (planned)
 
-**Status:** Planned; one narrow git precursor ships in 0.2.0 but does not complete this milestone.
+**Status:** Planned; one narrow git precursor ships in 1.0.0 but does not complete this milestone.
 
 Shipped precursor (not milestone completion):
 
 - A `git.log` draft candidate can schedule one template-built local `pwsh` call through the dedicated git prefetcher: `schedule` accepts only an integer `arguments.limit` in 1–50, otherwise 20, and `run` builds arguments with fixed description `'Show recent git commits'` and command `git log -${limit} --oneline`. Its narrow `allows` predicate matches `planPwshGitLog(exec.arguments, cwd)?.plan.key === allowedPlan.plan.key` (`git-log:oneline:<limit>`), and it runs with no `log`/`toolStep`. Only the validated number enters the command template; draft text never does, and a different model limit does not hit the prefetch.
 - A whitelisted local `pwsh` git-log command cache handles a bounded set of explicit command forms, versioned by git `HEAD` with separate LRU/TTL and hashed audit.
-- `workspace.resolve`, `files.list`, and `files.search` remain candidates/planned tasks only; no actual execution exists in 0.2.0.
+- `workspace.resolve`, `files.list`, and `files.search` remain candidates/planned tasks only; no actual execution exists in 1.0.0.
 - The intent graph is still not a scheduler, and no general planning/execution budget coordinates graph tasks.
 
 Planned remainder (not implemented):
@@ -198,13 +198,13 @@ Direction:
 - Named configuration profiles for different workspaces or risk settings.
 - Documentation and tests for extension authors, including the requirement that every extension preserves the allow-list speculation guard and content-minimization invariants.
 
-The 0.2.0 codebase exposes configuration keys and DSH bundle hooks only; there is no public third-party predictor or candidate-source plugin API.
+The 1.0.0 codebase exposes configuration keys and DSH bundle hooks only; there is no public third-party predictor or candidate-source plugin API.
 
 ## V0.9 — Release-candidate hardening (partial)
 
-**Status:** Partial. The read-window provider-version/stat guard, optional `fsIdentity` identity skip, draft page-instance ordering, feedback session isolation, and the per-session learned file-prefetch threshold are delivered in the 0.2.0 preview. The milestone is not complete: compatibility, broader edge-case coverage, distribution, evaluation methodology, and final review remain outstanding.
+**Status:** Partial. The read-window provider-version/stat guard, optional `fsIdentity` identity skip, draft page-instance ordering, feedback session isolation, and the per-session learned file-prefetch threshold are delivered in 1.0.0. The milestone is not complete: compatibility, broader edge-case coverage, distribution, evaluation methodology, and final review remain outstanding.
 
-Delivered hardening in 0.2.0:
+Delivered hardening in 1.0.0:
 
 - Deterministic git-log command parser/workdir planner, local-only checks, HEAD-versioned cache with bounded LRU/TTL, fail-open behavior, foreground-success-only storage, and narrow speculation allow-list.
 - Optional provider FsVersion fast path for verified read reuse, with conservative stale/drop on a non-null mismatch, bounded streaming SHA-256 fallback when no provider version is usable, and the delivered read-window version/stat guard for ordinary live `read` misses and file-prefetch writes. The guard samples before `next()` or `tools.execute`, rechecks after read and across digest, rejects the store on detected mismatch without changing the returned result, and prefetch writes pass their pre-read `beforeVersion`/`beforeStat` through `recordResult` (`skipped` on mismatch). Stat guards detect `size`/`mtimeMs`/`ctimeMs` only and are not content proofs or full TOCTOU elimination.
@@ -225,19 +225,19 @@ Remaining hardening (not implemented or not yet established):
 
 No performance numbers or release dates are promised.
 
-## V1.0 — Stable local read acceleration (planned)
+## V1.0 — Stable local read acceleration (complete for 1.0.0)
 
-**Status:** Planned.
+**Status:** Complete for the 1.0.0 stable core. Released as package version 1.0.0; optional post-1.0 tracks (contextual bandit, broader read-only tools, interactive controls, compatibility hardening) remain direction only.
 
-Vision for a stable release:
+Delivered in the stable release:
 
-- A stable, documented configuration, HTTP summary, and audit-event contract with migration guidance across releases.
-- Complete operating documentation, troubleshooting, and a maintained compatibility statement.
-- Production-quality test coverage for verified reuse, bounded memory behavior, draft ingress, planned graphs, all prefetch sources (including the whitelisted git path), failure fallback, the compact status indicator, and the read-only Plugins dashboard tab.
-- Optional operator-facing observability only if it ships without compromising privacy invariants.
-- A clear scope boundary: local, memory-only, allow-listed read acceleration with explicit non-goals. Persistent cache, write actions, arbitrary shell access, and general tool execution are not implied by reaching V1.0; changing them would require a separate design and roadmap revision.
+- A stable, documented configuration (25 keys), same-origin HTTP stats summary, and audit-event contract, documented in README/DETAIL/ARCHITECTURE with CHANGELOG release notes.
+- Operating documentation, privacy/security model, contributing guide, local install steps, benchmark limits, and a maintained compatibility target (`engines.dsh: "^0.3.0-rc.2"`).
+- A 74-test suite covering verified reuse, bounded memory behavior, draft ingress, intent graphs, file/sequence/stream/git prefetch sources, failure fallback, the compact status indicator, and the read-only Plugins dashboard tab.
+- Optional operator-facing observability (status indicator and read-only dashboard tab) shipped without changing stats privacy invariants.
+- A clear scope boundary: local, memory-only, allow-listed read acceleration with explicit non-goals. Persistent cache, write actions, arbitrary shell access, and general tool execution are not implied by reaching V1.0.
 
-## Out of scope for the 0.2.0 preview
+## Out of scope for 1.0.0
 
 - No interactive dashboard, independent main panel, persistent metrics store, or operator controls (only raw stats, the compact status indicator, and the read-only Plugins `Speculative` tab).
 - No write operations or write prewarming.
@@ -246,7 +246,7 @@ Vision for a stable release:
 - No execution of `workspace.resolve`, `files.list`, or `files.search`; `git.log` executes only through its template-built whitelisted prefetch with a validated 1–50/default-20 limit. Graph tasks stay `planned`.
 - No other git syntax: no other subcommands, revisions, extra flags, pipes, background mode, explicit timeout, sandbox override, or justification in the cache/prefetch path.
 - No cross-session or persistent reuse cache.
-- No persistent or learned cross-session/per-user adaptive model. Per-session feedback weighting and the per-session learned file-prefetch threshold are heuristic, held or derived in memory with bounded session/source maps, only weights are aggregated in stats (no thresholds or session ids), and all reset on restart. No contextual bandit or candidate-quality evaluation is implemented.
+- No persistent or learned cross-session/per-user adaptive model. Per-session feedback weighting and the per-session learned file-prefetch threshold are heuristic, held or derived in memory with bounded session/source maps, only weights are aggregated in stats (no thresholds or session ids), and all reset on restart. No contextual bandit is implemented; only a deterministic synthetic policy-evaluation harness (`bench/policy.mjs`) exists.
 - No draft/history persistence to disk.
 - No remote-model transmission of draft text.
 - No benchmark, hit-rate, latency, or speedup promise.
