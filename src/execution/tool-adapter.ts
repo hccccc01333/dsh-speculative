@@ -1,0 +1,129 @@
+import { ReadOnlyToolRegistry } from './read-only-registry.ts';
+import type { ToolAuthorizationDecision } from './read-only-registry.ts';
+
+export interface DshToolDescriptor {
+  readonly name: string;
+  readonly description: string;
+  readonly requiredSlots: readonly string[];
+}
+
+export interface DshToolRequest {
+  readonly name: string;
+  readonly arguments: Readonly<Record<string, unknown>>;
+}
+
+export interface DshToolExecuteOptions {
+  readonly agent?: unknown;
+  readonly log?: { readonly turn: number; readonly step: number };
+  readonly toolStep?: unknown;
+}
+
+export interface DshToolAdapterOptions {
+  readonly tools: {
+    execute(batch: unknown): Promise<unknown>;
+    get?(name: string, scope?: unknown): unknown;
+    getAll?(scope?: unknown): unknown;
+  };
+  readonly registry: ReadOnlyToolRegistry;
+  readonly defaultAgent?: unknown;
+  readonly environmentVersion?: string | (() => string | Promise<string>);
+}
+
+/**
+ * Version-isolation boundary around the public DSH tools service (SPEC-0401).
+ * It lists descriptors, checks the explicit read-only allow-list and tool
+ * availability, executes one guarded tool call and can report an environment
+ * version. It does not grant permissions or write to tools.
+ */
+export class DshToolAdapter {
+  #tools: DshToolAdapterOptions['tools'];
+  #registry: ReadOnlyToolRegistry;
+  #defaultAgent: unknown;
+  #environmentVersion: string | (() => string | Promise<string>) | undefined;
+  #sequence = 0;
+
+  constructor(options: DshToolAdapterOptions) {
+    if (!options?.tools || typeof options.tools.execute !== 'function') throw new TypeError('tools.execute is required');
+    if (!(options.registry instanceof ReadOnlyToolRegistry)) throw new TypeError('ReadOnlyToolRegistry required');
+    this.#tools = options.tools;
+    this.#registry = options.registry;
+    this.#defaultAgent = options.defaultAgent;
+    this.#environmentVersion = options.environmentVersion;
+  }
+
+  async listTools(scope?: unknown): Promise<readonly DshToolDescriptor[]> {
+    if (typeof this.#tools.getAll !== 'function') return [];
+    let definitions: unknown;
+    try {
+      definitions = this.#tools.getAll(scope);
+    } catch {
+      return [];
+    }
+    if (!Array.isArray(definitions)) return [];
+    return definitions
+      .filter((definition: any) => definition && typeof definition.name === 'string' && definition.name.length > 0)
+      .map((definition: any) => ({
+        name: definition.name,
+        description: typeof definition.description === 'string' ? definition.description : '',
+        requiredSlots: Array.isArray(definition.parameters?.required)
+          ? definition.parameters.required.filter((slot: unknown): slot is string => typeof slot === 'string' && slot.length > 0)
+          : [],
+      }))
+      .sort((a: DshToolDescriptor, b: DshToolDescriptor) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  }
+
+  async authorize(request: DshToolRequest, scope?: unknown): Promise<ToolAuthorizationDecision> {
+    const decision = this.#registry.authorize(request?.name, request?.arguments ?? {});
+    if (!decision.allowed) return decision;
+    if (typeof this.#tools.get === 'function') {
+      try {
+        const definition = this.#tools.get(request.name, scope);
+        if (!definition) return { allowed: false, reason: 'tool-unavailable', riskLevel: decision.riskLevel, category: decision.category };
+      } catch {
+        return { allowed: false, reason: 'tool-unavailable', riskLevel: decision.riskLevel, category: decision.category };
+      }
+    }
+    return decision;
+  }
+
+  async execute(
+    request: DshToolRequest,
+    signal: AbortSignal,
+    options: DshToolExecuteOptions = {},
+  ): Promise<any> {
+    if (!signal || typeof signal.aborted !== 'boolean') throw new TypeError('AbortSignal required');
+    if (signal.aborted) throw new Error('tool execution aborted');
+    if (!request || typeof request.name !== 'string' || request.name.length === 0) throw new TypeError('tool request name required');
+    const args = request.arguments && typeof request.arguments === 'object' && !Array.isArray(request.arguments)
+      ? request.arguments
+      : {};
+    const agent = options.agent ?? this.#defaultAgent;
+    const decision = await this.authorize({ name: request.name, arguments: args }, agent);
+    if (!decision.allowed) throw new Error(`tool not authorized: ${request.name}: ${decision.reason}`);
+
+    const callId = `spec_${++this.#sequence}_${Date.now()}`;
+    const batch: Record<string, unknown> = {
+      calls: [{
+        type: 'tool-call',
+        id: callId,
+        name: request.name,
+        arguments: JSON.stringify(args),
+      }],
+      signal,
+      maxParallelToolCalls: 1,
+    };
+    if (agent !== undefined) batch.agent = agent;
+    if (options.log !== undefined) batch.log = options.log;
+    if (options.toolStep !== undefined) batch.toolStep = options.toolStep;
+    return this.#tools.execute(batch);
+  }
+
+  async getEnvironmentVersion(): Promise<string> {
+    if (typeof this.#environmentVersion === 'string') return this.#environmentVersion;
+    if (typeof this.#environmentVersion === 'function') {
+      const value = await this.#environmentVersion();
+      return typeof value === 'string' ? value : 'unknown';
+    }
+    return 'unknown';
+  }
+}
