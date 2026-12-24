@@ -7,6 +7,8 @@ import { PredictionHistoryStore } from '../src/prediction/history-store.ts';
 import { RulePredictor } from '../src/prediction/rule-predictor.ts';
 import { HistoryPredictor } from '../src/prediction/history-predictor.ts';
 import { PredictionEngine } from '../src/prediction/engine.ts';
+import { NGramPredictor } from '../src/prediction/ngram-predictor.ts';
+import { createPredictionRuntime } from '../src/prediction/runtime.ts';
 
 test('prediction history hashes scope/context, persists SQLite rows and bounds retention', () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'dsh-spec-history-'));
@@ -127,4 +129,37 @@ test('history predictor recalls accepted tool names and engine fuses by weighted
   assert.equal(fused.length, 1);
   assert.equal(fused[0].source, 'a');
   assert.equal(fused[0].confidence, 0.6);
+});
+
+test('ngram adapter maps token predictions and runtime wires rule/history/sequence', async () => {
+  const model = {
+    predict(sessionId) {
+      if (sessionId === 's1') return { token: { kind: 'read', path: 'src/a.js' }, confidence: 0.75 };
+      if (sessionId === 's2') return { token: { kind: 'tool', name: 'grep' }, confidence: 0.6 };
+      return null;
+    },
+  };
+  const predictor = new NGramPredictor({ model });
+  const signal = new AbortController().signal;
+  const read = await predictor.predict({ sessionId: 's1', revision: 4, text: '' }, signal);
+  assert.equal(read.length, 1);
+  assert.equal(read[0].toolName, 'read');
+  assert.deepEqual(read[0].arguments, { file_path: 'src/a.js' });
+  assert.deepEqual(read[0].requiredSlots, ['file_path']);
+  assert.equal(read[0].source, 'sequence');
+  assert.equal(read[0].confidence, 0.75);
+  const grep = await predictor.predict({ sessionId: 's2', revision: 1, text: '' }, signal);
+  assert.equal(grep[0].toolName, 'grep');
+  assert.deepEqual(grep[0].arguments, {});
+  assert.deepEqual(await predictor.predict({ sessionId: 'none', revision: 1, text: '' }, signal), []);
+
+  const runtime = createPredictionRuntime({ filePath: ':memory:', ngramModel: model });
+  assert.ok(runtime);
+  assert.deepEqual(runtime.stats().predictors, ['rule', 'history', 'sequence']);
+  const candidates = await runtime.predict({ sessionId: 's1', revision: 4, text: '帮我检查 src/a.js' });
+  assert.ok(candidates.some((item) => item.toolName === 'read'));
+  assert.equal(runtime.stats().predictions, 1);
+  assert.equal(runtime.stats().candidates, candidates.length);
+  assert.equal(runtime.stats().history, 'memory');
+  runtime.close();
 });

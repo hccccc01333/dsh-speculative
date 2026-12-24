@@ -89,6 +89,8 @@ Trust boundaries:
 | `src/prediction/rule-predictor.ts` | Maps parsed intent capabilities to typed candidates (`read`, `grep`, `git.log`, `files.list`, `workspace.resolve`). | `RulePredictor.predict` |
 | `src/prediction/history-store.ts` | Node 24 `node:sqlite` prediction history with hashed scope/context, bounded rows, only hash+tool metadata persisted. | `PredictionHistoryStore.record/recent/acceptedForContext` |
 | `src/prediction/history-predictor.ts` | Recalls accepted tool names from history for the same hashed session/context. | `HistoryPredictor.predict` |
+| `src/prediction/ngram-predictor.ts` | Adapts `ToolNgramPredictor` token prediction to a typed next-tool/read candidate. | `NGramPredictor.predict` |
+| `src/prediction/runtime.ts` | Composes rule/history/optional-sequence predictors and SQLite/in-memory history; invoked by `index.js` on draft snapshots; aggregate stats and disposal close. | `createPredictionRuntime` |
 | `src/hash.js` | Stable text hash used for definition fingerprints and audit target prefixes. | `sha256Text(text)` |
 | `src/draft-store.js` | Bounded per-session draft records; same-instance revision ordering and idempotency; cross-instance `instanceStartedAt` ordering with missing-timestamp compatibility; phase clearing; bounded text. | `DraftStore`: `update`, `setCandidates`, `setGraph`, `get`, `clear`, `size` |
 | `src/draft-ingress.js` | Validates request presence, updates the draft store, derives and merges candidates, builds graph, audits, notifies prefetch callback, formats HTTP response. | `createDraftIngress(...) → ingest(body)` |

@@ -19,6 +19,7 @@ import { InteractionEventBus } from './src/interaction/events.ts';
 import { InteractionRevisionManager } from './src/interaction/revision-manager.ts';
 import { createToolInteractionObserver } from './src/interaction/tool-observer.ts';
 import { createInteractionLifecycleObservers } from './src/interaction/lifecycle-observer.ts';
+import { createPredictionRuntime } from './src/prediction/runtime.ts';
 
 export const name = 'dsh-speculative';
 export const inject = ['tools'];
@@ -102,10 +103,11 @@ export function apply(ctx, rawConfig) {
   if (!config.enabled) return;
 
   const interactionBus = new InteractionEventBus();
+  const intentSlotHints = buildIntentSlotHints(ctx.tools);
   const interactionRevisions = new InteractionRevisionManager({
     bus: interactionBus,
     maxSessions: config.maxDraftSessions,
-    slotHints: buildIntentSlotHints(ctx.tools)
+    slotHints: intentSlotHints
   });
   const interactionLifecycle = createInteractionLifecycleObservers({
     bus: interactionBus,
@@ -161,6 +163,19 @@ export function apply(ctx, rawConfig) {
     minCount: config.sequenceMinCount,
     minConfidence: config.sequenceMinConfidence
   });
+  let predictionRuntime = null;
+  try {
+    predictionRuntime = createPredictionRuntime({
+      filePath: config.auditFile.length > 0
+        ? path.resolve(pluginDir, '.state', 'prediction-history.sqlite')
+        : ':memory:',
+      slotHints: intentSlotHints,
+      ngramModel: sequence
+    });
+    if (predictionRuntime) ctx.effect(() => () => predictionRuntime.close());
+  } catch {
+    predictionRuntime = null;
+  }
   const feedback = new FeedbackStore();
   let sequencePrefetcher = null;
   let streamPrefetcher = null;
@@ -471,6 +486,13 @@ export function apply(ctx, rawConfig) {
         } catch {
           // Interaction observation must never alter draft or prefetch behavior.
         }
+        if (predictionRuntime && snapshot.phase === 'plain' && snapshot.text.trim().length > 0) {
+          predictionRuntime.predict({
+            sessionId: snapshot.sessionId,
+            revision: snapshot.revision,
+            text: snapshot.text
+          }).catch(() => {});
+        }
         if (snapshot.phase === 'plain' && candidates.length > 0) {
           prefetcher?.schedule(snapshot, candidates);
           gitPrefetcher?.schedule(snapshot, candidates);
@@ -526,6 +548,7 @@ export function apply(ctx, rawConfig) {
       history: { sessions: history.size() },
       sequence: { sessions: sequence.size() },
       interaction: { sessions: interactionRevisions.size(), events: interactionBus.count() },
+      prediction: predictionRuntime ? predictionRuntime.stats() : null,
       feedback: feedback.stats(),
       prefetch: prefetcher ? prefetcher.stats() : null,
       sequencePrefetch: sequencePrefetcher ? sequencePrefetcher.stats() : null,
