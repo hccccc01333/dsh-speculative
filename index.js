@@ -740,6 +740,26 @@ export function apply(ctx, rawConfig) {
         historyEnabled: config.historyEnabled,
         graphEnabled: config.graphEnabled
       },
+      settings: {
+        enabled: config.enabled,
+        maxDraftChars: config.maxDraftChars,
+        maxDraftSessions: config.maxDraftSessions,
+        maxCandidates: config.maxCandidates,
+        prefetchEnabled: config.prefetchEnabled,
+        maxPrefetch: config.maxPrefetch,
+        prefetchTimeoutMs: config.prefetchTimeoutMs,
+        streamPrefetchEnabled: config.streamPrefetchEnabled,
+        gitPrefetchEnabled: config.gitPrefetchEnabled,
+        historyEnabled: config.historyEnabled,
+        sequenceEnabled: config.sequenceEnabled,
+        graphEnabled: config.graphEnabled,
+        adaptiveBudget: {
+          maxCalls: 2000,
+          maxConcurrent: 4,
+          maxDepth: 3,
+          maxTimeMs: 600000
+        }
+      },
       reuse: service.stats(),
       draft: { sessions: drafts ? drafts.size() : 0 },
       history: { sessions: history.size() },

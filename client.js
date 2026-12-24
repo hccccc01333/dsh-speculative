@@ -317,6 +317,94 @@ window.__ModuleLoader__.load({
       ];
     }
 
+    function SettingsPrototype(props) {
+      const [mode, setMode] = React.useState('balanced');
+      const [concurrency, setConcurrency] = React.useState(2);
+      const [network, setNetwork] = React.useState(false);
+      const [extraModel, setExtraModel] = React.useState(false);
+      const [localLearning, setLocalLearning] = React.useState(true);
+      const [status, setStatus] = React.useState('');
+      const current = props && typeof props.settings === 'object' && props.settings !== null ? props.settings : {};
+      const config = {
+        prototypeOnly: true,
+        note: 'Preview settings only; this does not modify DSH configuration.',
+        mode,
+        backgroundConcurrency: concurrency,
+        allowNetworkPrediction: network,
+        allowExtraModelPrediction: extraModel,
+        localLearning,
+        currentHostSettings: current,
+      };
+      const json = JSON.stringify(config, null, 2);
+      const copy = () => {
+        try {
+          if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+            navigator.clipboard.writeText(json).then(() => setStatus('Copied JSON'), () => setStatus('Copy unavailable'));
+          } else {
+            setStatus('Copy unavailable');
+          }
+        } catch {
+          setStatus('Copy unavailable');
+        }
+      };
+      const option = (label, active, onClick, key) =>
+        React.createElement(
+          'button',
+          {
+            key,
+            type: 'button',
+            onClick,
+            'aria-pressed': active,
+            style: {
+              padding: '4px 10px',
+              borderRadius: '6px',
+              border: `1px solid ${active ? COLORS.accent : COLORS.border}`,
+              background: active ? COLORS.surface : 'transparent',
+              color: active ? COLORS.accent : COLORS.text,
+              cursor: 'pointer',
+              fontSize: '12px',
+            },
+          },
+          label,
+        );
+      return React.createElement(
+        'section',
+        { 'aria-label': 'Speculative settings prototype', style: { border: `1px solid ${COLORS.border}`, borderRadius: '8px', padding: '14px', display: 'flex', flexDirection: 'column', gap: '10px' } },
+        React.createElement('h3', { style: { margin: 0, fontSize: '14px', fontWeight: 600 } }, 'Settings prototype'),
+        React.createElement('div', { style: { color: COLORS.muted, fontSize: '12px' } }, 'Local preview only. Changes below are not applied to DSH.'),
+        React.createElement(
+          'div',
+          { style: { display: 'flex', flexWrap: 'wrap', gap: '6px', alignItems: 'center' } },
+          React.createElement('span', null, 'Mode'),
+          option('Conservative', mode === 'conservative', () => setMode('conservative'), 'conservative'),
+          option('Balanced', mode === 'balanced', () => setMode('balanced'), 'balanced'),
+          option('Aggressive', mode === 'aggressive', () => setMode('aggressive'), 'aggressive'),
+        ),
+        React.createElement(
+          'label',
+          { style: { display: 'flex', gap: '8px', alignItems: 'center', fontSize: '12px' } },
+          'Background concurrency',
+          React.createElement('input', {
+            type: 'number', min: 1, max: 8, value: concurrency,
+            onChange: (event) => setConcurrency(Math.max(1, Math.min(8, Number(event.target.value) || 1))),
+            style: { width: '56px' },
+          }),
+        ),
+        React.createElement(
+          'div',
+          { style: { display: 'flex', flexWrap: 'wrap', gap: '12px', fontSize: '12px' } },
+          React.createElement('label', null, React.createElement('input', { type: 'checkbox', checked: network, onChange: (event) => setNetwork(event.target.checked) }), ' Allow network prediction'),
+          React.createElement('label', null, React.createElement('input', { type: 'checkbox', checked: extraModel, onChange: (event) => setExtraModel(event.target.checked) }), ' Allow extra model prediction'),
+          React.createElement('label', null, React.createElement('input', { type: 'checkbox', checked: localLearning, onChange: (event) => setLocalLearning(event.target.checked) }), ' Local learning'),
+        ),
+        React.createElement('pre', { style: { margin: 0, padding: '10px', overflow: 'auto', border: `1px solid ${COLORS.border}`, borderRadius: '6px', fontSize: '11px', background: COLORS.surface } }, json),
+        React.createElement('div', { style: { display: 'flex', gap: '8px', alignItems: 'center' } },
+          React.createElement('button', { type: 'button', onClick: copy, style: { padding: '4px 10px', borderRadius: '6px', border: `1px solid ${COLORS.border}`, background: COLORS.surface, color: COLORS.text, cursor: 'pointer', fontSize: '12px' } }, 'Copy JSON'),
+          React.createElement('span', { style: { color: COLORS.muted, fontSize: '12px' } }, status),
+        ),
+      );
+    }
+
     function SpeculativeDashboard() {
       const stats = useStatsPoll();
       const pageStyle = {
@@ -430,6 +518,36 @@ window.__ModuleLoader__.load({
         .filter(([, enabled]) => enabled === true)
         .map(([name]) => name);
       const sessions = `Draft sessions ${countOf(objectOf(stats.draft).sessions)} · history sessions ${countOf(objectOf(stats.history).sessions)} · sequence sessions ${countOf(objectOf(stats.sequence).sessions)}`;
+      const prediction = objectOf(stats.prediction);
+      const adaptive = objectOf(prediction.adaptive);
+      const outcomes = objectOf(prediction.outcomes);
+      const planning = objectOf(stats.planning);
+      const scheduler = objectOf(stats.scheduler);
+      const transactions = objectOf(stats.transactions);
+      const predictionRows = [
+        ['Prediction calls', countOf(prediction.predictions)],
+        ['Candidates produced', countOf(prediction.candidates)],
+        ['Outcome accepted', countOf(outcomes.accepted)],
+        ['Outcome rejected', countOf(outcomes.rejected)],
+        ['Adaptive selections', countOf(adaptive.selections)],
+        ['Adaptive downgrades', countOf(adaptive.downgrades)],
+        ['Budget rejections', countOf(adaptive.budgetRejected)],
+        ['Adaptive rewards', countOf(adaptive.rewards)],
+        ['Prediction errors', countOf(prediction.errors)],
+      ];
+      const runtimeRows = [
+        ['Planning sessions', countOf(planning.sessions)],
+        ['Planning tasks', countOf(planning.tasks)],
+        ['Planning ready', countOf(planning.ready)],
+        ['Scheduler submitted', countOf(scheduler.submitted)],
+        ['Scheduler completed', countOf(scheduler.completed)],
+        ['Scheduler preempted', countOf(scheduler.preempted)],
+        ['Scheduler active / queued', `${countOf(scheduler.active)} / ${countOf(scheduler.queued)}`],
+        ['Transactions open', countOf(transactions.open)],
+        ['Transactions committed', countOf(transactions.committed)],
+        ['Transactions aborted', countOf(transactions.aborted)],
+        ['Transactions staged', countOf(transactions.staged)],
+      ];
 
       return React.createElement(
         'section',
@@ -439,6 +557,9 @@ window.__ModuleLoader__.load({
         tableBlock('Reuse caches', reuseHeaders, reuseRows, 'reuse'),
         tableBlock('Prefetch jobs', prefetchHeaders, prefetchRows, 'prefetch'),
         tableBlock('Adaptive feedback', ['Source', 'Stored', 'Hits', 'Score', 'Weight'], feedbackRows, 'feedback'),
+        tableBlock('Prediction & adaptive control', ['Metric', 'Value'], predictionRows, 'prediction'),
+        tableBlock('Planning, scheduler & transactions', ['Metric', 'Value'], runtimeRows, 'runtime'),
+        React.createElement(SettingsPrototype, { key: 'settings-prototype', settings: objectOf(stats.settings) }),
         React.createElement(
           'div',
           { style: { display: 'flex', flexDirection: 'column', gap: '8px', color: COLORS.muted, fontSize: '12px' } },

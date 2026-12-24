@@ -93,6 +93,11 @@ This changelog covers the current 0.1.0-dev development line and the earlier 0.2
 - `client.js`: dashboard `Download diagnostics` link; status indicator adds `· prepared N` when planning has ready tasks.
 - `test/diagnostics.test.mjs` + wiring/client updates: redaction, route count/response and UI link rendering; full suite **107 tests**. Remaining V0.9 gaps: interactive settings prototype with copyable JSON, performance statistics panel, detailed prepared/running task breakdown and diagnostics capture from a real session.
 
+### Added: V0.9 settings prototype and aggregate performance tables
+
+- `index.js` stats route adds sanitized `settings` (feature switches, draft/prefetch limits, adaptive budget constants; no audit path).
+- `client.js` dashboard adds Prediction & adaptive control table, Planning/scheduler/transactions table, and a separate `SettingsPrototype` React component (conservative/balanced/aggressive modes, concurrency input, network/extra-model/local-learning toggles, preview-only JSON and Copy JSON via `navigator.clipboard`). It does not persist or modify DSH settings. `test/wiring.test.mjs`/`test/client.test.mjs` cover sanitized settings and new headings; full suite **123 tests**. Live browser click/copy verification and historical charts remain open.
+
 ### Added: V1.0 benchmark scenario library foundation
 
 - `benchmarks/scenarios.mjs`: deterministic 300-scenario library across B01–B10 with exact planned counts (30/30/30/30/30/30/20/20/50/30), per-scenario input/trace/expectations, honest IME unsupported flag and allowed/denied safety cases.

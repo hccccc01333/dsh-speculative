@@ -162,6 +162,9 @@ test('plugin wires reuse, draft route and read-only prefetch together', async (t
   assert.equal(diagnostics.plugin.version, packageVersion);
   assert.equal(diagnostics.features.draftEnabled, true);
   assert.equal(JSON.stringify(diagnostics).includes(filePath), false);
+  assert.equal(stats.settings.maxPrefetch, 2);
+  assert.equal(stats.settings.adaptiveBudget.maxDepth, 3);
+  assert.equal(typeof stats.settings.prefetchTimeoutMs, 'number');
 
   const streamListeners = listeners.get('agent/assistant-stream');
   assert.ok(streamListeners?.length >= 2);
