@@ -404,7 +404,7 @@ To disable only the diagnostic audit file, set `auditFile: ""`. The shipped bund
 
 ## Configuration
 
-Defaults and acceptance ranges come from `readConfig` in `index.js`. Invalid, non-integer, or out-of-range numeric values fall back to the listed default. Boolean switches are disabled only by an explicit `false`. The 0.1.0-dev surface has 25 keys.
+Defaults and acceptance ranges come from `readConfig` in `index.js`. Invalid, non-integer, or out-of-range numeric values fall back to the listed default. Boolean switches are disabled only by an explicit `false`. The 0.1.0-dev surface has 26 keys.
 
 | Key | Default | Accepted values | Effect |
 |---|---:|---|---|
@@ -432,6 +432,7 @@ Defaults and acceptance ranges come from `readConfig` in `index.js`. Invalid, no
 | `maxCommandEntries` | `256` | integer 1–100000 | Capacity of the separate git-log command cache (`gitReuse.entries`). |
 | `commandTtlMs` | `300000` | integer 1000–86400000 | Git-log command entry lifetime measured from insertion. |
 | `graphEnabled` | `true` | boolean; `false` disables | Build and store the intent graph for plain drafts with candidates. |
+| `mcpReadOnlyTools` | `[]` | array of tool-name strings matching `[A-Za-z0-9_.:-]{1,128}`; max 32; shell/write names filtered | Explicitly registers operator-vetted MCP tools as read-only policies in `ReadOnlyToolRegistry` (category `mcp`, risk 0.15, plain-object arguments only). The adapter can authorize/execute them under speculation; there is still no automatic MCP candidate derivation/prefetch and no MCP server integration test. |
 | `auditFile` | `""` (`readConfig`); bundle preset `"reuse-audit.jsonl"` | string | Empty disables audit output. A non-empty relative path must resolve inside the plugin directory's `.state/`; an escaping `..` path silently disables audit. An absolute path is used as given. |
 
 ## Privacy, locality, and safety boundaries

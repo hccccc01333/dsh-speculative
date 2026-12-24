@@ -111,6 +111,12 @@ export function readConfig(raw) {
     maxCommandEntries: integer(config.maxCommandEntries, 256, 1, 100000),
     commandTtlMs: integer(config.commandTtlMs, 300000, 1000, 86400000),
     graphEnabled: config.graphEnabled !== false,
+    mcpReadOnlyTools: Array.isArray(config.mcpReadOnlyTools)
+      ? config.mcpReadOnlyTools
+          .filter((name) => typeof name === 'string' && /^[A-Za-z0-9_.:-]{1,128}$/.test(name))
+          .filter((name) => !['pwsh', 'bash', 'shell', 'terminal', 'exec', 'run_code', 'write', 'edit', 'delete', 'remove', 'create', 'move', 'rename'].includes(name))
+          .slice(0, 32)
+      : [],
     auditFile: typeof config.auditFile === 'string' ? config.auditFile : ''
   };
 }
@@ -400,7 +406,20 @@ export function apply(ctx, rawConfig) {
   let prefetcher = null;
   let drafts = null;
   if (config.prefetchEnabled) {
-    const readOnlyRegistry = new ReadOnlyToolRegistry();
+  const readOnlyRegistry = new ReadOnlyToolRegistry();
+  for (const mcpToolName of config.mcpReadOnlyTools) {
+    try {
+      readOnlyRegistry.register({
+        name: mcpToolName,
+        category: 'mcp',
+        riskLevel: 0.15,
+        requiredSlots: [],
+        validate: (args) => args !== null && typeof args === 'object' && !Array.isArray(args)
+      });
+    } catch {
+      // Invalid/duplicate MCP names never abort plugin initialization.
+    }
+  }
     const readToolAdapter = new DshToolAdapter({
       tools: ctx.tools,
       registry: readOnlyRegistry,
@@ -796,6 +815,7 @@ export function apply(ctx, rawConfig) {
         historyEnabled: config.historyEnabled,
         sequenceEnabled: config.sequenceEnabled,
         graphEnabled: config.graphEnabled,
+        mcpReadOnlyTools: config.mcpReadOnlyTools,
         adaptiveBudget: {
           maxCalls: 2000,
           maxConcurrent: 4,

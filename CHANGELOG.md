@@ -158,6 +158,10 @@ This changelog covers the current 0.1.0-dev development line and the earlier 0.2
 - `src/prediction/engine.ts`: optional predictor-source filter for a prediction call.
 - `src/prediction/runtime.ts` + `index.js`: runtime consults AdaptiveController before engine prediction, runs only selected predictor ids, tracks call/concurrency/depth/time budgets, updates adaptive rewards on `recordOutcome`, and exposes `stats.prediction.adaptive`. `test/adaptive-controller.test.mjs` adds 3 tests; full suite **123 tests**. Still not done: real token/cost accounting, LinUCB, real long-run reward quality evaluation, and full plan A4 model-assisted strategy.
 
+### Added: explicit MCP read-only policy registration from config
+
+- `readConfig` accepts `mcpReadOnlyTools` (string names matching `[A-Za-z0-9_.:-]{1,128}`, max 32, shell/write names filtered); `index.js` registers each as an explicit `ReadOnlyToolRegistry` policy (category `mcp`, risk 0.15, plain-object args). `stats.settings.mcpReadOnlyTools` exposes the sanitized list. `test/wiring.test.mjs` verifies filtering. Adapter-level guarded execution for explicitly registered MCP tools already covered by `test/tool-adapter.test.mjs`. Full suite **126 tests**. Still missing: automatic MCP candidate prediction/prefetch, real MCP server integration test, and result-versioned reuse for MCP.
+
 Known boundary in this slice: the published DSH `InputState` has no cursor or IME composition events, so `draft.composition.started/ended` are defined in the protocol but not emitted yet. `workspace.changed` remains reserved; no direct workspace-change hook was verified. All other plan V0.1–V1.0 items remain partial/planned as recorded in `research/` and `docs/ROADMAP.md`.
 
 ## Historical prototype baseline (previously labeled 1.0.0)

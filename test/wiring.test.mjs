@@ -80,8 +80,9 @@ test('plugin wires reuse, draft route and read-only prefetch together', async (t
   apply(ctx, {
     enabled: true,
     draftEnabled: true,
-    prefetchEnabled: true,
-    auditFile: '',
+  prefetchEnabled: true,
+  mcpReadOnlyTools: ['mcp.docs.search', 42, 'pwsh', 'bad name'],
+  auditFile: '',
   });
 
   assert.equal(listeners.has('tools/execute'), true);
@@ -165,6 +166,7 @@ test('plugin wires reuse, draft route and read-only prefetch together', async (t
   assert.equal(stats.settings.maxPrefetch, 2);
   assert.equal(stats.settings.adaptiveBudget.maxDepth, 3);
   assert.equal(typeof stats.settings.prefetchTimeoutMs, 'number');
+  assert.deepEqual(stats.settings.mcpReadOnlyTools, ['mcp.docs.search']);
 
   const streamListeners = listeners.get('agent/assistant-stream');
   assert.ok(streamListeners?.length >= 2);
