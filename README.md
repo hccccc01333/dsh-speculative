@@ -89,6 +89,18 @@ New Host TypeScript modules define the unified predictor protocol without yet re
 
 Tests in `test/prediction.test.mjs` cover privacy/persistence/retention, rule candidates and abort, history recall, weighted-max fusion, predictor-failure isolation, N-gram adapter, and runtime composition. This is V0.2 groundwork only: semantic/LLM predictors, real accepted feedback, and calibrated production integration are still pending.
 
+### Task graph foundation (V0.3, standalone)
+
+`src/planning/task-graph.ts` provides the executable task-graph foundation without yet driving tool execution:
+
+- `TaskGraph` nodes carry `id`, `revision`, `toolName`, `args`, `dependencies`, `branchIds`, `confidence`, `riskLevel`, latency/cost estimates, `requiredSlots`, and status (`planned`, `ready`, `running`, `done`, `failed`, `cancelled`, `stale`).
+- `addOrMergeTask` collapses identical tool+arguments tasks from different branches into one shared node, unioning branch ids/dependencies/slots and taking conservative confidence/risk/latency/cost.
+- `applyUpdate(revision, inputs)` computes the plan diff (`addedNodes`, `removedNodes`, `changedNodes`, `retainedNodes`, `invalidatedDescendants`) and marks transitive dependents stale when a task changes or is removed.
+- `readyNodes` / `markReady` require current revision, planned status, completed dependencies, present required slots, allowed risk, cost/latency within remaining budget, and optional authorization.
+- Explicit transitions reject invalid jumps (e.g. `ready → done`); `done` is terminal.
+
+Tests in `test/task-graph.test.mjs` cover shared nodes, diff/invalidation, readiness constraints, authorization, budgets and transitions. The graph is not yet wired to predictor candidates or the DSH tool scheduler; that integration remains V0.3 work.
+
 ### Client draft probe
 
 `client.js` registers a headless component in the `conversation.composer.dock` slot (`id: "dsh-speculative-draft"`, `order: 100`). It reads `draft`, `draftRev`, and `phase` from the composer's published input state through the slot's `useInput` hook and sends a same-origin `POST /api/speculative/draft` with:
@@ -391,7 +403,7 @@ Run one test file:
 node --test test/reuse.test.mjs
 ```
 
-The 0.1.0-dev suite contains 84 tests, including dedicated `fs-version` hit verification and `prefetch-race` provider-version/stat read-window race tests, `fs-identity` candidate-skip coverage, draft `stale-instance` ordering, per-session feedback isolation / `maxSessions` eviction / `delete` coverage, feedback weighting, the learned-threshold neutral/tighten/loosen and session-isolation formula test, the snapshot-dependent `minWeightedConfidence` prefetcher test, bounded `git.log` draft limit extraction and per-limit prefetch scheduling/allow-list assertions, git-log/git-reuse/git-prefetch, realpath containment, graph-redaction, store-freezing, bounded-digest, n-gram pruning, hard-cap, and Client stub-React rendering tests for the status indicator and dashboard. Validation on Node v24.19.0 ran the command above with **74 tests, 74 passed, 0 failed**. Tests use temporary directories and synthetic fixtures only. CI runs the same command on `ubuntu-latest` and `windows-latest` with Node 24. This is a test-suite result, not a performance benchmark. See [CONTRIBUTING.md](CONTRIBUTING.md) for change guidelines.
+The 0.1.0-dev suite contains 87 tests, including dedicated `fs-version` hit verification and `prefetch-race` provider-version/stat read-window race tests, `fs-identity` candidate-skip coverage, draft `stale-instance` ordering, per-session feedback isolation / `maxSessions` eviction / `delete` coverage, feedback weighting, the learned-threshold neutral/tighten/loosen and session-isolation formula test, the snapshot-dependent `minWeightedConfidence` prefetcher test, bounded `git.log` draft limit extraction and per-limit prefetch scheduling/allow-list assertions, git-log/git-reuse/git-prefetch, realpath containment, graph-redaction, store-freezing, bounded-digest, n-gram pruning, hard-cap, and Client stub-React rendering tests for the status indicator and dashboard. Validation on Node v24.19.0 ran the command above with **74 tests, 74 passed, 0 failed**. Tests use temporary directories and synthetic fixtures only. CI runs the same command on `ubuntu-latest` and `windows-latest` with Node 24. This is a test-suite result, not a performance benchmark. See [CONTRIBUTING.md](CONTRIBUTING.md) for change guidelines.
 
 ## Documentation
 
