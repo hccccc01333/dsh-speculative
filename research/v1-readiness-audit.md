@@ -8,7 +8,7 @@ This audit closes the 24-round autonomous goal window honestly. No benchmark, la
 
 ## Baseline and verification
 
-- Repository: `D:\Projects\dsh-speculative`, branch `main`; latest code state includes focused search-pattern extraction commit `4924d3a`; release-gate NO-GO assessment remains in `research/v1-release-gate.md`.
+- Repository: `D:\Projects\dsh-speculative`, branch `main`; latest code state includes focused search-pattern integration test commit `cafa4aa`; release-gate NO-GO assessment remains in `research/v1-release-gate.md`.
 - Package: `@local/dsh-speculative@0.1.0-dev` (deliberately set from the misleading prototype `1.0.0` to the actual plan stage).
 - Runtime used for live POCs: DSH `0.3.0-rc.5`, Electron Node `v24.22.3`, `desktop` profile.
 - Local suite: `node --test "test/*.test.mjs"` → **127 tests / 127 passed / 0 failed** on Node `v24.19.0`.
