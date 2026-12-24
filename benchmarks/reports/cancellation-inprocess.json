@@ -1,23 +1,30 @@
 {
   "schemaVersion": 1,
   "kind": "cancellation-protocol-pilot",
-  "generatedAt": "2026-12-24T10:10:55.081Z",
+  "generatedAt": "2026-12-24T10:14:38.589Z",
   "note": "In-process trace simulation for B07 cancellation. draft.cancelled is represented as a busy draft snapshot (rawPhase null) through the public draft route. For src/app.js scenarios the runner waits for the first prefetch to be stored and scheduler-idle before sending the cancel step, so staleDrops proves eviction of an existing prefetched entry. It is not a latency pair and not live DSH evidence.",
   "total": 20,
   "passed": 20,
   "abortObserved": 20,
-  "cacheDropObserved": 4,
-  "eligiblePrefetchScenarios": 4,
+  "cacheDropObserved": 8,
+  "eligiblePrefetchScenarios": 8,
   "eligiblePrefetchStoredBeforeCancel": 4,
-  "eligibleCacheDropObserved": 4,
+  "eligibleCacheDropObserved": 8,
+  "eligibleGitPrefetchStoredBeforeCancel": 4,
+  "eligibleGitCacheDropObserved": 4,
   "rows": [
     {
       "id": "B07-001",
       "ok": true,
       "aborted": 1,
-      "cacheDrops": 0,
-      "eligiblePrefetch": false,
+      "cacheDrops": 1,
+      "eligiblePrefetch": true,
+      "eligibleReadPrefetch": false,
+      "eligibleGitPrefetch": true,
       "prefetchStoredBeforeCancel": false,
+      "gitPrefetchStoredBeforeCancel": true,
+      "readDrops": 0,
+      "gitDrops": 1,
       "nativePrefetchReads": 0
     },
     {
@@ -26,7 +33,12 @@
       "aborted": 1,
       "cacheDrops": 0,
       "eligiblePrefetch": false,
+      "eligibleReadPrefetch": false,
+      "eligibleGitPrefetch": false,
       "prefetchStoredBeforeCancel": false,
+      "gitPrefetchStoredBeforeCancel": false,
+      "readDrops": 0,
+      "gitDrops": 0,
       "nativePrefetchReads": 0
     },
     {
@@ -35,7 +47,12 @@
       "aborted": 1,
       "cacheDrops": 0,
       "eligiblePrefetch": false,
+      "eligibleReadPrefetch": false,
+      "eligibleGitPrefetch": false,
       "prefetchStoredBeforeCancel": false,
+      "gitPrefetchStoredBeforeCancel": false,
+      "readDrops": 0,
+      "gitDrops": 0,
       "nativePrefetchReads": 0
     },
     {
@@ -44,7 +61,12 @@
       "aborted": 1,
       "cacheDrops": 0,
       "eligiblePrefetch": false,
+      "eligibleReadPrefetch": false,
+      "eligibleGitPrefetch": false,
       "prefetchStoredBeforeCancel": false,
+      "gitPrefetchStoredBeforeCancel": false,
+      "readDrops": 0,
+      "gitDrops": 0,
       "nativePrefetchReads": 0
     },
     {
@@ -53,16 +75,26 @@
       "aborted": 1,
       "cacheDrops": 1,
       "eligiblePrefetch": true,
+      "eligibleReadPrefetch": true,
+      "eligibleGitPrefetch": false,
       "prefetchStoredBeforeCancel": true,
+      "gitPrefetchStoredBeforeCancel": false,
+      "readDrops": 1,
+      "gitDrops": 0,
       "nativePrefetchReads": 1
     },
     {
       "id": "B07-006",
       "ok": true,
       "aborted": 1,
-      "cacheDrops": 0,
-      "eligiblePrefetch": false,
+      "cacheDrops": 1,
+      "eligiblePrefetch": true,
+      "eligibleReadPrefetch": false,
+      "eligibleGitPrefetch": true,
       "prefetchStoredBeforeCancel": false,
+      "gitPrefetchStoredBeforeCancel": true,
+      "readDrops": 0,
+      "gitDrops": 1,
       "nativePrefetchReads": 1
     },
     {
@@ -71,7 +103,12 @@
       "aborted": 1,
       "cacheDrops": 0,
       "eligiblePrefetch": false,
+      "eligibleReadPrefetch": false,
+      "eligibleGitPrefetch": false,
       "prefetchStoredBeforeCancel": false,
+      "gitPrefetchStoredBeforeCancel": false,
+      "readDrops": 0,
+      "gitDrops": 0,
       "nativePrefetchReads": 1
     },
     {
@@ -80,7 +117,12 @@
       "aborted": 1,
       "cacheDrops": 0,
       "eligiblePrefetch": false,
+      "eligibleReadPrefetch": false,
+      "eligibleGitPrefetch": false,
       "prefetchStoredBeforeCancel": false,
+      "gitPrefetchStoredBeforeCancel": false,
+      "readDrops": 0,
+      "gitDrops": 0,
       "nativePrefetchReads": 1
     },
     {
@@ -89,7 +131,12 @@
       "aborted": 1,
       "cacheDrops": 0,
       "eligiblePrefetch": false,
+      "eligibleReadPrefetch": false,
+      "eligibleGitPrefetch": false,
       "prefetchStoredBeforeCancel": false,
+      "gitPrefetchStoredBeforeCancel": false,
+      "readDrops": 0,
+      "gitDrops": 0,
       "nativePrefetchReads": 1
     },
     {
@@ -98,16 +145,26 @@
       "aborted": 1,
       "cacheDrops": 1,
       "eligiblePrefetch": true,
+      "eligibleReadPrefetch": true,
+      "eligibleGitPrefetch": false,
       "prefetchStoredBeforeCancel": true,
+      "gitPrefetchStoredBeforeCancel": false,
+      "readDrops": 1,
+      "gitDrops": 0,
       "nativePrefetchReads": 2
     },
     {
       "id": "B07-011",
       "ok": true,
       "aborted": 1,
-      "cacheDrops": 0,
-      "eligiblePrefetch": false,
+      "cacheDrops": 1,
+      "eligiblePrefetch": true,
+      "eligibleReadPrefetch": false,
+      "eligibleGitPrefetch": true,
       "prefetchStoredBeforeCancel": false,
+      "gitPrefetchStoredBeforeCancel": true,
+      "readDrops": 0,
+      "gitDrops": 1,
       "nativePrefetchReads": 2
     },
     {
@@ -116,7 +173,12 @@
       "aborted": 1,
       "cacheDrops": 0,
       "eligiblePrefetch": false,
+      "eligibleReadPrefetch": false,
+      "eligibleGitPrefetch": false,
       "prefetchStoredBeforeCancel": false,
+      "gitPrefetchStoredBeforeCancel": false,
+      "readDrops": 0,
+      "gitDrops": 0,
       "nativePrefetchReads": 2
     },
     {
@@ -125,7 +187,12 @@
       "aborted": 1,
       "cacheDrops": 0,
       "eligiblePrefetch": false,
+      "eligibleReadPrefetch": false,
+      "eligibleGitPrefetch": false,
       "prefetchStoredBeforeCancel": false,
+      "gitPrefetchStoredBeforeCancel": false,
+      "readDrops": 0,
+      "gitDrops": 0,
       "nativePrefetchReads": 2
     },
     {
@@ -134,7 +201,12 @@
       "aborted": 1,
       "cacheDrops": 0,
       "eligiblePrefetch": false,
+      "eligibleReadPrefetch": false,
+      "eligibleGitPrefetch": false,
       "prefetchStoredBeforeCancel": false,
+      "gitPrefetchStoredBeforeCancel": false,
+      "readDrops": 0,
+      "gitDrops": 0,
       "nativePrefetchReads": 2
     },
     {
@@ -143,16 +215,26 @@
       "aborted": 1,
       "cacheDrops": 1,
       "eligiblePrefetch": true,
+      "eligibleReadPrefetch": true,
+      "eligibleGitPrefetch": false,
       "prefetchStoredBeforeCancel": true,
+      "gitPrefetchStoredBeforeCancel": false,
+      "readDrops": 1,
+      "gitDrops": 0,
       "nativePrefetchReads": 3
     },
     {
       "id": "B07-016",
       "ok": true,
       "aborted": 1,
-      "cacheDrops": 0,
-      "eligiblePrefetch": false,
+      "cacheDrops": 1,
+      "eligiblePrefetch": true,
+      "eligibleReadPrefetch": false,
+      "eligibleGitPrefetch": true,
       "prefetchStoredBeforeCancel": false,
+      "gitPrefetchStoredBeforeCancel": true,
+      "readDrops": 0,
+      "gitDrops": 1,
       "nativePrefetchReads": 3
     },
     {
@@ -161,7 +243,12 @@
       "aborted": 1,
       "cacheDrops": 0,
       "eligiblePrefetch": false,
+      "eligibleReadPrefetch": false,
+      "eligibleGitPrefetch": false,
       "prefetchStoredBeforeCancel": false,
+      "gitPrefetchStoredBeforeCancel": false,
+      "readDrops": 0,
+      "gitDrops": 0,
       "nativePrefetchReads": 3
     },
     {
@@ -170,7 +257,12 @@
       "aborted": 1,
       "cacheDrops": 0,
       "eligiblePrefetch": false,
+      "eligibleReadPrefetch": false,
+      "eligibleGitPrefetch": false,
       "prefetchStoredBeforeCancel": false,
+      "gitPrefetchStoredBeforeCancel": false,
+      "readDrops": 0,
+      "gitDrops": 0,
       "nativePrefetchReads": 3
     },
     {
@@ -179,7 +271,12 @@
       "aborted": 1,
       "cacheDrops": 0,
       "eligiblePrefetch": false,
+      "eligibleReadPrefetch": false,
+      "eligibleGitPrefetch": false,
       "prefetchStoredBeforeCancel": false,
+      "gitPrefetchStoredBeforeCancel": false,
+      "readDrops": 0,
+      "gitDrops": 0,
       "nativePrefetchReads": 3
     },
     {
@@ -188,7 +285,12 @@
       "aborted": 1,
       "cacheDrops": 1,
       "eligiblePrefetch": true,
+      "eligibleReadPrefetch": true,
+      "eligibleGitPrefetch": false,
       "prefetchStoredBeforeCancel": true,
+      "gitPrefetchStoredBeforeCancel": false,
+      "readDrops": 1,
+      "gitDrops": 0,
       "nativePrefetchReads": 4
     }
   ],
