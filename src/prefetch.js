@@ -273,9 +273,11 @@ export function createPrefetcher({
         return tools.execute({ calls, signal, maxParallelToolCalls: 1, agent });
       });
     } catch (error) {
+      const interrupted = signal.aborted
+        || (typeof error?.message === 'string' && /preempted|cancelled|aborted/i.test(error.message));
       report({
         event: 'prefetch',
-        outcome: signal.aborted ? 'cancelled' : 'error',
+        outcome: interrupted ? 'cancelled' : 'error',
         reason: error?.name ?? 'error',
         ms: now() - startedAt,
       });
