@@ -108,6 +108,16 @@ test('history predictor recalls accepted tool names and engine fuses by weighted
   assert.deepEqual(history[0].arguments, {});
   store.close();
 
+  const search = await engine.predict(
+    { sessionId: 's1', revision: 3, text: '搜索 TODO 标记' },
+    new AbortController().signal,
+  );
+  const grep = search.find((item) => item.toolName === 'grep');
+  assert.ok(grep);
+  assert.equal(grep.source, 'rule');
+  assert.equal(grep.arguments.pattern, 'TODO');
+  assert.deepEqual(grep.requiredSlots, ['pattern']);
+
   const fusedEngine = new PredictionEngine({ maxCandidates: 2, sourceWeights: { a: 1, b: 0.5 } });
   fusedEngine.register({
     id: 'a',

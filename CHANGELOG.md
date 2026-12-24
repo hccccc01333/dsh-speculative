@@ -176,6 +176,8 @@ This changelog covers the current 0.1.0-dev development line and the earlier 0.2
 
 - `src/intent-rules.js` `searchPatternFromInput`: quoted/backticked term wins; TODO/FIXME/HACK/XXX marker normalized; otherwise strips search keyword/qualifier/suffix (`搜索仓库中的 TODO` -> `TODO`, `grep error 相关代码` -> `error`, backticked `` `openApp` `` -> `openApp`). `files.search` candidate `arguments.query` now carries the focused pattern instead of the whole draft; RulePredictor maps it to `grep.pattern`. Tests in `test/intent-rules.test.mjs`. Automatic grep execution/reuse still not wired. Full suite **127 tests**.
 
+- `test/prediction.test.mjs` adds RulePredictor→grep focused-pattern integration assertion: draft `搜索 TODO 标记` yields grep candidate `{pattern:"TODO", requiredSlots:["pattern"], source:"rule"}`. Full suite **127 tests**. Automatic grep execution/reuse still not wired.
+
 Known boundary in this slice: the published DSH `InputState` has no cursor or IME composition events, so `draft.composition.started/ended` are defined in the protocol but not emitted yet. `workspace.changed` remains reserved; no direct workspace-change hook was verified. All other plan V0.1–V1.0 items remain partial/planned as recorded in `research/` and `docs/ROADMAP.md`.
 
 ## Historical prototype baseline (previously labeled 1.0.0)
