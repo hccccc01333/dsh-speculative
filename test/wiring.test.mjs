@@ -151,7 +151,7 @@ test('plugin wires reuse, draft route and read-only prefetch together', async (t
   assert.ok(stats.streamPrefetch);
 
   const streamListeners = listeners.get('agent/assistant-stream');
-  assert.equal(streamListeners?.length, 1);
+  assert.ok(streamListeners?.length >= 2);
   const emitStream = streamListeners[0].listener;
   const agent = { id: 's1' };
   const attemptId = 'attempt-1';

@@ -10,6 +10,9 @@ export const INTERACTION_EVENTS = [
   'agent.finished',
   'tool.started',
   'tool.finished',
+  'model.stream.started',
+  'model.stream.ended',
+  'task.graph.updated',
 ] as const;
 
 export type InteractionEvent = (typeof INTERACTION_EVENTS)[number];

@@ -19,6 +19,7 @@ import { InteractionEventBus } from './src/interaction/events.ts';
 import { InteractionRevisionManager } from './src/interaction/revision-manager.ts';
 import { createToolInteractionObserver } from './src/interaction/tool-observer.ts';
 import { createInteractionLifecycleObservers } from './src/interaction/lifecycle-observer.ts';
+import { createModelStreamObserver } from './src/interaction/model-observer.ts';
 import { createPredictionRuntime } from './src/prediction/runtime.ts';
 import { createPlanningRuntime } from './src/planning/runtime.ts';
 import { ReadOnlyToolRegistry } from './src/execution/read-only-registry.ts';
@@ -563,6 +564,25 @@ export function apply(ctx, rawConfig) {
             if (results.length > 0) {
               const prepared = planningRuntime.prepare(snapshot.sessionId, snapshot.revision, results);
               if (prepared) {
+                try {
+                  interactionBus.emit({
+                    sessionId: snapshot.sessionId,
+                    workspaceId: '',
+                    revision: snapshot.revision,
+                    type: 'task.graph.updated',
+                    payload: {
+                      counts: prepared.counts,
+                      added: prepared.diff.addedNodes.length,
+                      removed: prepared.diff.removedNodes.length,
+                      changed: prepared.diff.changedNodes.length,
+                      retained: prepared.diff.retainedNodes.length,
+                      invalidated: prepared.diff.invalidatedDescendants.length,
+                      ready: prepared.ready.length,
+                    },
+                  });
+                } catch {
+                  // Planning events are observational only.
+                }
                 const tx = transactions.openForSession(snapshot.sessionId);
                 if (tx && tx.revision === snapshot.revision) {
                   const ids = [
@@ -674,4 +694,8 @@ export function apply(ctx, rawConfig) {
     interactionLifecycle.onAgentDisposed(agent);
     interactionRevisions.clear(agent.id);
   });
+  ctx.on('agent/assistant-stream', createModelStreamObserver({
+    bus: interactionBus,
+    revisions: interactionRevisions,
+  }));
 }

@@ -5,6 +5,7 @@ import { InteractionRevisionManager } from '../src/interaction/revision-manager.
 import { parseIncrementalIntent } from '../src/interaction/intent-parser.ts';
 import { createToolInteractionObserver } from '../src/interaction/tool-observer.ts';
 import { createInteractionLifecycleObservers } from '../src/interaction/lifecycle-observer.ts';
+import { createModelStreamObserver } from '../src/interaction/model-observer.ts';
 import { speculation } from '../src/prefetch.js';
 
 test('interaction event bus emits bounded envelopes and isolates listeners', () => {
@@ -238,4 +239,25 @@ test('lifecycle observer maps session and agent status transitions', () => {
   assert.equal(bus.count('s1'), afterDisposed);
   lifecycle.onAgentDisposed({ id: 's1' });
   lifecycle.dispose();
+});
+
+test('model stream observer publishes start/end metadata without chunk content', () => {
+  const bus = new InteractionEventBus({ now: () => 5 });
+  const manager = new InteractionRevisionManager({ bus });
+  manager.observe({ sessionId: 's1', revision: 4, phase: 'plain', text: '检查项目' });
+  const observe = createModelStreamObserver({ bus, revisions: manager });
+  const before = bus.count('s1');
+  observe({ agent: { id: 's1' }, frame: { type: 'start', attemptId: 'a1', revision: 2, turn: 1, step: 1 } });
+  observe({ agent: { id: 's1' }, frame: { type: 'chunk', attemptId: 'a1', revision: 2, index: 0, chunk: { type: 'text-delta', text: 'secret' } } });
+  observe({ agent: { id: 's1' }, frame: { type: 'end', attemptId: 'a1', revision: 2, outcome: { kind: 'committed' } } });
+  observe({ agent: { id: 's1' }, frame: { type: 'end', attemptId: 'a2', revision: 2, outcome: { kind: 'abandoned' } } });
+  observe({ agent: { id: 's1' }, frame: null });
+  const events = bus.events('s1').slice(before);
+  assert.deepEqual(events.map((event) => event.type), ['model.stream.started', 'model.stream.ended', 'model.stream.ended']);
+  assert.equal(events[0].revision, 4);
+  assert.equal(events[0].payload.attemptId, 'a1');
+  assert.equal(events[0].payload.turn, 1);
+  assert.equal(events[1].payload.outcome, 'committed');
+  assert.equal(events[2].payload.outcome, 'abandoned');
+  assert.equal(JSON.stringify(events).includes('secret'), false);
 });
