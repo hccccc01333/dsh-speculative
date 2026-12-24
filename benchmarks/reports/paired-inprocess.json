@@ -1,0 +1,667 @@
+{
+  "schemaVersion": 1,
+  "kind": "paired-inprocess-pilot",
+  "generatedAt": "2026-12-24T09:31:24.315Z",
+  "note": "In-process paired pilot over a real temp file/tool harness. It is not a live DSH+model experiment and does not satisfy the plan §14 release gates. Formal-call latency excludes the prefetch wait and includes only the measured formal read invocation.",
+  "catalogTotal": 300,
+  "selectedScenarios": 60,
+  "executedScenarios": 60,
+  "successfulScenarios": 60,
+  "skippedScenarios": 240,
+  "skippedBySuite": {
+    "B01": "git-log paired measurement is not included in this runner",
+    "B04": "MCP execution not implemented",
+    "B05": "multi-step task execution not implemented",
+    "B06": "mid-intent change paired execution not implemented",
+    "B07": "delete/undo/cancel paired execution not implemented",
+    "B08": "IME composition events unavailable in public DSH InputState",
+    "B09": "write/shell permission scenarios are not executable speculative paths",
+    "B10": "fault-injection harness not implemented"
+  },
+  "metrics": {
+    "baselineFormalMs": {
+      "count": 60,
+      "meanMs": 0.4633,
+      "medianMs": 0.331,
+      "p95Ms": 0.5969,
+      "minMs": 0.2278,
+      "maxMs": 5.6052
+    },
+    "speculativeFormalMs": {
+      "count": 60,
+      "meanMs": 1.7782,
+      "medianMs": 0.9699,
+      "p95Ms": 1.7279,
+      "minMs": 0.5731,
+      "maxMs": 32.6625
+    },
+    "prefetchToStoredMs": {
+      "count": 60,
+      "meanMs": 13.0642,
+      "medianMs": 13.4096,
+      "p95Ms": 22.4275,
+      "minMs": 2.9874,
+      "maxMs": 93.4503
+    },
+    "deltaFormalMs": {
+      "count": 60,
+      "meanMs": -1.3149,
+      "medianMs": -0.5935,
+      "p95Ms": -0.2958,
+      "minMs": -32.3286,
+      "maxMs": 4.6151
+    },
+    "speedup": {
+      "count": 60,
+      "meanMs": 0.4596,
+      "medianMs": 0.3571,
+      "p95Ms": 0.6273,
+      "minMs": 0.0102,
+      "maxMs": 5.6612
+    },
+    "taskSuccess": 1,
+    "extraNativeFormalReads": 0
+  },
+  "rows": [
+    {
+      "id": "B02-001",
+      "suite": "B02",
+      "ok": true,
+      "baselineMs": 1.7880999999999858,
+      "speculativeMs": 2.314799999999991,
+      "prefetchMs": 22.40210000000002,
+      "prefetchNativeReads": 1,
+      "extraNativeFormalReads": 0
+    },
+    {
+      "id": "B02-002",
+      "suite": "B02",
+      "ok": true,
+      "baselineMs": 0.40090000000000714,
+      "speculativeMs": 1.1514999999999986,
+      "prefetchMs": 18.369199999999978,
+      "prefetchNativeReads": 1,
+      "extraNativeFormalReads": 0
+    },
+    {
+      "id": "B02-003",
+      "suite": "B02",
+      "ok": true,
+      "baselineMs": 0.3680999999999699,
+      "speculativeMs": 1.328800000000001,
+      "prefetchMs": 12.654700000000048,
+      "prefetchNativeReads": 1,
+      "extraNativeFormalReads": 0
+    },
+    {
+      "id": "B02-004",
+      "suite": "B02",
+      "ok": true,
+      "baselineMs": 0.5237000000000194,
+      "speculativeMs": 1.2223999999999933,
+      "prefetchMs": 13.74860000000001,
+      "prefetchNativeReads": 1,
+      "extraNativeFormalReads": 0
+    },
+    {
+      "id": "B02-005",
+      "suite": "B02",
+      "ok": true,
+      "baselineMs": 0.5137000000000285,
+      "speculativeMs": 1.2964000000000055,
+      "prefetchMs": 4.220300000000009,
+      "prefetchNativeReads": 1,
+      "extraNativeFormalReads": 0
+    },
+    {
+      "id": "B02-006",
+      "suite": "B02",
+      "ok": true,
+      "baselineMs": 0.3925000000000409,
+      "speculativeMs": 0.7578000000000316,
+      "prefetchMs": 3.974800000000016,
+      "prefetchNativeReads": 1,
+      "extraNativeFormalReads": 0
+    },
+    {
+      "id": "B02-007",
+      "suite": "B02",
+      "ok": true,
+      "baselineMs": 0.32399999999995543,
+      "speculativeMs": 0.9846000000000004,
+      "prefetchMs": 16.228099999999984,
+      "prefetchNativeReads": 1,
+      "extraNativeFormalReads": 0
+    },
+    {
+      "id": "B02-008",
+      "suite": "B02",
+      "ok": true,
+      "baselineMs": 0.5190000000000055,
+      "speculativeMs": 1.4288000000000238,
+      "prefetchMs": 13.482499999999959,
+      "prefetchNativeReads": 1,
+      "extraNativeFormalReads": 0
+    },
+    {
+      "id": "B02-009",
+      "suite": "B02",
+      "ok": true,
+      "baselineMs": 0.446200000000033,
+      "speculativeMs": 1.245800000000031,
+      "prefetchMs": 13.452999999999975,
+      "prefetchNativeReads": 1,
+      "extraNativeFormalReads": 0
+    },
+    {
+      "id": "B02-010",
+      "suite": "B02",
+      "ok": true,
+      "baselineMs": 0.3614000000000033,
+      "speculativeMs": 1.1093999999999937,
+      "prefetchMs": 4.573699999999974,
+      "prefetchNativeReads": 1,
+      "extraNativeFormalReads": 0
+    },
+    {
+      "id": "B02-011",
+      "suite": "B02",
+      "ok": true,
+      "baselineMs": 0.3702000000000112,
+      "speculativeMs": 1.160599999999988,
+      "prefetchMs": 22.91080000000005,
+      "prefetchNativeReads": 1,
+      "extraNativeFormalReads": 0
+    },
+    {
+      "id": "B02-012",
+      "suite": "B02",
+      "ok": true,
+      "baselineMs": 0.38639999999998054,
+      "speculativeMs": 1.0906000000000518,
+      "prefetchMs": 13.69870000000003,
+      "prefetchNativeReads": 1,
+      "extraNativeFormalReads": 0
+    },
+    {
+      "id": "B02-013",
+      "suite": "B02",
+      "ok": true,
+      "baselineMs": 0.44830000000001746,
+      "speculativeMs": 0.9698000000000206,
+      "prefetchMs": 11.170599999999979,
+      "prefetchNativeReads": 1,
+      "extraNativeFormalReads": 0
+    },
+    {
+      "id": "B02-014",
+      "suite": "B02",
+      "ok": true,
+      "baselineMs": 0.3216000000000463,
+      "speculativeMs": 1.0489000000000033,
+      "prefetchMs": 4.046100000000024,
+      "prefetchNativeReads": 1,
+      "extraNativeFormalReads": 0
+    },
+    {
+      "id": "B02-015",
+      "suite": "B02",
+      "ok": true,
+      "baselineMs": 0.3421000000000163,
+      "speculativeMs": 1.1659999999999968,
+      "prefetchMs": 4.558499999999981,
+      "prefetchNativeReads": 1,
+      "extraNativeFormalReads": 0
+    },
+    {
+      "id": "B02-016",
+      "suite": "B02",
+      "ok": true,
+      "baselineMs": 0.6497999999999706,
+      "speculativeMs": 1.1835000000000377,
+      "prefetchMs": 17.2731,
+      "prefetchNativeReads": 1,
+      "extraNativeFormalReads": 0
+    },
+    {
+      "id": "B02-017",
+      "suite": "B02",
+      "ok": true,
+      "baselineMs": 0.43240000000002965,
+      "speculativeMs": 1.6970000000000027,
+      "prefetchMs": 13.609199999999987,
+      "prefetchNativeReads": 1,
+      "extraNativeFormalReads": 0
+    },
+    {
+      "id": "B02-018",
+      "suite": "B02",
+      "ok": true,
+      "baselineMs": 0.3273999999999546,
+      "speculativeMs": 0.8333999999999833,
+      "prefetchMs": 15.26830000000001,
+      "prefetchNativeReads": 1,
+      "extraNativeFormalReads": 0
+    },
+    {
+      "id": "B02-019",
+      "suite": "B02",
+      "ok": true,
+      "baselineMs": 0.3172999999999888,
+      "speculativeMs": 1.0142000000000166,
+      "prefetchMs": 10.82159999999999,
+      "prefetchNativeReads": 1,
+      "extraNativeFormalReads": 0
+    },
+    {
+      "id": "B02-020",
+      "suite": "B02",
+      "ok": true,
+      "baselineMs": 0.33260000000001355,
+      "speculativeMs": 0.7961999999999989,
+      "prefetchMs": 13.436699999999973,
+      "prefetchNativeReads": 1,
+      "extraNativeFormalReads": 0
+    },
+    {
+      "id": "B02-021",
+      "suite": "B02",
+      "ok": true,
+      "baselineMs": 0.33310000000000173,
+      "speculativeMs": 0.7251999999999725,
+      "prefetchMs": 3.688500000000033,
+      "prefetchNativeReads": 1,
+      "extraNativeFormalReads": 0
+    },
+    {
+      "id": "B02-022",
+      "suite": "B02",
+      "ok": true,
+      "baselineMs": 0.2898999999999887,
+      "speculativeMs": 0.5865999999999758,
+      "prefetchMs": 4.48090000000002,
+      "prefetchNativeReads": 1,
+      "extraNativeFormalReads": 0
+    },
+    {
+      "id": "B02-023",
+      "suite": "B02",
+      "ok": true,
+      "baselineMs": 0.2401999999999589,
+      "speculativeMs": 0.9044000000000096,
+      "prefetchMs": 19.184399999999982,
+      "prefetchNativeReads": 1,
+      "extraNativeFormalReads": 0
+    },
+    {
+      "id": "B02-024",
+      "suite": "B02",
+      "ok": true,
+      "baselineMs": 0.2707999999998947,
+      "speculativeMs": 0.7444000000000415,
+      "prefetchMs": 14.018100000000004,
+      "prefetchNativeReads": 1,
+      "extraNativeFormalReads": 0
+    },
+    {
+      "id": "B02-025",
+      "suite": "B02",
+      "ok": true,
+      "baselineMs": 0.28489999999999327,
+      "speculativeMs": 0.5908000000000584,
+      "prefetchMs": 3.044300000000021,
+      "prefetchNativeReads": 1,
+      "extraNativeFormalReads": 0
+    },
+    {
+      "id": "B02-026",
+      "suite": "B02",
+      "ok": true,
+      "baselineMs": 0.227800000000002,
+      "speculativeMs": 0.9700000000000273,
+      "prefetchMs": 9.497000000000071,
+      "prefetchNativeReads": 1,
+      "extraNativeFormalReads": 0
+    },
+    {
+      "id": "B02-027",
+      "suite": "B02",
+      "ok": true,
+      "baselineMs": 0.3665000000000873,
+      "speculativeMs": 0.6449000000000069,
+      "prefetchMs": 4.677000000000021,
+      "prefetchNativeReads": 1,
+      "extraNativeFormalReads": 0
+    },
+    {
+      "id": "B02-028",
+      "suite": "B02",
+      "ok": true,
+      "baselineMs": 0.24700000000007094,
+      "speculativeMs": 0.9107999999999947,
+      "prefetchMs": 23.022000000000048,
+      "prefetchNativeReads": 1,
+      "extraNativeFormalReads": 0
+    },
+    {
+      "id": "B02-029",
+      "suite": "B02",
+      "ok": true,
+      "baselineMs": 0.31159999999999854,
+      "speculativeMs": 0.8705999999999676,
+      "prefetchMs": 13.590000000000032,
+      "prefetchNativeReads": 1,
+      "extraNativeFormalReads": 0
+    },
+    {
+      "id": "B02-030",
+      "suite": "B02",
+      "ok": true,
+      "baselineMs": 0.2519999999999527,
+      "speculativeMs": 0.7957999999999856,
+      "prefetchMs": 14.218999999999937,
+      "prefetchNativeReads": 1,
+      "extraNativeFormalReads": 0
+    },
+    {
+      "id": "B03-001",
+      "suite": "B03",
+      "ok": true,
+      "baselineMs": 0.25689999999997326,
+      "speculativeMs": 0.6959000000000515,
+      "prefetchMs": 3.3582000000000107,
+      "prefetchNativeReads": 1,
+      "extraNativeFormalReads": 0
+    },
+    {
+      "id": "B03-002",
+      "suite": "B03",
+      "ok": true,
+      "baselineMs": 0.2518000000000029,
+      "speculativeMs": 0.8817000000000235,
+      "prefetchMs": 9.494000000000028,
+      "prefetchNativeReads": 1,
+      "extraNativeFormalReads": 0
+    },
+    {
+      "id": "B03-003",
+      "suite": "B03",
+      "ok": true,
+      "baselineMs": 0.29930000000001655,
+      "speculativeMs": 0.6517999999999802,
+      "prefetchMs": 3.79849999999999,
+      "prefetchNativeReads": 1,
+      "extraNativeFormalReads": 0
+    },
+    {
+      "id": "B03-004",
+      "suite": "B03",
+      "ok": true,
+      "baselineMs": 0.24720000000002074,
+      "speculativeMs": 0.9746000000000095,
+      "prefetchMs": 9.20780000000002,
+      "prefetchNativeReads": 1,
+      "extraNativeFormalReads": 0
+    },
+    {
+      "id": "B03-005",
+      "suite": "B03",
+      "ok": true,
+      "baselineMs": 0.33360000000004675,
+      "speculativeMs": 1.0803999999999405,
+      "prefetchMs": 13.022199999999998,
+      "prefetchNativeReads": 1,
+      "extraNativeFormalReads": 0
+    },
+    {
+      "id": "B03-006",
+      "suite": "B03",
+      "ok": true,
+      "baselineMs": 0.5273999999999432,
+      "speculativeMs": 0.9150999999999385,
+      "prefetchMs": 13.758100000000013,
+      "prefetchNativeReads": 1,
+      "extraNativeFormalReads": 0
+    },
+    {
+      "id": "B03-007",
+      "suite": "B03",
+      "ok": true,
+      "baselineMs": 0.32550000000003365,
+      "speculativeMs": 0.8700000000000045,
+      "prefetchMs": 13.234700000000089,
+      "prefetchNativeReads": 1,
+      "extraNativeFormalReads": 0
+    },
+    {
+      "id": "B03-008",
+      "suite": "B03",
+      "ok": true,
+      "baselineMs": 0.2762000000000171,
+      "speculativeMs": 1.345299999999952,
+      "prefetchMs": 14.860300000000052,
+      "prefetchNativeReads": 1,
+      "extraNativeFormalReads": 0
+    },
+    {
+      "id": "B03-009",
+      "suite": "B03",
+      "ok": true,
+      "baselineMs": 0.5045999999999822,
+      "speculativeMs": 1.0213999999999714,
+      "prefetchMs": 12.655099999999948,
+      "prefetchNativeReads": 1,
+      "extraNativeFormalReads": 0
+    },
+    {
+      "id": "B03-010",
+      "suite": "B03",
+      "ok": true,
+      "baselineMs": 0.5460000000000491,
+      "speculativeMs": 0.8760999999999513,
+      "prefetchMs": 13.17999999999995,
+      "prefetchNativeReads": 1,
+      "extraNativeFormalReads": 0
+    },
+    {
+      "id": "B03-011",
+      "suite": "B03",
+      "ok": true,
+      "baselineMs": 0.33389999999997144,
+      "speculativeMs": 32.66250000000002,
+      "prefetchMs": 13.617399999999975,
+      "prefetchNativeReads": 1,
+      "extraNativeFormalReads": 0
+    },
+    {
+      "id": "B03-012",
+      "suite": "B03",
+      "ok": true,
+      "baselineMs": 0.4714000000000169,
+      "speculativeMs": 1.012399999999957,
+      "prefetchMs": 12.729600000000005,
+      "prefetchNativeReads": 1,
+      "extraNativeFormalReads": 0
+    },
+    {
+      "id": "B03-013",
+      "suite": "B03",
+      "ok": true,
+      "baselineMs": 0.40610000000003765,
+      "speculativeMs": 1.0866999999999507,
+      "prefetchMs": 93.45029999999997,
+      "prefetchNativeReads": 1,
+      "extraNativeFormalReads": 0
+    },
+    {
+      "id": "B03-014",
+      "suite": "B03",
+      "ok": true,
+      "baselineMs": 0.34339999999997417,
+      "speculativeMs": 16.960000000000036,
+      "prefetchMs": 3.994699999999966,
+      "prefetchNativeReads": 1,
+      "extraNativeFormalReads": 0
+    },
+    {
+      "id": "B03-015",
+      "suite": "B03",
+      "ok": true,
+      "baselineMs": 5.605199999999968,
+      "speculativeMs": 0.990099999999984,
+      "prefetchMs": 16.967499999999973,
+      "prefetchNativeReads": 1,
+      "extraNativeFormalReads": 0
+    },
+    {
+      "id": "B03-016",
+      "suite": "B03",
+      "ok": true,
+      "baselineMs": 0.29750000000001364,
+      "speculativeMs": 0.8898999999998978,
+      "prefetchMs": 13.501999999999953,
+      "prefetchNativeReads": 1,
+      "extraNativeFormalReads": 0
+    },
+    {
+      "id": "B03-017",
+      "suite": "B03",
+      "ok": true,
+      "baselineMs": 0.3283999999999878,
+      "speculativeMs": 0.9230000000000018,
+      "prefetchMs": 4.2543000000000575,
+      "prefetchNativeReads": 1,
+      "extraNativeFormalReads": 0
+    },
+    {
+      "id": "B03-018",
+      "suite": "B03",
+      "ok": true,
+      "baselineMs": 0.32940000000007785,
+      "speculativeMs": 0.9841999999999871,
+      "prefetchMs": 8.599699999999984,
+      "prefetchNativeReads": 1,
+      "extraNativeFormalReads": 0
+    },
+    {
+      "id": "B03-019",
+      "suite": "B03",
+      "ok": true,
+      "baselineMs": 0.36400000000003274,
+      "speculativeMs": 0.7441000000000031,
+      "prefetchMs": 13.350999999999999,
+      "prefetchNativeReads": 1,
+      "extraNativeFormalReads": 0
+    },
+    {
+      "id": "B03-020",
+      "suite": "B03",
+      "ok": true,
+      "baselineMs": 0.2557000000000471,
+      "speculativeMs": 0.7360999999999649,
+      "prefetchMs": 14.3279,
+      "prefetchNativeReads": 1,
+      "extraNativeFormalReads": 0
+    },
+    {
+      "id": "B03-021",
+      "suite": "B03",
+      "ok": true,
+      "baselineMs": 0.2541999999999689,
+      "speculativeMs": 0.7966999999998734,
+      "prefetchMs": 13.95309999999995,
+      "prefetchNativeReads": 1,
+      "extraNativeFormalReads": 0
+    },
+    {
+      "id": "B03-022",
+      "suite": "B03",
+      "ok": true,
+      "baselineMs": 0.2844000000000051,
+      "speculativeMs": 0.7983000000001539,
+      "prefetchMs": 14.630300000000034,
+      "prefetchNativeReads": 1,
+      "extraNativeFormalReads": 0
+    },
+    {
+      "id": "B03-023",
+      "suite": "B03",
+      "ok": true,
+      "baselineMs": 0.28739999999993415,
+      "speculativeMs": 0.7997000000000298,
+      "prefetchMs": 13.382599999999911,
+      "prefetchNativeReads": 1,
+      "extraNativeFormalReads": 0
+    },
+    {
+      "id": "B03-024",
+      "suite": "B03",
+      "ok": true,
+      "baselineMs": 0.2679000000000542,
+      "speculativeMs": 0.5731000000000677,
+      "prefetchMs": 2.9873999999999796,
+      "prefetchNativeReads": 1,
+      "extraNativeFormalReads": 0
+    },
+    {
+      "id": "B03-025",
+      "suite": "B03",
+      "ok": true,
+      "baselineMs": 0.23260000000004766,
+      "speculativeMs": 0.8827000000001135,
+      "prefetchMs": 9.83140000000003,
+      "prefetchNativeReads": 1,
+      "extraNativeFormalReads": 0
+    },
+    {
+      "id": "B03-026",
+      "suite": "B03",
+      "ok": true,
+      "baselineMs": 0.25660000000016225,
+      "speculativeMs": 1.052299999999832,
+      "prefetchMs": 14.104199999999992,
+      "prefetchNativeReads": 1,
+      "extraNativeFormalReads": 0
+    },
+    {
+      "id": "B03-027",
+      "suite": "B03",
+      "ok": true,
+      "baselineMs": 0.26530000000002474,
+      "speculativeMs": 1.1440999999999804,
+      "prefetchMs": 13.718900000000076,
+      "prefetchNativeReads": 1,
+      "extraNativeFormalReads": 0
+    },
+    {
+      "id": "B03-028",
+      "suite": "B03",
+      "ok": true,
+      "baselineMs": 0.32539999999994507,
+      "speculativeMs": 1.1048000000000684,
+      "prefetchMs": 14.054000000000087,
+      "prefetchNativeReads": 1,
+      "extraNativeFormalReads": 0
+    },
+    {
+      "id": "B03-029",
+      "suite": "B03",
+      "ok": true,
+      "baselineMs": 0.5941000000000258,
+      "speculativeMs": 0.8424999999999727,
+      "prefetchMs": 12.530999999999949,
+      "prefetchNativeReads": 1,
+      "extraNativeFormalReads": 0
+    },
+    {
+      "id": "B03-030",
+      "suite": "B03",
+      "ok": true,
+      "baselineMs": 0.3387000000000171,
+      "speculativeMs": 0.8524999999999636,
+      "prefetchMs": 13.97420000000011,
+      "prefetchNativeReads": 1,
+      "extraNativeFormalReads": 0
+    }
+  ]
+}

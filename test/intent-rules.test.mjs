@@ -30,6 +30,12 @@ test('relative file paths and search requests are recognized', () => {
   assert.equal(file[0].id, 'file.read');
   assert.deepEqual(file[0].arguments, { path: 'src/app.js' });
 
+  const pkg = deriveCandidates('检查 package.json 的配置项');
+  assert.equal(pkg[0].id, 'file.read');
+  assert.deepEqual(pkg[0].arguments, { path: 'package.json' });
+  const config = deriveCandidates('读取 src/config.json 的内容');
+  assert.deepEqual(config[0].arguments, { path: 'src/config.json' });
+
   const search = deriveCandidates('搜索 TODO 标记');
   assert.equal(search[0].id, 'files.search');
   assert.equal(typeof search[0].arguments.query, 'string');

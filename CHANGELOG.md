@@ -103,6 +103,11 @@ This changelog covers the current 0.1.0-dev development line and the earlier 0.2
 - `src/git-prefetch.js` accepts optional `scheduler`; speculative git-log prefetch is queued at background priority, creates its fixed-template `pwsh` speculation scope inside the job, combines external/job abort signals, and classifies preemption as cancelled. `index.js` passes the shared scheduler. `test/git-prefetch.test.mjs` verifies speculation context and scheduler counters.
 - `src/prefetch.js` adapter path dispatches independent read targets via `Promise.all` under the shared scheduler concurrency limit. `test/prefetch.test.mjs` verifies two adapter-backed reads overlap (`maxActive===2`) and both store results. Full suite **125 tests**. Still open: grep/glob automatic prefetch/planning, non-read MCP/git tools execution, true live UI/model transcript.
 
+### Added: in-process paired benchmark pilot and negative result report
+
+- `benchmarks/runner/paired.mjs` runs B02+B03 (60/300 scenarios) with real plugin wiring over temp fixture files, compares direct native read vs prefetch→formal-cache-read, writes `benchmarks/reports/paired-inprocess.json`.
+- Measured this run: 60/60 task success, extra native formal reads 0, baseline formal median 0.331 ms, speculative formal median 0.970 ms, median speedup 0.357×, prefetch-to-stored median 13.41 ms. The pilot does **not** meet §14 ≥20% latency reduction; `docs/PAIRED_PILOT.md` documents the negative result and limits (in-process harness, prefetch wait excluded from formal-call metric, 240 scenarios skipped for unimplemented paths). Also fixed `FILE_PATTERN` extension ordering so `package.json`/`config.json` are no longer truncated to `.js`.
+
 ### Added: V1.0 benchmark scenario library foundation
 
 - `benchmarks/scenarios.mjs`: deterministic 300-scenario library across B01–B10 with exact planned counts (30/30/30/30/30/30/20/20/50/30), per-scenario input/trace/expectations, honest IME unsupported flag and allowed/denied safety cases.

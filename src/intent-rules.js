@@ -10,7 +10,7 @@ const PATTERNS = {
 const CONTINUE_PATTERN = /(?:继续|接着|下一步|然后|再看|再检查|刚才|之前|同样|还是|又来)/;
 
 const FILE_PATTERN =
-  /(?:[A-Za-z]:\\[^\s"'`<>|]+|\/(?:[\w.-]+\/)+[\w.-]+\.\w+|(?:[\w.-]+\/)*[\w.-]+\.(?:js|mjs|cjs|ts|tsx|jsx|json|md|py|go|rs|java|kt|kts|toml|ya?ml|txt|sh|ps1|css|html|vue|svelte))/gi;
+  /(?:[A-Za-z]:\\[^\s"'`<>|]+|\/(?:[\w.-]+\/)+[\w.-]+\.\w+|(?:[\w.-]+\/)*[\w.-]+\.(?:json|mjs|cjs|tsx|jsx|ts|js|md|py|go|rs|java|kts|kt|toml|ya?ml|txt|sh|ps1|css|html|vue|svelte))/gi;
 
 const GIT_LIMIT_PATTERNS = [
   /(?:最近|近期|recent|latest|last)\s*(\d{1,2})\s*(?:条|次|个)?\s*(?:提交|commits?|revisions?)/i,

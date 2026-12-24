@@ -1,0 +1,274 @@
+import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { performance } from 'node:perf_hooks';
+import { fileURLToPath } from 'node:url';
+import { apply } from '../../index.js';
+import { buildScenarioLibrary } from '../scenarios.mjs';
+
+const SUPPORTED_SUITES = new Set(['B02', 'B03']);
+const FILES = ['src/app.js', 'src/index.ts', 'src/router.ts', 'docs/guide.md', 'package.json', 'src/config.json', 'tests/unit.test.js', 'src/utils/format.js'];
+const SKIP_REASONS = {
+  B01: 'git-log paired measurement is not included in this runner',
+  B04: 'MCP execution not implemented',
+  B05: 'multi-step task execution not implemented',
+  B06: 'mid-intent change paired execution not implemented',
+  B07: 'delete/undo/cancel paired execution not implemented',
+  B08: 'IME composition events unavailable in public DSH InputState',
+  B09: 'write/shell permission scenarios are not executable speculative paths',
+  B10: 'fault-injection harness not implemented',
+};
+
+function quantile(sorted, q) {
+  if (sorted.length === 0) return NaN;
+  const pos = (sorted.length - 1) * q;
+  const lower = Math.floor(pos);
+  const upper = Math.ceil(pos);
+  if (lower === upper) return sorted[lower];
+  return sorted[lower] + (sorted[upper] - sorted[lower]) * (pos - lower);
+}
+
+function summarize(values) {
+  const sorted = [...values].filter(Number.isFinite).sort((a, b) => a - b);
+  if (sorted.length === 0) return { count: 0 };
+  return {
+    count: sorted.length,
+    meanMs: Number((sorted.reduce((sum, value) => sum + value, 0) / sorted.length).toFixed(4)),
+    medianMs: Number(quantile(sorted, 0.5).toFixed(4)),
+    p95Ms: Number(quantile(sorted, 0.95).toFixed(4)),
+    minMs: Number(sorted[0].toFixed(4)),
+    maxMs: Number(sorted[sorted.length - 1].toFixed(4)),
+  };
+}
+
+async function nativeRead(absPath, args) {
+  const text = await readFile(absPath, 'utf8');
+  const all = text.split(/\r?\n/);
+  const offset = Number.isInteger(args.offset) && args.offset >= 1 ? args.offset : 1;
+  const limit = Number.isInteger(args.limit) && args.limit >= 1 ? args.limit : all.length;
+  const lines = all.slice(offset - 1, offset - 1 + limit).map((line, index) => ({ number: offset + index, text: line }));
+  return {
+    isError: false,
+    value: { path: absPath, offset, lines, totalLines: all.length },
+    content: [{ type: 'text', text: lines.map((line) => `${line.number}: ${line.text}`).join('\n') }],
+    meta: { path: absPath, offset, lines, totalLines: all.length },
+  };
+}
+
+function readArgsFromText(input) {
+  const offsetMatch = input.match(/从第\s*(\d+)\s*行/);
+  const limitMatch = input.match(/前\s*(\d+)\s*行|最多\s*(\d+)\s*行/);
+  const args = {};
+  if (offsetMatch) args.offset = Number(offsetMatch[1]);
+  if (limitMatch) args.limit = Number(limitMatch[1] ?? limitMatch[2]);
+  return args;
+}
+
+async function main() {
+  const scenarios = buildScenarioLibrary();
+  const selected = scenarios.filter((scenario) => SUPPORTED_SUITES.has(scenario.suite));
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'dsh-paired-'));
+  const wrappers = [];
+  const routes = [];
+  let nativeReads = 0;
+
+  try {
+    for (const relative of FILES) {
+      const abs = path.join(dir, relative);
+      await mkdir(path.dirname(abs), { recursive: true });
+      const lines = Array.from({ length: 180 }, (_, index) => `line ${index + 1} of ${relative} benchmark fixture`);
+      await writeFile(abs, `${lines.join('\n')}\n`, 'utf8');
+    }
+    const definition = {
+      name: 'read',
+      description: 'Read a UTF-8 text file',
+      parameters: {},
+      output: { schema: { type: 'object' } },
+      host: 'bound',
+    };
+    const dispatch = async (index, exec) => {
+      if (index >= wrappers.length) {
+        nativeReads += 1;
+        return nativeRead(exec.arguments.file_path, exec.arguments);
+      }
+      return wrappers[index](exec, () => dispatch(index + 1, exec));
+    };
+    const tools = {
+      get(name) {
+        return name === 'read' ? definition : undefined;
+      },
+      getAll() {
+        return [definition];
+      },
+      async execute(input) {
+        const results = [];
+        for (const call of input.calls) {
+          const exec = {
+            name: call.name,
+            callId: call.id,
+            id: call.id,
+            arguments: JSON.parse(call.arguments),
+            definition: call.name === 'read' ? definition : undefined,
+            host: undefined,
+            agent: input.agent,
+            signal: input.signal,
+          };
+          results.push({ callId: call.id, result: await dispatch(0, exec) });
+        }
+        return { results, additionalContexts: [], concluded: false };
+      },
+    };
+    const ctx = {
+      tools,
+      get(name) {
+        if (name === 'workingDirectory') return { ensure: async () => dir };
+        if (name === 'agents') return { get: (id) => ({ id }) };
+        if (name === 'connection') {
+          return {
+            fetch: {
+              register(route) {
+                routes.push(route);
+                return () => {};
+              },
+            },
+          };
+        }
+        return undefined;
+      },
+      on(name, listener) {
+        if (name === 'tools/execute') wrappers.push(listener);
+        return () => {};
+      },
+      effect(fn) {
+        fn();
+        return () => {};
+      },
+    };
+    apply(ctx, {
+      enabled: true,
+      draftEnabled: true,
+      prefetchEnabled: true,
+      sequenceEnabled: false,
+      streamPrefetchEnabled: false,
+      gitPrefetchEnabled: false,
+      auditFile: '',
+    });
+    const draftRoute = routes.find((route) => route.path === '/api/speculative/draft');
+    const statsRoute = routes.find((route) => route.path === '/api/speculative/stats');
+    if (!draftRoute || !statsRoute) throw new Error('routes not registered');
+
+    const rows = [];
+    for (const scenario of selected) {
+      const relativeMatch = scenario.input.match(/[\w./-]+\.(?:json|js|ts|md|txt)/);
+      const relative = relativeMatch ? relativeMatch[0] : null;
+      if (!relative || !FILES.includes(relative)) {
+        rows.push({ id: scenario.id, suite: scenario.suite, ok: false, skipped: 'path-not-in-fixture' });
+        continue;
+      }
+      const abs = path.join(dir, relative);
+      const args = readArgsFromText(scenario.input);
+      const baselineStart = performance.now();
+      const baseline = await nativeRead(abs, args);
+      const baselineMs = performance.now() - baselineStart;
+
+      const sessionId = `bench-${scenario.id}`;
+      const beforeStats = await (await statsRoute.fetch(new Request('http://localhost/api/speculative/stats'))).json();
+      const storedBefore = beforeStats.prefetch.stored;
+      const nativeBeforePrefetch = nativeReads;
+      const prefetchStart = performance.now();
+      const draftResponse = await draftRoute.fetch(new Request('http://localhost/api/speculative/draft', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          sessionId,
+          instanceId: 'bench',
+          revision: 1,
+          phase: 'plain',
+          rawPhase: 'plain',
+          text: scenario.input,
+        }),
+      }));
+      let stored = false;
+      let waitedStats = null;
+      const waitStart = Date.now();
+      while (Date.now() - waitStart < 2000) {
+        waitedStats = await (await statsRoute.fetch(new Request('http://localhost/api/speculative/stats'))).json();
+        if (waitedStats.prefetch.stored > storedBefore) {
+          stored = true;
+          break;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 3));
+      }
+      const prefetchMs = performance.now() - prefetchStart;
+      if (!stored) {
+        rows.push({ id: scenario.id, suite: scenario.suite, ok: false, skipped: 'prefetch-not-stored', status: draftResponse.status });
+        continue;
+      }
+      const nativeBeforeFormal = nativeReads;
+      const formalStart = performance.now();
+      const formal = await tools.execute({
+        calls: [{ type: 'tool-call', id: `formal-${scenario.id}`, name: 'read', arguments: JSON.stringify({ file_path: abs, ...args }) }],
+        signal: new AbortController().signal,
+        agent: { id: sessionId },
+      });
+      const speculativeMs = performance.now() - formalStart;
+      const result = formal.results[0].result;
+      const ok = result.isError === false && nativeReads === nativeBeforeFormal
+        && JSON.stringify(result.value.lines) === JSON.stringify(baseline.value.lines);
+      rows.push({
+        id: scenario.id,
+        suite: scenario.suite,
+        ok,
+        baselineMs,
+        speculativeMs,
+        prefetchMs,
+        prefetchNativeReads: nativeBeforeFormal - nativeBeforePrefetch,
+        extraNativeFormalReads: nativeReads - nativeBeforeFormal,
+      });
+    }
+
+    const executed = rows.filter((row) => typeof row.baselineMs === 'number');
+    const successful = executed.filter((row) => row.ok);
+    const deltas = successful.map((row) => row.baselineMs - row.speculativeMs);
+    const speedups = successful.map((row) => row.baselineMs / row.speculativeMs);
+    const skipped = scenarios.filter((scenario) => !SUPPORTED_SUITES.has(scenario.suite));
+    const report = {
+      schemaVersion: 1,
+      kind: 'paired-inprocess-pilot',
+      generatedAt: new Date().toISOString(),
+      note: 'In-process paired pilot over a real temp file/tool harness. It is not a live DSH+model experiment and does not satisfy the plan §14 release gates. Formal-call latency excludes the prefetch wait and includes only the measured formal read invocation.',
+      catalogTotal: scenarios.length,
+      selectedScenarios: selected.length,
+      executedScenarios: executed.length,
+      successfulScenarios: successful.length,
+      skippedScenarios: scenarios.length - executed.length,
+      skippedBySuite: Object.fromEntries(Object.entries(SKIP_REASONS)),
+      metrics: {
+        baselineFormalMs: summarize(successful.map((row) => row.baselineMs)),
+        speculativeFormalMs: summarize(successful.map((row) => row.speculativeMs)),
+        prefetchToStoredMs: summarize(successful.map((row) => row.prefetchMs)),
+        deltaFormalMs: summarize(deltas),
+        speedup: summarize(speedups),
+        taskSuccess: successful.length / Math.max(1, executed.length),
+        extraNativeFormalReads: successful.reduce((sum, row) => sum + row.extraNativeFormalReads, 0),
+      },
+      rows,
+    };
+    const here = path.dirname(fileURLToPath(import.meta.url));
+    await mkdir(path.resolve(here, '..', 'reports'), { recursive: true });
+    const reportPath = path.resolve(here, '..', 'reports', 'paired-inprocess.json');
+    await writeFile(reportPath, `${JSON.stringify(report, null, 2)}\n`, 'utf8');
+    console.log(JSON.stringify({
+      ok: true,
+      catalogTotal: report.catalogTotal,
+      executedScenarios: report.executedScenarios,
+      successfulScenarios: report.successfulScenarios,
+      metrics: report.metrics,
+      reportPath,
+    }, null, 2));
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+await main();

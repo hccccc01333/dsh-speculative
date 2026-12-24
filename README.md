@@ -172,6 +172,8 @@ Tests in `test/diagnostics.test.mjs`, `test/wiring.test.mjs` and `test/client.te
 
 Still missing for V1.0: paired baseline-vs-speculative runs, mean/median/P95/confidence intervals, success/extra-cost metrics, §14 threshold evidence and public release.
 
+An initial **in-process paired pilot** now exists: `node benchmarks/runner/paired.mjs` runs B02+B03 (60 of 300 scenarios) through real plugin wiring over real temp files and writes `benchmarks/reports/paired-inprocess.json`. Result: 60/60 task success with zero extra native formal reads, but the formal call was slower than direct native read (median 0.970 ms vs 0.331 ms, median speedup 0.357×; prefetch-to-stored median 13.41 ms). It does **not** meet §14's ≥20% latency-reduction target and is not a live DSH/model experiment; see [docs/PAIRED_PILOT.md](docs/PAIRED_PILOT.md) for the full negative result, scope and limits.
+
 ### Client draft probe
 
 `client.js` registers a headless component in the `conversation.composer.dock` slot (`id: "dsh-speculative-draft"`, `order: 100`). It reads `draft`, `draftRev`, and `phase` from the composer's published input state through the slot's `useInput` hook and sends a same-origin `POST /api/speculative/draft` with:
