@@ -109,6 +109,7 @@ export function createGitReuseService({
             store.add({
               tool: 'pwsh.gitlog',
               agentId,
+              source: speculation.getStore() ? 'git' : undefined,
               requestedPath: planned.key,
               schemaId,
               argsCanonical: planned.key,

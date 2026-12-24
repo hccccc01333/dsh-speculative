@@ -58,10 +58,11 @@ This is an **in-process DSH-like harness**, not live DSH+model, not cross-platfo
 
 ## B07 cancellation protocol pilot (separate from latency pairs)
 
-Command: `node benchmarks/runner/cancellation.mjs` → `benchmarks/reports/cancellation-inprocess.json`.
+Command: `node benchmarks/runner/cancellation.mjs` -> `benchmarks/reports/cancellation-inprocess.json`.
 
 - Ran 20 B07 trace scenarios through the real draft route and plugin lifecycle.
 - `draft.cancelled` is simulated as a busy draft snapshot (`rawPhase:null`) because the public draft route has no explicit cancel event type; it therefore exercises the phase-busy abort path, not a native `draft.cancelled` event.
 - Result: **20/20 traces observed at least one transaction abort**.
-- `cacheDropObserved`: **0/20** — traces cancelled immediately before any prefetch entry existed, so `staleDrops` did not increment. The plan expectation `expectPrefetchedCacheDrop` is therefore **not verified** by this pilot; only abort behavior is.
-- This is not a latency pair, not counted in the 90 paired scenarios above, and not live DSH evidence. Total catalog coverage remains 90 paired + 20 cancellation-protocol = 110/300, with 190 not executed.
+- For the **4 scenarios whose first draft explicitly references `src/app.js`**, the runner waits until the first prefetch is stored and scheduler idle before sending the cancel step: **4/4 prefetch entries stored and 4/4 evicted** (`reuse.staleDrops` increased; overall `cacheDropObserved=4/20`). This verifies `expectPrefetchedCacheDrop` for those 4 read-prefetch traces only.
+- The other 16 traces had no stored read prefetch before cancellation. Git-log prefetched-entry eviction was fixed (`source:"git"` + `commandStore.dropPrefetched`) but is not exercised by this runner because `gitPrefetchEnabled` is false there.
+- Not a latency pair, not counted in the 90 paired scenarios above, not live DSH evidence. Catalog coverage: 90 paired + 20 cancellation-protocol = 110/300 touched; 190 not executed.

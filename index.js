@@ -378,7 +378,17 @@ export function apply(ctx, rawConfig) {
     onHit: (source, sessionId) => feedback.noteHit(source, sessionId),
     onStore: (source, sessionId) => feedback.noteStore(source, sessionId)
   });
-  dropPrefetchedCache = service.dropPrefetched;
+  dropPrefetchedCache = (sessionId) => {
+    let dropped = service.dropPrefetched(sessionId);
+    try {
+      if (commandStore && typeof commandStore.dropPrefetched === 'function') {
+        dropped += commandStore.dropPrefetched(sessionId);
+      }
+    } catch {
+      // Cache invalidation must never affect draft lifecycle handling.
+    }
+    return dropped;
+  };
 
   prefetchScheduler = new AsyncScheduler({ maxConcurrent: Math.max(2, config.maxPrefetch), maxQueued: 64 });
   ctx.effect(() => () => prefetchScheduler?.close('plugin disposed', { abortActive: false }));

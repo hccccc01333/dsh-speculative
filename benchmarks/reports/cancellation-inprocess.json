@@ -1,18 +1,23 @@
 {
   "schemaVersion": 1,
   "kind": "cancellation-protocol-pilot",
-  "generatedAt": "2026-12-24T10:09:12.620Z",
-  "note": "In-process trace simulation for B07 cancellation. draft.cancelled is represented as a busy draft snapshot (rawPhase null) through the public draft route; it checks transaction abort and, when a prefetch entry exists, staleDrops. It is not a latency pair and not live DSH evidence.",
+  "generatedAt": "2026-12-24T10:10:55.081Z",
+  "note": "In-process trace simulation for B07 cancellation. draft.cancelled is represented as a busy draft snapshot (rawPhase null) through the public draft route. For src/app.js scenarios the runner waits for the first prefetch to be stored and scheduler-idle before sending the cancel step, so staleDrops proves eviction of an existing prefetched entry. It is not a latency pair and not live DSH evidence.",
   "total": 20,
   "passed": 20,
   "abortObserved": 20,
-  "cacheDropObserved": 0,
+  "cacheDropObserved": 4,
+  "eligiblePrefetchScenarios": 4,
+  "eligiblePrefetchStoredBeforeCancel": 4,
+  "eligibleCacheDropObserved": 4,
   "rows": [
     {
       "id": "B07-001",
       "ok": true,
       "aborted": 1,
       "cacheDrops": 0,
+      "eligiblePrefetch": false,
+      "prefetchStoredBeforeCancel": false,
       "nativePrefetchReads": 0
     },
     {
@@ -20,6 +25,8 @@
       "ok": true,
       "aborted": 1,
       "cacheDrops": 0,
+      "eligiblePrefetch": false,
+      "prefetchStoredBeforeCancel": false,
       "nativePrefetchReads": 0
     },
     {
@@ -27,6 +34,8 @@
       "ok": true,
       "aborted": 1,
       "cacheDrops": 0,
+      "eligiblePrefetch": false,
+      "prefetchStoredBeforeCancel": false,
       "nativePrefetchReads": 0
     },
     {
@@ -34,119 +43,153 @@
       "ok": true,
       "aborted": 1,
       "cacheDrops": 0,
+      "eligiblePrefetch": false,
+      "prefetchStoredBeforeCancel": false,
       "nativePrefetchReads": 0
     },
     {
       "id": "B07-005",
       "ok": true,
       "aborted": 1,
-      "cacheDrops": 0,
-      "nativePrefetchReads": 0
+      "cacheDrops": 1,
+      "eligiblePrefetch": true,
+      "prefetchStoredBeforeCancel": true,
+      "nativePrefetchReads": 1
     },
     {
       "id": "B07-006",
       "ok": true,
       "aborted": 1,
       "cacheDrops": 0,
-      "nativePrefetchReads": 0
+      "eligiblePrefetch": false,
+      "prefetchStoredBeforeCancel": false,
+      "nativePrefetchReads": 1
     },
     {
       "id": "B07-007",
       "ok": true,
       "aborted": 1,
       "cacheDrops": 0,
-      "nativePrefetchReads": 0
+      "eligiblePrefetch": false,
+      "prefetchStoredBeforeCancel": false,
+      "nativePrefetchReads": 1
     },
     {
       "id": "B07-008",
       "ok": true,
       "aborted": 1,
       "cacheDrops": 0,
-      "nativePrefetchReads": 0
+      "eligiblePrefetch": false,
+      "prefetchStoredBeforeCancel": false,
+      "nativePrefetchReads": 1
     },
     {
       "id": "B07-009",
       "ok": true,
       "aborted": 1,
       "cacheDrops": 0,
-      "nativePrefetchReads": 0
+      "eligiblePrefetch": false,
+      "prefetchStoredBeforeCancel": false,
+      "nativePrefetchReads": 1
     },
     {
       "id": "B07-010",
       "ok": true,
       "aborted": 1,
-      "cacheDrops": 0,
-      "nativePrefetchReads": 0
+      "cacheDrops": 1,
+      "eligiblePrefetch": true,
+      "prefetchStoredBeforeCancel": true,
+      "nativePrefetchReads": 2
     },
     {
       "id": "B07-011",
       "ok": true,
       "aborted": 1,
       "cacheDrops": 0,
-      "nativePrefetchReads": 0
+      "eligiblePrefetch": false,
+      "prefetchStoredBeforeCancel": false,
+      "nativePrefetchReads": 2
     },
     {
       "id": "B07-012",
       "ok": true,
       "aborted": 1,
       "cacheDrops": 0,
-      "nativePrefetchReads": 0
+      "eligiblePrefetch": false,
+      "prefetchStoredBeforeCancel": false,
+      "nativePrefetchReads": 2
     },
     {
       "id": "B07-013",
       "ok": true,
       "aborted": 1,
       "cacheDrops": 0,
-      "nativePrefetchReads": 0
+      "eligiblePrefetch": false,
+      "prefetchStoredBeforeCancel": false,
+      "nativePrefetchReads": 2
     },
     {
       "id": "B07-014",
       "ok": true,
       "aborted": 1,
       "cacheDrops": 0,
-      "nativePrefetchReads": 0
+      "eligiblePrefetch": false,
+      "prefetchStoredBeforeCancel": false,
+      "nativePrefetchReads": 2
     },
     {
       "id": "B07-015",
       "ok": true,
       "aborted": 1,
-      "cacheDrops": 0,
-      "nativePrefetchReads": 0
+      "cacheDrops": 1,
+      "eligiblePrefetch": true,
+      "prefetchStoredBeforeCancel": true,
+      "nativePrefetchReads": 3
     },
     {
       "id": "B07-016",
       "ok": true,
       "aborted": 1,
       "cacheDrops": 0,
-      "nativePrefetchReads": 0
+      "eligiblePrefetch": false,
+      "prefetchStoredBeforeCancel": false,
+      "nativePrefetchReads": 3
     },
     {
       "id": "B07-017",
       "ok": true,
       "aborted": 1,
       "cacheDrops": 0,
-      "nativePrefetchReads": 0
+      "eligiblePrefetch": false,
+      "prefetchStoredBeforeCancel": false,
+      "nativePrefetchReads": 3
     },
     {
       "id": "B07-018",
       "ok": true,
       "aborted": 1,
       "cacheDrops": 0,
-      "nativePrefetchReads": 0
+      "eligiblePrefetch": false,
+      "prefetchStoredBeforeCancel": false,
+      "nativePrefetchReads": 3
     },
     {
       "id": "B07-019",
       "ok": true,
       "aborted": 1,
       "cacheDrops": 0,
-      "nativePrefetchReads": 0
+      "eligiblePrefetch": false,
+      "prefetchStoredBeforeCancel": false,
+      "nativePrefetchReads": 3
     },
     {
       "id": "B07-020",
       "ok": true,
       "aborted": 1,
-      "cacheDrops": 0,
-      "nativePrefetchReads": 0
+      "cacheDrops": 1,
+      "eligiblePrefetch": true,
+      "prefetchStoredBeforeCancel": true,
+      "nativePrefetchReads": 4
     }
   ],
   "reportPath": "D:\\Projects\\dsh-speculative\\benchmarks\\reports\\cancellation-inprocess.json"

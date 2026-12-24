@@ -72,13 +72,30 @@ async function main() {
     for (const scenario of scenarios) {
       const sessionId = `cancel-${scenario.id}`;
       const before = await getStats();
-      for (const step of scenario.trace) {
+      const eligiblePrefetch = scenario.input.includes('src/app.js');
+      let prefetchStoredBeforeCancel = false;
+      for (const [stepIndex, step] of scenario.trace.entries()) {
         if (step.type === 'draft.changed') {
           await post({ sessionId, instanceId: 'cancel', revision: step.revision, phase: 'plain', rawPhase: 'plain', text: step.text });
         } else if (step.type === 'draft.cancelled') {
           await post({ sessionId, instanceId: 'cancel', revision: step.revision, phase: 'busy', rawPhase: null, text: '' });
         } else if (step.type === 'draft.submitted') {
           await post({ sessionId, instanceId: 'cancel', revision: step.revision, phase: 'plain', rawPhase: 'submitting', text: scenario.input });
+        }
+        if (stepIndex === 0 && step.type === 'draft.changed' && eligiblePrefetch) {
+          const waitStart = Date.now();
+          while (Date.now() - waitStart < 600) {
+            const current = await getStats();
+            if (
+              current.prefetch.stored > before.prefetch.stored
+              && current.scheduler.active === 0
+              && current.scheduler.queued === 0
+            ) {
+              prefetchStoredBeforeCancel = true;
+              break;
+            }
+            await sleep(4);
+          }
         }
       }
       let after = await getStats();
@@ -94,6 +111,8 @@ async function main() {
         ok: aborted > 0,
         aborted,
         cacheDrops,
+        eligiblePrefetch,
+        prefetchStoredBeforeCancel,
         nativePrefetchReads: nativeReads,
       });
       for (const listener of listeners.get('agent/disposed') ?? []) {
@@ -102,6 +121,9 @@ async function main() {
     }
     const passed = rows.filter((row) => row.ok).length;
     const dropObserved = rows.filter((row) => row.cacheDrops > 0).length;
+    const eligible = rows.filter((row) => row.eligiblePrefetch);
+    const eligibleStored = eligible.filter((row) => row.prefetchStoredBeforeCancel).length;
+    const eligibleDropped = eligible.filter((row) => row.cacheDrops > 0).length;
     const here = path.dirname(fileURLToPath(import.meta.url));
     const reportDir = path.resolve(here, '..', 'reports');
     await mkdir(reportDir, { recursive: true });
@@ -110,16 +132,26 @@ async function main() {
       schemaVersion: 1,
       kind: 'cancellation-protocol-pilot',
       generatedAt: new Date().toISOString(),
-      note: 'In-process trace simulation for B07 cancellation. draft.cancelled is represented as a busy draft snapshot (rawPhase null) through the public draft route; it checks transaction abort and, when a prefetch entry exists, staleDrops. It is not a latency pair and not live DSH evidence.',
+      note: 'In-process trace simulation for B07 cancellation. draft.cancelled is represented as a busy draft snapshot (rawPhase null) through the public draft route. For src/app.js scenarios the runner waits for the first prefetch to be stored and scheduler-idle before sending the cancel step, so staleDrops proves eviction of an existing prefetched entry. It is not a latency pair and not live DSH evidence.',
       total: scenarios.length,
       passed,
       abortObserved: passed,
       cacheDropObserved: dropObserved,
+      eligiblePrefetchScenarios: eligible.length,
+      eligiblePrefetchStoredBeforeCancel: eligibleStored,
+      eligibleCacheDropObserved: eligibleDropped,
       rows,
       reportPath,
     };
     await writeFile(reportPath, `${JSON.stringify(report, null, 2)}\n`, 'utf8');
-    console.log(JSON.stringify({ ok: true, total: report.total, passed: report.passed, cacheDropObserved: report.cacheDropObserved, reportPath }, null, 2));
+    console.log(JSON.stringify({
+      ok: true, total: report.total, passed: report.passed,
+      cacheDropObserved: report.cacheDropObserved,
+      eligiblePrefetchScenarios: report.eligiblePrefetchScenarios,
+      eligiblePrefetchStoredBeforeCancel: report.eligiblePrefetchStoredBeforeCancel,
+      eligibleCacheDropObserved: report.eligibleCacheDropObserved,
+      reportPath,
+    }, null, 2));
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
