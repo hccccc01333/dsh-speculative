@@ -188,6 +188,13 @@ export function apply(ctx, rawConfig) {
               return { limit: meta.limit };
             })
             .filter(Boolean);
+          const stagedSearches = staged
+            .map((item) => {
+              const meta = item.meta && typeof item.meta === 'object' ? item.meta : null;
+              if (!meta || meta.kind !== 'files.search' || typeof meta.pattern !== 'string' || meta.pattern.length === 0) return null;
+              return { pattern: meta.pattern };
+            })
+            .filter(Boolean);
           const verdict = validateFinalIntent({
             transaction: tx,
             expectedRevision: lastPlainRevision.get(event.sessionId) ?? tx.revision,
@@ -197,6 +204,7 @@ export function apply(ctx, rawConfig) {
             allowedCapabilities: FINAL_INTENT_CAPABILITIES,
             stagedReads,
             stagedGitLogs,
+            stagedSearches,
           });
           if (verdict.allowed) {
             transactions.validate(tx.id, { currentRevision: tx.revision, allowed: true });
@@ -327,6 +335,7 @@ export function apply(ctx, rawConfig) {
   let prefetchScheduler = null;
   let sequenceRevision = 0;
   let streamRevision = 0;
+  const searchInFlight = new Set();
   const streamStates = new Map();
   const streamJobsBySession = new Map();
   const resolvePath = workingDirectory
@@ -415,6 +424,7 @@ export function apply(ctx, rawConfig) {
 
   let prefetcher = null;
   let drafts = null;
+  let readToolAdapter = null;
   if (config.prefetchEnabled) {
   const readOnlyRegistry = new ReadOnlyToolRegistry();
   for (const mcpToolName of config.mcpReadOnlyTools) {
@@ -430,7 +440,7 @@ export function apply(ctx, rawConfig) {
       // Invalid/duplicate MCP names never abort plugin initialization.
     }
   }
-    const readToolAdapter = new DshToolAdapter({
+    readToolAdapter = new DshToolAdapter({
       tools: ctx.tools,
       registry: readOnlyRegistry,
       environmentVersion: VERSION,
@@ -757,6 +767,48 @@ export function apply(ctx, rawConfig) {
                     });
                   }
                   if (extra.length > 0) prefetcher.schedule(snapshot, [...(candidates ?? []), ...extra]);
+                }
+              }
+              if (readToolAdapter && drafts && typeof drafts.get === 'function') {
+                const current = drafts.get(snapshot.sessionId);
+                if (current && current.revision === snapshot.revision && current.phase === 'plain') {
+                  for (const predicted of results) {
+                    if (predicted.toolName !== 'grep') continue;
+                    const pattern = typeof predicted.arguments?.pattern === 'string' ? predicted.arguments.pattern.trim() : '';
+                    if (pattern.length === 0) continue;
+                    const key = `${snapshot.sessionId}:${snapshot.revision}:${pattern}`;
+                    if (searchInFlight.has(key)) continue;
+                    const agent = agents?.get?.(snapshot.sessionId);
+                    if (!agent) continue;
+                    searchInFlight.add(key);
+                    const revision = snapshot.revision;
+                    void (async () => {
+                      try {
+                        const batch = await speculation.run(
+                          {
+                            agentId: snapshot.sessionId,
+                            allows: (exec) => exec.name === 'grep' && exec.arguments?.pattern === pattern
+                          },
+                          () => readToolAdapter.execute(
+                            { name: 'grep', arguments: { pattern } },
+                            AbortSignal.timeout(config.prefetchTimeoutMs),
+                            { agent }
+                          )
+                        );
+                        const result = batch?.results?.[0]?.result;
+                        if (!result || result.isError !== false) return;
+                        const tx = transactions.openForSession(snapshot.sessionId);
+                        if (!tx || tx.revision !== revision) return;
+                        const taskId = taskIdFor('grep', { pattern });
+                        transactions.registerTasks(tx.id, [taskId]);
+                        transactions.stageResult(tx.id, taskId, result.value ?? result, { kind: 'files.search', pattern });
+                      } catch {
+                        // Search speculation is best-effort and never affects the draft or formal calls.
+                      } finally {
+                        searchInFlight.delete(key);
+                      }
+                    })();
+                  }
                 }
               }
             }

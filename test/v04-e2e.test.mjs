@@ -24,10 +24,18 @@ test('V0.4 demo: unsent draft prefetches a read through the scheduler; formal re
     output: { schema: { type: 'object' } },
     host: 'bound',
   };
+  const grepDefinition = {
+    name: 'grep',
+    description: 'Search file contents',
+    parameters: { pattern: { type: 'string', required: true } },
+    output: { schema: { type: 'object' } },
+    host: 'bound',
+  };
 
   const wrappers = [];
   const routes = [];
   let nativeReads = 0;
+  let nativeGreps = 0;
   let batches = 0;
   const ctx = {
     tools: null,
@@ -70,18 +78,30 @@ test('V0.4 demo: unsent draft prefetches a read through the scheduler; formal re
       meta: { path: file, offset: start, lines, totalLines: all.length },
     };
   };
+  const nativeGrep = async (exec) => {
+    nativeGreps += 1;
+    const value = { pattern: exec.arguments.pattern, matches: [{ file: file, line: 2, text: 'beta' }] };
+    return {
+      isError: false,
+      value,
+      content: [{ type: 'text', text: `${file}:2: beta` }],
+      meta: value,
+    };
+  };
 
   const dispatch = async (index, exec) => {
-    if (index >= wrappers.length) return nativeRead(exec);
+    if (index >= wrappers.length) return exec.name === 'grep' ? nativeGrep(exec) : nativeRead(exec);
     return wrappers[index](exec, () => dispatch(index + 1, exec));
   };
 
   const tools = {
     get(name) {
-      return name === 'read' ? definition : undefined;
+      if (name === 'read') return definition;
+      if (name === 'grep') return grepDefinition;
+      return undefined;
     },
     getAll() {
-      return [definition];
+      return [definition, grepDefinition];
     },
     async execute(input) {
       batches += 1;
@@ -92,7 +112,7 @@ test('V0.4 demo: unsent draft prefetches a read through the scheduler; formal re
           callId: call.id,
           id: call.id,
           arguments: JSON.parse(call.arguments),
-          definition: call.name === 'read' ? definition : undefined,
+          definition: call.name === 'read' ? definition : call.name === 'grep' ? grepDefinition : undefined,
           host: undefined,
           agent: input.agent,
           signal: input.signal,
@@ -183,4 +203,29 @@ test('V0.4 demo: unsent draft prefetches a read through the scheduler; formal re
   assert.ok(secondStats.prediction.predictors.includes('semantic'));
   assert.ok(secondStats.prefetch.scheduled >= 2, 'semantic prediction should schedule an extra prefetch');
   assert.ok(secondStats.prefetch.stored >= 2, 'semantic prediction prefetch should store a result');
+
+  // Third draft asks for a search: the focused pattern drives an automatic guarded grep through the adapter/scheduler,
+  // whose result is staged with files.search metadata for final-intent pattern equivalent validation.
+  const thirdResponse = await draftRoute.fetch(new Request('http://localhost/api/speculative/draft', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      sessionId: 's1',
+      instanceId: 'tab',
+      revision: 3,
+      phase: 'plain',
+      rawPhase: 'plain',
+      text: '搜索 TODO 标记',
+    }),
+  }));
+  assert.equal(thirdResponse.status, 200);
+  const thirdStarted = Date.now();
+  let thirdStats;
+  while (Date.now() - thirdStarted < 2000) {
+    thirdStats = await (await statsRoute.fetch(new Request('http://localhost/api/speculative/stats'))).json();
+    if (nativeGreps >= 1 && thirdStats.scheduler.active === 0 && thirdStats.scheduler.queued === 0) break;
+    await sleep(10);
+  }
+  assert.equal(nativeGreps, 1, 'grep candidate should execute exactly once under speculation');
+  assert.ok(thirdStats.transactions.staged >= 3, 'grep result should be staged in the open transaction');
 });

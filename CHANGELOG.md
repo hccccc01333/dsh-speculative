@@ -183,6 +183,12 @@ This changelog covers the current 0.2.0-dev development line (bumped from 0.1.0-
 
 - `test/prediction.test.mjs` adds RulePredictor→grep focused-pattern integration assertion: draft `搜索 TODO 标记` yields grep candidate `{pattern:"TODO", requiredSlots:["pattern"], source:"rule"}`. Full suite **127 tests**. Automatic grep execution/reuse still not wired.
 
+### Added: automatic guarded grep execution and staged search results
+
+- `index.js` prediction `.then`: for each engine `grep` candidate with non-empty focused `pattern`, once per `session:revision:pattern`, runs `readToolAdapter.execute({name:"grep",arguments:{pattern}})` inside `speculation.run({agentId,allows: exec.name==="grep" && exec.arguments.pattern===pattern})`, scheduled background through the shared scheduler. Non-error results are staged into the open transaction only if its revision still matches the snapshot, with task id `taskIdFor("grep",{pattern})` and metadata `{kind:"files.search", pattern}`.
+- `index.js` draft.submitted now derives `stagedSearches` from staged results metadata and passes it to `validateFinalIntent`.
+- `test/v04-e2e.test.mjs` adds a third draft `搜索 TODO 标记`: asserts exactly one native grep under speculation with pattern TODO and staged count increases. Full suite **127 tests**. Still missing: formal grep calls do not consume staged/committed grep results, result projection/reuse, glob files.list git status/diff/show automatic execution, MCP automatic prefetch/reuse.
+
 Known boundary in this slice: the published DSH `InputState` has no cursor or IME composition events, so `draft.composition.started/ended` are defined in the protocol but not emitted yet. `workspace.changed` remains reserved; no direct workspace-change hook was verified. All other plan V0.1–V1.0 items remain partial/planned as recorded in `research/` and `docs/ROADMAP.md`.
 
 ## Historical prototype baseline (previously labeled 1.0.0)
