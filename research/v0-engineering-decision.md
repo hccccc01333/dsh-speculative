@@ -20,7 +20,23 @@ The new implementation plan (V0.0–V1.0, TypeScript, upstream absorption, 49 ta
 - `tsc`, `tsx`, `pnpm`, `npx`, `npm`: not found on `PATH`.
 - No top-level `typescript`, `tsx`, or `esbuild` package found in the installed DSH `node_modules` directory.
 - Node 24.19.0 can directly execute a small erasable-TypeScript probe (`.state/ts-probe.ts`, `const value: number = 42`) with `node file.ts`; the probe exited 0.
+- The running DSH Electron Node is `v24.22.3` (with `amaro` type-stripping support). A disposable TypeScript Host entry at `research/poc-ts-host-bundle/index.ts` imports successfully under `ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE"`: the imported module exposed `name: 'dsh-speculative-ts-poc'` and `apply: 'function'`. This verifies native TS execution for Host-side code, not yet DSH's bundle manager loading it.
 - The existing DSH bundle manifest points exports at `index.js` and `client.js`, and the browser Client is served as JavaScript. DSH's Client module path does not automatically transpile TypeScript.
+
+### Disposable TS Host bundle installation attempt
+
+`research/poc-ts-host-bundle/` was created as a minimal disposable bundle whose package export points at `index.ts` and whose patch inserts `@local/dsh-speculative-ts-poc`. `plugin_manager action=install_bundle` on that directory returned:
+
+```text
+application: failed, changed: false, stage: install
+Error: Cannot find module 'D:\deepseekharness\resources\runtime\primary-runtime\dependencies\pnpm\bin\pnpm.mjs'
+```
+
+This is a concrete environment blocker in the installed DSH runtime, not a TypeScript parse failure: the entire `D:\deepseekharness\resources\runtime\primary-runtime\dependencies` path is absent on this machine. The bundle was not installed; the existing `@local/dsh-speculative` plugin remained active (a read after the failed install produced a `hit` with `verifiedBy: "fs"`). Therefore:
+
+- Direct Electron/Node execution of an erasable TS Host entry is proven.
+- Full `plugin_manager` bundle installation/loading from a `.ts` export remains unverified until the missing pnpm runtime path is repaired or an alternate official install path is identified.
+- Do not claim the TypeScript engineering route is complete; keep the existing JavaScript entry points and tests as the working baseline.
 
 Decision for V0.0:
 

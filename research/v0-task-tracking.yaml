@@ -110,7 +110,9 @@ v0_launch_sequence:
     summary: >
       Existing plugin remains runnable at 1.0.0 with 74 tests; research/ directory and plan mapping initialized.
       TypeScript build/loading route is unresolved: no tsc/tsx/npm/pnpm on PATH, Node 24.19 runs erasable TS
-      directly in a probe, DSH Client bundle currently serves JavaScript. No empty TS placeholders were created.
+      directly in a probe, DSH Electron Node 24.22.3 imports the disposable research/poc-ts-host-bundle/index.ts
+      directly, but plugin_manager.install_bundle failed with the runtime's missing pnpm.mjs path (application failed,
+      no profile change). DSH Client bundle currently serves JavaScript. No empty TS placeholders were created.
 
   - id: SPEC-0008
     subject: V0.0 真实环境验收

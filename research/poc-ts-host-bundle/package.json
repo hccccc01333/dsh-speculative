@@ -1,0 +1,15 @@
+{
+  "name": "@local/dsh-speculative-ts-poc",
+  "version": "0.0.1",
+  "type": "module",
+  "description": "Disposable V0.0 POC: verify DSH Host bundle loading from a .ts entry.",
+  "license": "MIT",
+  "exports": {
+    ".": "./index.ts"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}

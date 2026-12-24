@@ -1,0 +1,3 @@
+- insert:
+    - id: dsh-speculative-ts-poc
+      name: '@local/dsh-speculative-ts-poc'
