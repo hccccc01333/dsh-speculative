@@ -135,6 +135,10 @@ This changelog covers the current 0.1.0-dev development line and the earlier 0.2
 
 - `DiagnosticsRecorder` in `src/diagnostics.ts`: bounded redacted event/error ring buffers; index wraps the audit sink and subscribes to interaction bus safe metadata only; `/api/speculative/diagnostics` includes sanitized `events`/`errors`. New `test/diagnostics.test.mjs` item verifies caps/totals and no draft/path/session leakage; full suite **126 tests**. Still missing: real browser download verification and long-session capture evaluation.
 
+### Added: bounded recent-job latency history and dashboard table
+
+- `AsyncScheduler` accepts optional `historyLimit` (default 32) and records `{sequence, priority, durationMs, outcome}` for terminated jobs in `stats().recent`; no ids/paths/arguments. `test/scheduler.test.mjs` checks recent summaries after FIFO completion. `client.js` adds a **Recent scheduler jobs** table (latest 8) sourced from `stats.scheduler.recent`; `test/client.test.mjs` checks the heading. Full suite **126 tests**. Still missing: cumulative time-series charts/time-saved aggregates, detailed per-task breakdown and live browser verification.
+
 ### Added: V0.2/V0.7 predictor integration
 
 - `src/prediction/semantic-predictor.ts`: local lexical-semantic precursor ranking recent read paths by token overlap; emits typed `read` candidates with `file_path`; no model/network/embedding claims.

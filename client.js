@@ -548,6 +548,17 @@ window.__ModuleLoader__.load({
         ['Transactions aborted', countOf(transactions.aborted)],
         ['Transactions staged', countOf(transactions.staged)],
       ];
+      const recentJobs = Array.isArray(scheduler.recent) ? scheduler.recent.slice(-8).reverse() : [];
+      const recentRows = recentJobs.map((job) => {
+        const entry = objectOf(job);
+        return [
+          String(countOf(entry.sequence)),
+          String(entry.priority ?? 'normal'),
+          `${numberText(entry.durationMs)} ms`,
+          String(entry.outcome ?? 'unknown'),
+        ];
+      });
+      if (recentRows.length === 0) recentRows.push(['—', '—', '—', 'No completed jobs yet']);
 
       return React.createElement(
         'section',
@@ -559,6 +570,7 @@ window.__ModuleLoader__.load({
         tableBlock('Adaptive feedback', ['Source', 'Stored', 'Hits', 'Score', 'Weight'], feedbackRows, 'feedback'),
         tableBlock('Prediction & adaptive control', ['Metric', 'Value'], predictionRows, 'prediction'),
         tableBlock('Planning, scheduler & transactions', ['Metric', 'Value'], runtimeRows, 'runtime'),
+        tableBlock('Recent scheduler jobs', ['Seq', 'Priority', 'Duration', 'Outcome'], recentRows, 'recent-jobs'),
         React.createElement(SettingsPrototype, { key: 'settings-prototype', settings: objectOf(stats.settings) }),
         React.createElement(
           'div',

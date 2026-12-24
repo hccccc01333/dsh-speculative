@@ -12,6 +12,14 @@ export interface AsyncSchedulerOptions {
   readonly maxConcurrent?: number;
   readonly maxQueued?: number;
   readonly maxCost?: number;
+  readonly historyLimit?: number;
+}
+
+export interface SchedulerRecentJob {
+  readonly sequence: number;
+  readonly priority: JobPriority;
+  readonly durationMs: number;
+  readonly outcome: 'completed' | 'failed' | 'timed-out' | 'cancelled' | 'preempted';
 }
 
 export interface SchedulerStats {
@@ -24,6 +32,7 @@ export interface SchedulerStats {
   readonly active: number;
   readonly queued: number;
   readonly activeCost: number;
+  readonly recent: readonly SchedulerRecentJob[];
 }
 
 interface QueuedEntry {
@@ -70,6 +79,8 @@ export class AsyncScheduler {
   #sequence = 0;
   #closed = false;
   #idleWaiters: Array<() => void> = [];
+  #recent: SchedulerRecentJob[] = [];
+  #historyLimit: number;
   #counters = { submitted: 0, completed: 0, failed: 0, cancelled: 0, timedOut: 0, preempted: 0 };
 
   constructor(options: AsyncSchedulerOptions = {}) {
@@ -78,6 +89,7 @@ export class AsyncScheduler {
     this.#maxCost = typeof options.maxCost === 'number' && Number.isFinite(options.maxCost) && options.maxCost >= 0
       ? options.maxCost
       : Infinity;
+    this.#historyLimit = positiveInteger(options.historyLimit, 32);
   }
 
   submit<T>(job: ScheduledJob<T>): Promise<T> {
@@ -194,6 +206,20 @@ export class AsyncScheduler {
     if (active.timer) clearTimeout(active.timer);
     if (!this.#active.delete(active.id)) return;
     const wasAborted = active.cancelled || active.timedOut || active.preempting;
+    const outcome: SchedulerRecentJob['outcome'] = active.timedOut
+      ? 'timed-out'
+      : active.cancelled
+        ? 'cancelled'
+        : active.preempting
+          ? 'preempted'
+          : error !== null ? 'failed' : 'completed';
+    this.#recent.push(Object.freeze({
+      sequence: active.sequence,
+      priority: active.priority,
+      durationMs: Math.max(0, Date.now() - active.startedAt),
+      outcome,
+    }));
+    while (this.#recent.length > this.#historyLimit) this.#recent.shift();
     if (active.timedOut) {
       active.reject(new Error('scheduler job timed out'));
     } else if (active.cancelled) {
@@ -264,6 +290,7 @@ export class AsyncScheduler {
       active: this.#active.size,
       queued: this.#queue.length,
       activeCost: this.#activeCost(),
+      recent: [...this.#recent],
     };
   }
 }

@@ -115,7 +115,7 @@ test('status and dashboard components render aggregate stats with a stub React',
 
   const dashboard = registrations.find(({ options }) => options.id === 'dsh-speculative-dashboard');
   const text = textOf(dashboard.component());
-  for (const expected of ['Speculative acceleration', 'v0.1.0-dev', 'Download diagnostics', 'Reuse caches', 'Prefetch jobs', 'Adaptive feedback', 'Prediction & adaptive control', 'Planning, scheduler & transactions', 'rule', '1.250']) {
+  for (const expected of ['Speculative acceleration', 'v0.1.0-dev', 'Download diagnostics', 'Reuse caches', 'Prefetch jobs', 'Adaptive feedback', 'Prediction & adaptive control', 'Planning, scheduler & transactions', 'Recent scheduler jobs', 'rule', '1.250']) {
     assert.equal(text.includes(expected), true, `missing ${expected}`);
   }
 });

@@ -46,6 +46,12 @@ test('scheduler enforces concurrency and cost caps with FIFO order', async () =>
   assert.equal(scheduler.stats().completed, 3);
   assert.equal(scheduler.stats().active, 0);
   assert.equal(scheduler.stats().queued, 0);
+  const recent = scheduler.stats().recent;
+  assert.equal(recent.length, 3);
+  assert.equal(recent[0].outcome, 'completed');
+  assert.equal(recent[0].priority, 'normal');
+  assert.equal(typeof recent[0].durationMs, 'number');
+  assert.equal(JSON.stringify(recent).includes('active'), false);
 });
 
 test('scheduler orders queued work by priority and preempts lower-priority active work', async () => {
