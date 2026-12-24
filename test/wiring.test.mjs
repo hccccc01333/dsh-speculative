@@ -141,6 +141,8 @@ test('plugin wires reuse, draft route and read-only prefetch together', async (t
   assert.equal(typeof stats.planning.tasks, 'number');
   assert.equal(typeof stats.transactions.transactions, 'number');
   assert.equal(typeof stats.transactions.open, 'number');
+  assert.equal(stats.transactions.open, 1);
+  assert.equal(stats.transactions.staged, 1);
   assert.equal(stats.prefetch.scheduled, 1);
   assert.equal(stats.prefetch.stored, 1);
   assert.equal(stats.reuse.entries, 1);

@@ -24,6 +24,7 @@ import { createPlanningRuntime } from './src/planning/runtime.ts';
 import { ReadOnlyToolRegistry } from './src/execution/read-only-registry.ts';
 import { DshToolAdapter } from './src/execution/tool-adapter.ts';
 import { TransactionManager } from './src/execution/transaction.ts';
+import { taskIdFor } from './src/planning/planner.ts';
 
 export const name = 'dsh-speculative';
 export const inject = ['tools'];
@@ -300,9 +301,22 @@ export function apply(ctx, rawConfig) {
       registry: readOnlyRegistry,
       environmentVersion: VERSION,
     });
+    const stagePrefetchedResult = async ({ agent, snapshot, absolute, result }) => {
+      if (!agent?.id || !snapshot) return;
+      const tx = transactions.openForSession(agent.id);
+      if (!tx || tx.revision !== snapshot.revision) return;
+      const taskId = taskIdFor('read', { file_path: absolute });
+      try {
+        transactions.registerTasks(tx.id, [taskId]);
+        transactions.stageResult(tx.id, taskId, result?.value);
+      } catch {
+        // A stale or non-open transaction is not an error for prefetch.
+      }
+    };
     prefetcher = createPrefetcher({
       tools: ctx.tools,
       adapter: readToolAdapter,
+      onStored: stagePrefetchedResult,
       getAgent: (sessionId) => agents?.get?.(sessionId),
       workingDirectory,
       recordResult: service.recordResult,
@@ -319,6 +333,7 @@ export function apply(ctx, rawConfig) {
       sequencePrefetcher = createPrefetcher({
         tools: ctx.tools,
         adapter: readToolAdapter,
+        onStored: stagePrefetchedResult,
         getAgent: (sessionId) => agents?.get?.(sessionId),
         workingDirectory,
         recordResult: service.recordResult,
@@ -336,6 +351,7 @@ export function apply(ctx, rawConfig) {
       streamPrefetcher = createPrefetcher({
         tools: ctx.tools,
         adapter: readToolAdapter,
+        onStored: stagePrefetchedResult,
         getAgent: (sessionId) => agents?.get?.(sessionId),
         workingDirectory,
         recordResult: service.recordResult,

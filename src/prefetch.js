@@ -51,6 +51,7 @@ export function createPrefetcher({
   getAgent,
   workingDirectory,
   recordResult,
+  onStored = null,
   audit = () => {},
   maxPerDraft = 2,
   timeoutMs = 3000,
@@ -314,6 +315,20 @@ export function createPrefetcher({
         });
       } catch {
         stored = false;
+      }
+      if (stored && typeof onStored === 'function') {
+        try {
+          await onStored({
+            agent,
+            snapshot,
+            absolute,
+            args: { file_path: absolute },
+            result: item.result,
+            source: readable[index].target.source ?? null,
+          });
+        } catch {
+          // Optional staging observers must never change prefetch accounting.
+        }
       }
       report({
         event: 'prefetch',
