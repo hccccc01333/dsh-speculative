@@ -248,3 +248,30 @@ test('resolves relative reads through the session working directory', async (t) 
   assert.equal(next.calls(), 1);
   assert.deepEqual(absoluteHit.value.lines.map((line) => line.number), [1, 2]);
 });
+
+test('dropPrefetched invalidates only prefetched entries for the target agent', () => {
+  const store = new ReuseStore();
+  const base = {
+    tool: 'read',
+    requestedPath: 'p',
+    schemaId: 'schema',
+    canonicalPath: 'p',
+    version: 'v',
+    fsVersion: null,
+    identity: null,
+    value: { path: 'p', offset: 1, lines: [], totalLines: 0 },
+  };
+  store.add({ ...base, agentId: 's1', argsCanonical: '{"file_path":"p"}', source: 'rule' });
+  store.add({ ...base, agentId: 's1', argsCanonical: '{"file_path":"p","offset":1}', source: null });
+  store.add({ ...base, agentId: 's2', argsCanonical: '{"file_path":"p"}', source: 'sequence' });
+  assert.equal(store.stats().entries, 3);
+  assert.equal(store.dropPrefetched('s1'), 1);
+  assert.equal(store.stats().entries, 2);
+  const remaining = store.candidates('read', 'p', 'schema', 's1');
+  assert.equal(remaining.length, 1);
+  assert.equal(remaining[0].source, null);
+  assert.equal(store.candidates('read', 'p', 'schema', 's2').length, 1);
+  assert.equal(store.dropPrefetched('s2', 'rule'), 0);
+  assert.equal(store.dropPrefetched('s2', 'sequence'), 1);
+  assert.equal(store.stats().entries, 1);
+});

@@ -370,5 +370,10 @@ export function createReuseService({
     }
   }
 
-  return { handle, stats: () => store.stats(), recordResult };
+  return {
+    handle,
+    stats: () => store.stats(),
+    recordResult,
+    dropPrefetched: (agentId, source = null) => store.dropPrefetched(agentId, source),
+  };
 }

@@ -121,20 +121,25 @@ export function apply(ctx, rawConfig) {
   const planningRuntime = createPlanningRuntime({ maxSessions: config.maxDraftSessions });
   ctx.effect(() => () => planningRuntime.close());
   const transactions = new TransactionManager({ maxTransactions: config.maxDraftSessions * 2 });
+  let dropPrefetchedCache = null;
   const unsubscribeTransactions = interactionBus.subscribe((event) => {
     try {
       const payload = event.payload ?? {};
       if (event.type === 'draft.changed') {
         if (payload.phase === 'plain') {
           if (typeof payload.text === 'string' && payload.text.trim().length > 0) {
+            dropPrefetchedCache?.(event.sessionId);
             transactions.begin({ sessionId: event.sessionId, revision: event.revision, taskIds: [] });
           } else {
+            dropPrefetchedCache?.(event.sessionId);
             transactions.abortBySession(event.sessionId, 'empty-draft');
           }
         } else if (payload.rawPhase !== 'submitting' && payload.rawPhase !== 'sending') {
+          dropPrefetchedCache?.(event.sessionId);
           transactions.abortBySession(event.sessionId, 'phase-busy');
         }
       } else if (event.type === 'draft.cancelled') {
+        dropPrefetchedCache?.(event.sessionId);
         transactions.abortBySession(event.sessionId, 'draft-cancelled');
       } else if (event.type === 'draft.submitted') {
         const tx = transactions.openForSession(event.sessionId);
@@ -271,6 +276,7 @@ export function apply(ctx, rawConfig) {
     onHit: (source, sessionId) => feedback.noteHit(source, sessionId),
     onStore: (source, sessionId) => feedback.noteStore(source, sessionId)
   });
+  dropPrefetchedCache = service.dropPrefetched;
 
   ctx.on('tools/execute', (exec, next) => service.handle(exec, next));
 

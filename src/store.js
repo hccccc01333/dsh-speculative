@@ -99,6 +99,19 @@ export class ReuseStore {
     }
   }
 
+  dropPrefetched(agentId, source = null) {
+    let dropped = 0;
+    for (const [id, record] of this.#entries) {
+      if (record.agentId !== agentId) continue;
+      if (typeof record.source !== 'string' || record.source.length === 0) continue;
+      if (source !== null && record.source !== source) continue;
+      this.#entries.delete(id);
+      dropped += 1;
+    }
+    this.#stats.staleDrops += dropped;
+    return dropped;
+  }
+
   stats() {
     return { entries: this.#entries.size, ...this.#stats };
   }
