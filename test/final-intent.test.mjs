@@ -1,0 +1,41 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { validateFinalIntent } from '../src/verification/final-intent.ts';
+
+const allowed = ['workspace.resolve', 'files.list', 'git.log', 'file.read', 'files.search'];
+const base = {
+  transaction: { id: 'tx-1', status: 'open', revision: 4 },
+  expectedRevision: 4,
+  submittedRevision: 5,
+  stagedCount: 1,
+  allowedCapabilities: allowed,
+};
+const intent = { candidateTools: ['workspace.resolve', 'files.list', 'git.log'], confidence: 0.65 };
+
+test('final intent validator accepts supported staged intent and rejects stale or unsupported cases', () => {
+  const ok = validateFinalIntent({ ...base, intent });
+  assert.equal(ok.allowed, true);
+  assert.equal(ok.reason, 'final-intent-supported');
+
+  assert.equal(validateFinalIntent({ ...base, transaction: { ...base.transaction, status: 'committed' }, intent }).reason, 'transaction-not-open');
+  assert.equal(validateFinalIntent({ ...base, expectedRevision: 3, intent }).reason, 'transaction-revision-mismatch');
+  assert.equal(validateFinalIntent({ ...base, submittedRevision: 3, intent }).reason, 'stale-submission');
+  const unsupported = validateFinalIntent({ ...base, intent: { candidateTools: ['pwsh'], confidence: 0.8 } });
+  assert.equal(unsupported.allowed, false);
+  assert.equal(unsupported.reason, 'unsupported-capability:pwsh');
+  assert.deepEqual(unsupported.unsupportedCapabilities, ['pwsh']);
+  assert.equal(validateFinalIntent({ ...base, intent: { candidateTools: [], confidence: 0.2 } }).reason, 'no-supported-final-intent');
+  assert.equal(validateFinalIntent({ ...base, intent: { candidateTools: ['file.read'], confidence: 0 } }).reason, 'ambiguous-final-intent');
+  assert.equal(validateFinalIntent({ ...base, intent: null }).reason, 'missing-final-intent');
+});
+
+test('final intent validator allows commits without staged results and requires complete inputs', () => {
+  const noStaged = validateFinalIntent({ ...base, stagedCount: 0, intent: { candidateTools: [], confidence: 0.2 } });
+  assert.equal(noStaged.allowed, true);
+  assert.equal(noStaged.reason, 'no-staged-results');
+  const noIntentNoStaged = validateFinalIntent({ ...base, stagedCount: 0, intent: null });
+  assert.equal(noIntentNoStaged.allowed, true);
+  const readOnly = validateFinalIntent({ ...base, intent: { candidateTools: ['file.read'], confidence: 0.7 } });
+  assert.equal(readOnly.allowed, true);
+  assert.equal(validateFinalIntent({ ...base, submittedRevision: 4, intent }).allowed, true);
+});

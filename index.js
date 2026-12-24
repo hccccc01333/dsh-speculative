@@ -27,6 +27,7 @@ import { DshToolAdapter } from './src/execution/tool-adapter.ts';
 import { TransactionManager } from './src/execution/transaction.ts';
 import { taskIdFor } from './src/planning/planner.ts';
 import { buildDiagnostics } from './src/diagnostics.ts';
+import { validateFinalIntent } from './src/verification/final-intent.ts';
 
 export const name = 'dsh-speculative';
 export const inject = ['tools'];
@@ -36,6 +37,9 @@ const VERSION = readPackageVersion(new URL('./package.json', import.meta.url));
 const MAX_STREAM_ARGS = 32768;
 const MAX_STREAM_CALLS = 64;
 const MAX_STREAM_ATTEMPTS = 128;
+const FINAL_INTENT_CAPABILITIES = Object.freeze([
+  'workspace.resolve', 'files.list', 'git.log', 'file.read', 'files.search',
+]);
 
 function integer(value, fallback, min, max) {
   return Number.isInteger(value) && value >= min && value <= max ? value : fallback;
@@ -124,6 +128,7 @@ export function apply(ctx, rawConfig) {
   ctx.effect(() => () => planningRuntime.close());
   const transactions = new TransactionManager({ maxTransactions: config.maxDraftSessions * 2 });
   let dropPrefetchedCache = null;
+  const lastPlainRevision = new Map();
   const unsubscribeTransactions = interactionBus.subscribe((event) => {
     try {
       const payload = event.payload ?? {};
@@ -131,21 +136,40 @@ export function apply(ctx, rawConfig) {
         if (payload.phase === 'plain') {
           if (typeof payload.text === 'string' && payload.text.trim().length > 0) {
             dropPrefetchedCache?.(event.sessionId);
+            lastPlainRevision.set(event.sessionId, event.revision);
             transactions.begin({ sessionId: event.sessionId, revision: event.revision, taskIds: [] });
           } else {
             dropPrefetchedCache?.(event.sessionId);
+            lastPlainRevision.delete(event.sessionId);
             transactions.abortBySession(event.sessionId, 'empty-draft');
           }
         } else if (payload.rawPhase !== 'submitting' && payload.rawPhase !== 'sending') {
           dropPrefetchedCache?.(event.sessionId);
+          lastPlainRevision.delete(event.sessionId);
           transactions.abortBySession(event.sessionId, 'phase-busy');
         }
       } else if (event.type === 'draft.cancelled') {
         dropPrefetchedCache?.(event.sessionId);
+        lastPlainRevision.delete(event.sessionId);
         transactions.abortBySession(event.sessionId, 'draft-cancelled');
       } else if (event.type === 'draft.submitted') {
         const tx = transactions.openForSession(event.sessionId);
-        if (tx) transactions.validate(tx.id, { currentRevision: tx.revision, allowed: true });
+        if (tx) {
+          const verdict = validateFinalIntent({
+            transaction: tx,
+            expectedRevision: lastPlainRevision.get(event.sessionId) ?? tx.revision,
+            submittedRevision: event.revision,
+            intent: event.payload?.intent ?? null,
+            stagedCount: transactions.stagedResults(tx.id).length,
+            allowedCapabilities: FINAL_INTENT_CAPABILITIES,
+          });
+          if (verdict.allowed) {
+            transactions.validate(tx.id, { currentRevision: tx.revision, allowed: true });
+          } else {
+            dropPrefetchedCache?.(event.sessionId);
+            transactions.abort(tx.id, verdict.reason);
+          }
+        }
       }
     } catch {
       // Transaction bookkeeping must never alter draft, prefetch or tool behavior.
@@ -709,6 +733,7 @@ export function apply(ctx, rawConfig) {
     predictionRuntime?.clearSession(agent.id);
     planningRuntime.clearSession(agent.id);
     transactions.clearSession(agent.id);
+    lastPlainRevision.delete(agent.id);
     interactionLifecycle.onAgentDisposed(agent);
     interactionRevisions.clear(agent.id);
   });
