@@ -123,6 +123,14 @@ Tests in `test/tool-adapter.test.mjs` and `test/scheduler.test.mjs` cover defaul
 
 Tests in `test/transaction.test.mjs` cover staging/validation/commit exposure, superseding on new revisions, stale revision abort, rejected validation, explicit commit/abort, `registerTasks` and `openForSession`; `test/reuse.test.mjs` covers `dropPrefetched` scoping by agent/source; `test/wiring.test.mjs` verifies that a stored read prefetch stages one value into the open transaction. Final-intent validation is still `allowed:true`; true intent validation, the rollback table and write-side-effect isolation remain V0.5 work.
 
+### Adaptive utility, budget and bandit foundation (V0.8, standalone)
+
+- `src/learning/adaptive.ts` → `speculativeUtility({probability, valueMs, wasteMs, cost, penalty})` computes `p·V − (1−p)·W − C − Q` with probability clamped to `[0,1]` and non-negative cost terms. Safety/permission remain hard constraints outside this scalar.
+- `BudgetManager` tracks per-session `tokens/cost/calls/concurrent/depth/elapsedMs` against `maxTokens/maxCost/maxCalls/maxConcurrent/maxDepth/maxTimeMs`. `tryConsume` is atomic across all dimensions (failure leaves usage unchanged), `consume` throws `code:'BUDGET_EXCEEDED'`, `release` restores capacity, `remaining` reports leftover limits, `reset` clears a session.
+- `ContextualBandit` is a lightweight context-bucketed UCB1 chooser (arms default `A0..A5`, optional allowed subset, deterministic exploration/exploitation, normalized rewards, bounded contexts, per-arm stats). It is a lightweight alternative to LinUCB, not LinUCB itself.
+
+Tests in `test/adaptive.test.mjs` cover utility arithmetic/clamping, atomic budget enforcement/release/reset, and per-context bandit exploration/exploitation. These modules are not yet wired into prediction mode selection, token/cost accounting or automatic downgrade; that integration and real feedback evaluation remain V0.8 work.
+
 ### Client draft probe
 
 `client.js` registers a headless component in the `conversation.composer.dock` slot (`id: "dsh-speculative-draft"`, `order: 100`). It reads `draft`, `draftRev`, and `phase` from the composer's published input state through the slot's `useInput` hook and sends a same-origin `POST /api/speculative/draft` with:
@@ -427,7 +435,7 @@ Run one test file:
 node --test test/reuse.test.mjs
 ```
 
-The 0.1.0-dev suite contains 98 tests, including dedicated `fs-version` hit verification and `prefetch-race` provider-version/stat read-window race tests, `fs-identity` candidate-skip coverage, draft `stale-instance` ordering, per-session feedback isolation / `maxSessions` eviction / `delete` coverage, feedback weighting, the learned-threshold neutral/tighten/loosen and session-isolation formula test, the snapshot-dependent `minWeightedConfidence` prefetcher test, bounded `git.log` draft limit extraction and per-limit prefetch scheduling/allow-list assertions, git-log/git-reuse/git-prefetch, realpath containment, graph-redaction, store-freezing, bounded-digest, n-gram pruning, hard-cap, and Client stub-React rendering tests for the status indicator and dashboard. Validation on Node v24.19.0 ran the command above with **74 tests, 74 passed, 0 failed**. Tests use temporary directories and synthetic fixtures only. CI runs the same command on `ubuntu-latest` and `windows-latest` with Node 24. This is a test-suite result, not a performance benchmark. See [CONTRIBUTING.md](CONTRIBUTING.md) for change guidelines.
+The 0.1.0-dev suite contains 101 tests, including dedicated `fs-version` hit verification and `prefetch-race` provider-version/stat read-window race tests, `fs-identity` candidate-skip coverage, draft `stale-instance` ordering, per-session feedback isolation / `maxSessions` eviction / `delete` coverage, feedback weighting, the learned-threshold neutral/tighten/loosen and session-isolation formula test, the snapshot-dependent `minWeightedConfidence` prefetcher test, bounded `git.log` draft limit extraction and per-limit prefetch scheduling/allow-list assertions, git-log/git-reuse/git-prefetch, realpath containment, graph-redaction, store-freezing, bounded-digest, n-gram pruning, hard-cap, and Client stub-React rendering tests for the status indicator and dashboard. Validation on Node v24.19.0 ran the command above with **74 tests, 74 passed, 0 failed**. Tests use temporary directories and synthetic fixtures only. CI runs the same command on `ubuntu-latest` and `windows-latest` with Node 24. This is a test-suite result, not a performance benchmark. See [CONTRIBUTING.md](CONTRIBUTING.md) for change guidelines.
 
 ## Documentation
 
