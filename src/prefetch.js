@@ -47,6 +47,7 @@ function isInside(root, target) {
 
 export function createPrefetcher({
   tools,
+  adapter = null,
   getAgent,
   workingDirectory,
   recordResult,
@@ -253,9 +254,23 @@ export function createPrefetcher({
 
     let batch;
     try {
-      batch = await speculation.run({ agentId: agent.id, allows }, () =>
-        tools.execute({ calls, signal, maxParallelToolCalls: 1, agent }),
-      );
+      batch = await speculation.run({ agentId: agent.id, allows }, () => {
+        if (adapter) {
+          return (async () => {
+            const results = [];
+            for (const call of calls) {
+              const one = await adapter.execute(
+                { name: call.name, arguments: JSON.parse(call.arguments) },
+                signal,
+                { agent },
+              );
+              if (Array.isArray(one?.results)) results.push(...one.results);
+            }
+            return { results };
+          })();
+        }
+        return tools.execute({ calls, signal, maxParallelToolCalls: 1, agent });
+      });
     } catch (error) {
       report({
         event: 'prefetch',

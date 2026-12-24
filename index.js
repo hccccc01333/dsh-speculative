@@ -21,6 +21,8 @@ import { createToolInteractionObserver } from './src/interaction/tool-observer.t
 import { createInteractionLifecycleObservers } from './src/interaction/lifecycle-observer.ts';
 import { createPredictionRuntime } from './src/prediction/runtime.ts';
 import { createPlanningRuntime } from './src/planning/runtime.ts';
+import { ReadOnlyToolRegistry } from './src/execution/read-only-registry.ts';
+import { DshToolAdapter } from './src/execution/tool-adapter.ts';
 
 export const name = 'dsh-speculative';
 export const inject = ['tools'];
@@ -266,8 +268,15 @@ export function apply(ctx, rawConfig) {
   let prefetcher = null;
   let drafts = null;
   if (config.prefetchEnabled) {
+    const readOnlyRegistry = new ReadOnlyToolRegistry();
+    const readToolAdapter = new DshToolAdapter({
+      tools: ctx.tools,
+      registry: readOnlyRegistry,
+      environmentVersion: VERSION,
+    });
     prefetcher = createPrefetcher({
       tools: ctx.tools,
+      adapter: readToolAdapter,
       getAgent: (sessionId) => agents?.get?.(sessionId),
       workingDirectory,
       recordResult: service.recordResult,
@@ -283,6 +292,7 @@ export function apply(ctx, rawConfig) {
     if (config.sequenceEnabled) {
       sequencePrefetcher = createPrefetcher({
         tools: ctx.tools,
+        adapter: readToolAdapter,
         getAgent: (sessionId) => agents?.get?.(sessionId),
         workingDirectory,
         recordResult: service.recordResult,
@@ -299,6 +309,7 @@ export function apply(ctx, rawConfig) {
     if (config.streamPrefetchEnabled) {
       streamPrefetcher = createPrefetcher({
         tools: ctx.tools,
+        adapter: readToolAdapter,
         getAgent: (sessionId) => agents?.get?.(sessionId),
         workingDirectory,
         recordResult: service.recordResult,

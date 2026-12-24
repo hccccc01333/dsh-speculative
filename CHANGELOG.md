@@ -41,6 +41,10 @@ This changelog covers the current 0.1.0-dev development line and the earlier 0.2
 - `src/execution/scheduler.ts`: `AsyncScheduler` with bounded concurrency/queue/cost, priority ordering, per-job timeout, cancellation, cooperative preemption of lower-priority active work by higher-priority queued work, `drain` and counters.
 - `test/tool-adapter.test.mjs` + `test/scheduler.test.mjs`: registry policy/validation/denial, descriptor mapping, availability check, batch shape, unauthorized/abort rejection, version reporting; scheduler concurrency/cost caps, FIFO/priority order, preemption, timeout, cancellation, queue capacity and close. Remaining V0.4 gaps: wiring adapter/registry/scheduler into the live speculation guard and prefetch, expanding read-only execution beyond `read`/whitelisted git log, full cache-key/version coverage and the end-to-end V0.4 demo.
 
+### Integration: read prefetchers use the read-only adapter
+
+- `src/prefetch.js` accepts an optional `adapter`; when present, each speculative `read` call is executed through `DshToolAdapter.execute` inside the existing speculation scope instead of calling `tools.execute` directly. `index.js` builds `ReadOnlyToolRegistry` + `DshToolAdapter` and passes it to draft, sequence and stream prefetchers. Tests remain green (97) with the guarded batch semantics unchanged. The git-log prefetcher stays on its fixed-template whitelist; the scheduler is not yet wired into prefetch scheduling.
+
 ### Added: V0.5 speculative transaction foundation (standalone)
 
 - `src/execution/transaction.ts`: `TransactionManager` with `open/validating/committed/aborted` states; `begin` supersedes older open transactions per session; `stageResult` only while open and for declared task ids; `beginValidation`/`validate(context)`/`commit`; abort on revision mismatch or rejected validation; `abort`, `abortBySession`, `clearSession`, bounded retention, cloned staged/committed result reads and `stats()`.
