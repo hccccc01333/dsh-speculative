@@ -228,4 +228,41 @@ test('V0.4 demo: unsent draft prefetches a read through the scheduler; formal re
   }
   assert.equal(nativeGreps, 1, 'grep candidate should execute exactly once under speculation');
   assert.ok(thirdStats.transactions.staged >= 3, 'grep result should be staged in the open transaction');
+
+  // Submitting the same plain revision commits the transaction; only then does the staged grep result
+  // populate the short-lived exact-match cache. A formal simple grep({pattern}) is served without a native call.
+  const submitted = await draftRoute.fetch(new Request('http://localhost/api/speculative/draft', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      sessionId: 's1',
+      instanceId: 'tab',
+      revision: 3,
+      phase: 'plain',
+      rawPhase: 'submitting',
+      text: '搜索 TODO 标记',
+    }),
+  }));
+  assert.equal(submitted.status, 200);
+  let committedStats;
+  const commitStarted = Date.now();
+  while (Date.now() - commitStarted < 1000) {
+    committedStats = await (await statsRoute.fetch(new Request('http://localhost/api/speculative/stats'))).json();
+    if (committedStats.transactions.committed >= 1) break;
+    await sleep(5);
+  }
+  assert.ok(committedStats.transactions.committed >= 1, 'final intent submission should commit the transaction');
+  const nativeBeforeGrepFormal = nativeGreps;
+  const formalGrep = await tools.execute({
+    calls: [{ type: 'tool-call', id: 'formal-grep-1', name: 'grep', arguments: JSON.stringify({ pattern: 'TODO' }) }],
+    signal: new AbortController().signal,
+    agent: { id: 's1' },
+  });
+  const grepResult = formalGrep.results[0].result;
+  assert.equal(grepResult.isError, false);
+  assert.equal(grepResult.value.pattern, 'TODO');
+  assert.deepEqual(grepResult.value.matches, [{ file, line: 2, text: 'beta' }]);
+  assert.equal(nativeGreps, nativeBeforeGrepFormal, 'formal exact grep should reuse committed search result');
+  const afterGrepStats = await (await statsRoute.fetch(new Request('http://localhost/api/speculative/stats'))).json();
+  assert.ok(afterGrepStats.searchReuse.hits >= 1);
 });

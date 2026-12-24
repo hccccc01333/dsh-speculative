@@ -1,8 +1,13 @@
 # Changelog
 
-This changelog covers the current 0.2.0-dev development line (bumped from 0.1.0-dev) and the earlier 0.2.0 preview/prototype history. The earlier local `v1.0.0` tag was a prototype-scope milestone under a narrower scope; it did not satisfy the full V0.0–V1.0 implementation plan and is not claimed as final plan V1.0.
+This changelog covers the current 0.3.0-dev development line (bumped from 0.2.0-dev) and the earlier 0.2.0 preview/prototype history. The earlier local `v1.0.0` tag was a prototype-scope milestone under a narrower scope; it did not satisfy the full V0.0–V1.0 implementation plan and is not claimed as final plan V1.0.
 
-## 0.2.0-dev — V0.1 development line (unreleased)
+## 0.3.0-dev — development line (unreleased)
+
+### Changed: package version bumped to 0.3.0-dev
+
+- `package.json` version `0.2.0-dev` → `0.3.0-dev` (next development iteration). Runtime stats/client/diagnostics/tests/docs updated. This is a development-line bump only: V1.0 release gate remains NO-GO; package is unreleased and no V1.0 artifact is published.
+
 
 ### Changed: package version bumped to next development version
 
@@ -168,7 +173,7 @@ This changelog covers the current 0.2.0-dev development line (bumped from 0.1.0-
 
 - `readConfig` accepts `mcpReadOnlyTools` (string names matching `[A-Za-z0-9_.:-]{1,128}`, max 32, shell/write names filtered); `index.js` registers each as an explicit `ReadOnlyToolRegistry` policy (category `mcp`, risk 0.15, plain-object args). `stats.settings.mcpReadOnlyTools` exposes the sanitized list. `test/wiring.test.mjs` verifies filtering. Adapter-level guarded execution for explicitly registered MCP tools already covered by `test/tool-adapter.test.mjs`. Full suite **126 tests**. Still missing: automatic MCP candidate prediction/prefetch, real MCP server integration test, and result-versioned reuse for MCP.
 - `benchmarks/runner/cancellation.mjs` + `benchmarks/reports/cancellation-inprocess.json`: B07 cancellation protocol pilot runs 20 trace scenarios through the draft route. 20/20 observed transaction abort; cacheDropObserved 0/20 because cancellation was immediate before any stored prefetch entry. This does not verify `expectPrefetchedCacheDrop`, is not a latency pair and not live DSH evidence. Total catalog touched: 110/300 (90 paired + 20 cancellation protocol).
-- `research/v1-release-gate.md`: formal NO-GO release assessment. Records 127 tests pass locally, 90 paired pilot 90/90 success with formal-only median speedup 1.799× but cold no-overlap median ΔT −22.40 ms / coldNoOverlapSuccess 0/90, B07 20/20 abort + 8/8 stored prefetches evicted, 110/300 touched, 190 not executed, and missing V0.4–V0.9/live/CI/cost evidence. V1.0 is NOT released; package stays `0.2.0-dev`.
+- `research/v1-release-gate.md`: formal NO-GO release assessment. Records 127 tests pass locally, 90 paired pilot 90/90 success with formal-only median speedup 1.799× but cold no-overlap median ΔT −22.40 ms / coldNoOverlapSuccess 0/90, B07 20/20 abort + 8/8 stored prefetches evicted, 110/300 touched, 190 not executed, and missing V0.4–V0.9/live/CI/cost evidence. V1.0 is NOT released; package stays `0.3.0-dev`.
 - `test/git-prefetch-eviction.test.mjs`: unit-verifies git-reuse speculative entries are marked `source:'git'`, `ReuseStore.dropPrefetched(agent)` removes them (entries 1→0, staleDrops 1), while a formal git entry remains after dropPrefetched. Full suite **127 tests**. Still not exercised end-to-end in B07 cancellation runner because git prefetch is disabled there.
 
 - B07 cache-drop verification follow-up: `src/git-reuse.js` marks speculative command entries `source:'git'`; `index.js` `dropPrefetchedCache` drops both read prefetched entries and git command-prefetch entries. Cancellation runner waits for first prefetch stored+scheduler idle for the 4 `src/app.js` scenarios before cancelling: 20/20 abort observed, 4/4 eligible prefetch entries stored, **4/4 evicted**, overall cacheDropObserved 4/20; remaining 16 had no stored read prefetch. Git-prefetch eviction path coded but not exercised by cancellation runner (git prefetch disabled there). Still not a latency pair/live DSH evidence; 110/300 touched, 190 not executed.
@@ -188,6 +193,13 @@ This changelog covers the current 0.2.0-dev development line (bumped from 0.1.0-
 - `index.js` prediction `.then`: for each engine `grep` candidate with non-empty focused `pattern`, once per `session:revision:pattern`, runs `readToolAdapter.execute({name:"grep",arguments:{pattern}})` inside `speculation.run({agentId,allows: exec.name==="grep" && exec.arguments.pattern===pattern})`, scheduled background through the shared scheduler. Non-error results are staged into the open transaction only if its revision still matches the snapshot, with task id `taskIdFor("grep",{pattern})` and metadata `{kind:"files.search", pattern}`.
 - `index.js` draft.submitted now derives `stagedSearches` from staged results metadata and passes it to `validateFinalIntent`.
 - `test/v04-e2e.test.mjs` adds a third draft `搜索 TODO 标记`: asserts exactly one native grep under speculation with pattern TODO and staged count increases. Full suite **127 tests**. Still missing: formal grep calls do not consume staged/committed grep results, result projection/reuse, glob files.list git status/diff/show automatic execution, MCP automatic prefetch/reuse.
+
+### Added: committed grep result reuse and short-lived search cache
+
+- `src/execution/search-reuse.js`: bounded per-agent exact-match cache for simple `grep({pattern})` results, TTL 3000 ms / max 64 entries, cloned results, counters, `dropSession`/`expire`. Freshness is a bounded TTL heuristic, not a workspace-version guarantee.
+- `index.js`: automatic grep now stages the full tool result with `{kind:"files.search", pattern}` metadata; on allowed final-intent submission, committed search results populate `searchReuse`. A `tools/execute` wrapper serves only formal (non-speculative) `grep` calls whose arguments are exactly `{pattern}` and whose session/pattern hit is fresh; hits are audited with only a hashed target. `dropPrefetchedCache` clears search entries per session; `stats.searchReuse` exposed.
+- Fixed final-submission transaction handling: a `draft.changed` plain snapshot with `rawPhase:"submitting"/"sending"` on the same revision no longer supersedes the staged transaction it is about to submit; it preserves staged results so final-intent commit can consume them. Automatic grep/prefetch engine blocks also skip submitting/sending snapshots.
+- `test/v04-e2e.test.mjs`: after automatic grep staging, submitting revision 3 commits the transaction; formal `grep({pattern:"TODO"})` returns the committed matches with no extra native grep and `searchReuse.hits >= 1`. `test/search-reuse.test.mjs` covers exact args/agent matching, clone isolation, expiry and dropSession. Full suite **128 tests / 128 passed**. Still missing: workspace-version invalidation for search cache beyond TTL/session drop, glob/files.list/git status/diff/show, MCP automatic reuse, live DSH/model evidence.
 
 Known boundary in this slice: the published DSH `InputState` has no cursor or IME composition events, so `draft.composition.started/ended` are defined in the protocol but not emitted yet. `workspace.changed` remains reserved; no direct workspace-change hook was verified. All other plan V0.1–V1.0 items remain partial/planned as recorded in `research/` and `docs/ROADMAP.md`.
 

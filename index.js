@@ -8,6 +8,7 @@ import { ToolNgramPredictor, tokenFromToolResult } from './src/sequence-predicto
 import { DraftStore } from './src/draft-store.js';
 import { createDraftIngress } from './src/draft-ingress.js';
 import { createPrefetcher, createSpeculationGuard, speculation } from './src/prefetch.js';
+import { createSearchReuseCache } from './src/execution/search-reuse.js';
 import { deriveHistoryCandidates } from './src/intent-rules.js';
 import { sha256Text } from './src/hash.js';
 import { filePathFromArguments } from './src/stream-args.js';
@@ -139,6 +140,7 @@ export function apply(ctx, rawConfig) {
   const planningRuntime = createPlanningRuntime({ maxSessions: config.maxDraftSessions });
   ctx.effect(() => () => planningRuntime.close());
   const transactions = new TransactionManager({ maxTransactions: config.maxDraftSessions * 2 });
+  const searchReuse = createSearchReuseCache({ ttlMs: 3000, maxEntries: 64 });
   let dropPrefetchedCache = null;
   const lastPlainRevision = new Map();
   const unsubscribeTransactions = interactionBus.subscribe((event) => {
@@ -147,9 +149,17 @@ export function apply(ctx, rawConfig) {
       if (event.type === 'draft.changed') {
         if (payload.phase === 'plain') {
           if (typeof payload.text === 'string' && payload.text.trim().length > 0) {
-            dropPrefetchedCache?.(event.sessionId);
-            lastPlainRevision.set(event.sessionId, event.revision);
-            transactions.begin({ sessionId: event.sessionId, revision: event.revision, taskIds: [] });
+            const existing = transactions.openForSession(event.sessionId);
+            const submittingSameRevision = (payload.rawPhase === 'submitting' || payload.rawPhase === 'sending')
+              && existing && existing.revision === event.revision;
+            if (submittingSameRevision) {
+              // A rawPhase transition on the same final revision must not supersede the staged results it is about to submit.
+              lastPlainRevision.set(event.sessionId, event.revision);
+            } else {
+              dropPrefetchedCache?.(event.sessionId);
+              lastPlainRevision.set(event.sessionId, event.revision);
+              transactions.begin({ sessionId: event.sessionId, revision: event.revision, taskIds: [] });
+            }
           } else {
             dropPrefetchedCache?.(event.sessionId);
             lastPlainRevision.delete(event.sessionId);
@@ -208,6 +218,12 @@ export function apply(ctx, rawConfig) {
           });
           if (verdict.allowed) {
             transactions.validate(tx.id, { currentRevision: tx.revision, allowed: true });
+            for (const committed of transactions.committedResults(tx.id)) {
+              const meta = committed.meta && typeof committed.meta === 'object' ? committed.meta : null;
+              if (meta?.kind === 'files.search' && typeof meta.pattern === 'string' && committed.value?.isError === false) {
+                searchReuse.remember(event.sessionId, meta.pattern, committed.value);
+              }
+            }
           } else {
             if (rollbackAction('final-intent-mismatch').dropPrefetchedCache) dropPrefetchedCache?.(event.sessionId);
             transactions.abort(tx.id, verdict.reason);
@@ -396,11 +412,32 @@ export function apply(ctx, rawConfig) {
     } catch {
       // Cache invalidation must never affect draft lifecycle handling.
     }
+    try {
+      searchReuse.dropSession(sessionId);
+    } catch {
+      // Search cache invalidation is best-effort.
+    }
     return dropped;
   };
 
   prefetchScheduler = new AsyncScheduler({ maxConcurrent: Math.max(2, config.maxPrefetch), maxQueued: 64 });
   ctx.effect(() => () => prefetchScheduler?.close('plugin disposed', { abortActive: false }));
+  ctx.on('tools/execute', (exec, next) => {
+    if (!exec || exec.name !== 'grep' || exec.host !== undefined) return next();
+    if (exec.definition?.name !== 'grep' || speculation.getStore()) return next();
+    let args = exec.arguments;
+    if (typeof args === 'string') {
+      try {
+        args = JSON.parse(args);
+      } catch {
+        return next();
+      }
+    }
+    const hit = searchReuse.lookup(exec.agent?.id, args);
+    if (!hit) return next();
+    audit({ event: 'search-hit', target: sha256Text(String(args.pattern ?? '')).slice(0, 12) });
+    return hit;
+  });
   ctx.on('tools/execute', createScheduledToolExecutor({ scheduler: prefetchScheduler, priority: 'foreground' }));
   ctx.on('tools/execute', (exec, next) => service.handle(exec, next));
 
@@ -745,7 +782,8 @@ export function apply(ctx, rawConfig) {
               }
               if (prefetcher && drafts && typeof drafts.get === 'function') {
                 const current = drafts.get(snapshot.sessionId);
-                if (current && current.revision === snapshot.revision && current.phase === 'plain') {
+                if (current && current.revision === snapshot.revision && current.phase === 'plain'
+                  && snapshot.rawPhase !== 'submitting' && snapshot.rawPhase !== 'sending') {
                   const seen = new Set(
                     (candidates ?? [])
                       .map((candidate) => candidate?.arguments?.path)
@@ -771,7 +809,8 @@ export function apply(ctx, rawConfig) {
               }
               if (readToolAdapter && drafts && typeof drafts.get === 'function') {
                 const current = drafts.get(snapshot.sessionId);
-                if (current && current.revision === snapshot.revision && current.phase === 'plain') {
+                if (current && current.revision === snapshot.revision && current.phase === 'plain'
+                  && snapshot.rawPhase !== 'submitting' && snapshot.rawPhase !== 'sending') {
                   for (const predicted of results) {
                     if (predicted.toolName !== 'grep') continue;
                     const pattern = typeof predicted.arguments?.pattern === 'string' ? predicted.arguments.pattern.trim() : '';
@@ -801,7 +840,7 @@ export function apply(ctx, rawConfig) {
                         if (!tx || tx.revision !== revision) return;
                         const taskId = taskIdFor('grep', { pattern });
                         transactions.registerTasks(tx.id, [taskId]);
-                        transactions.stageResult(tx.id, taskId, result.value ?? result, { kind: 'files.search', pattern });
+                        transactions.stageResult(tx.id, taskId, result, { kind: 'files.search', pattern });
                       } catch {
                         // Search speculation is best-effort and never affects the draft or formal calls.
                       } finally {
@@ -886,6 +925,7 @@ export function apply(ctx, rawConfig) {
         }
       },
       reuse: service.stats(),
+      searchReuse: searchReuse.stats(),
       draft: { sessions: drafts ? drafts.size() : 0 },
       history: { sessions: history.size() },
       sequence: { sessions: sequence.size() },

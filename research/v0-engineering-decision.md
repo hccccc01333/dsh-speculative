@@ -7,7 +7,7 @@ Date: 2026-12-24
 The repository is not an empty starting point. It already contains a working prototype that reached a local `1.0.0` tag under an earlier, narrower scope:
 
 - `index.js` / `client.js` / `src/*.js`: JavaScript ESM Host + Client bundle (`@local/dsh-speculative`), 25 configuration keys.
-- `test/*.test.mjs`: 127 passing tests on Node v24.19.0.
+- `test/*.test.mjs`: 128 passing tests on Node v24.19.0.
 - `bench/run.mjs`, `bench/policy.mjs`, `docs/BENCHMARKS.md`, `docs/POLICY_EVAL.md`: local microbenchmarks and a deterministic synthetic policy evaluation.
 - `docs/`, `README.md`, `CHANGELOG.md`, `SECURITY.md`, `CONTRIBUTING.md`, `RELEASE_CHECKLIST.md`: release documentation.
 - `.github/workflows/ci.yml`: Ubuntu/Windows Node 24 workflow configured, not yet exercised on GitHub.
@@ -44,7 +44,7 @@ This is a concrete environment blocker in the installed DSH runtime, not a TypeS
 
 Verification:
 
-- `node --test "test/*.test.mjs"` → 127 tests, 127 passed, 0 failed. `wiring.test.mjs` compares `stats.version` with `package.json`, so the TS helper is exercised.
+- `node --test "test/*.test.mjs"` → 128 tests, 128 passed, 0 failed. `wiring.test.mjs` compares `stats.version` with `package.json`, so the TS helper is exercised.
 - `plugin_manager set_plugin(target: include:dsh-speculative, enabled: true)` → `changed: false`, `application: applied`, `warnings: []` after the TS import was added and after the file was renamed to `src/package-version.ts`.
 - Live audit: reading `src/package-version.ts` produced `stream`, `store`, and `prefetch stored` audit entries; earlier hit entries with `"verifiedBy":"fs"` confirm the reloaded plugin is serving requests.
 
@@ -55,7 +55,7 @@ Decision for V0.0 (Host TypeScript route accepted):
 3. **The browser Client remains JavaScript (`client.js`)** until a reproducible browser build/serving route exists. Do not assume native type stripping applies to the DSH Web Client.
 4. Avoid non-erasable TypeScript constructs (enums, namespaces with runtime code, parameter properties) unless a build compiler is later introduced. Static type-checking is desirable but not configured; `tsconfig.json` is intentionally deferred until the type-checking toolchain is selected.
 5. Fresh `plugin_manager install_bundle` for the disposable `.ts`-entry POC remains blocked by the missing pnpm path; this is an environment packaging issue, not a TS loader failure. The existing linked bundle reload proves the Host TS execution path in DSH.
-6. Any future migration must preserve the existing 127-test behavior and the live-verified DSH slot/tool contracts in `research/dsh-interface-matrix.md`.
+6. Any future migration must preserve the existing 128-test behavior and the live-verified DSH slot/tool contracts in `research/dsh-interface-matrix.md`.
 
 ## Planned directory mapping (current → new plan)
 
@@ -64,7 +64,7 @@ Decision for V0.0 (Host TypeScript route accepted):
 | `src/index.ts`, `src/interaction/`, `prediction/`, `planning/`, `execution/`, `verification/`, `learning/`, `storage/`, `adapters/dsh/`, `ui/` | Flat JS modules under `src/`; first Host TS module `src/package-version.ts`; root `index.js`/`client.js` | Host TS route proven via native type stripping; staged migration ongoing; no empty placeholder directories created |
 | `research/papers.md`, `upstream-manifest.yaml`, `implementation-mapping.md`, `license-audit.md` | `research/` created in V0.0; manifest/license in progress; this file and POC report | `papers.md` mapping can be added after manifest verification |
 | `benchmarks/datasets/`, `traces/`, `runner/`, `reports/` | `bench/` with local microbenchmarks and synthetic policy evaluation | 300-scenario benchmark library is not built yet; existing benches are not a substitute |
-| `tests/unit/`, `integration/`, `replay/`, `security/`, `compatibility/` | `test/*.test.mjs` (127 tests) | Suite maps loosely to unit/integration/security; replay/compatibility buckets need expansion |
+| `tests/unit/`, `integration/`, `replay/`, `security/`, `compatibility/` | `test/*.test.mjs` (128 tests) | Suite maps loosely to unit/integration/security; replay/compatibility buckets need expansion |
 | `docs/architecture.md`, `installation.md`, `configuration.md`, `security.md`, `development.md` | `docs/ARCHITECTURE.md`, `DETAIL.md`, `ROADMAP.md`, `BENCHMARKS.md`, `POLICY_EVAL.md`, `README.md`, `SECURITY.md`, `CONTRIBUTING.md` | Existing docs are the baseline; new plan naming can be mapped without duplicating content |
 | `scripts/` | absent | Add only when a real script is needed |
 | `package.json`, `tsconfig.json` | `package.json` exists; no `tsconfig.json` yet | `tsconfig.json` should be added only together with the TypeScript toolchain decision, not as an empty placeholder |
