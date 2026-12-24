@@ -258,13 +258,17 @@ export function createPrefetcher({
       batch = await speculation.run({ agentId: agent.id, allows }, () => {
         if (adapter) {
           return (async () => {
+            const batches = await Promise.all(
+              calls.map((call) =>
+                adapter.execute(
+                  { name: call.name, arguments: JSON.parse(call.arguments) },
+                  signal,
+                  { agent },
+                ),
+              ),
+            );
             const results = [];
-            for (const call of calls) {
-              const one = await adapter.execute(
-                { name: call.name, arguments: JSON.parse(call.arguments) },
-                signal,
-                { agent },
-              );
+            for (const one of batches) {
               if (Array.isArray(one?.results)) results.push(...one.results);
             }
             return { results };

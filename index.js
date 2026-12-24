@@ -442,6 +442,7 @@ export function apply(ctx, rawConfig) {
     if (config.gitPrefetchEnabled) {
       gitPrefetcher = createGitPrefetcher({
         tools: ctx.tools,
+        scheduler: prefetchScheduler,
         getAgent: (sessionId) => agents?.get?.(sessionId),
         workingDirectory,
         audit: (event) => audit({ ...event, source: 'git' }),

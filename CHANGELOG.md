@@ -14,7 +14,7 @@ This changelog covers the current 0.1.0-dev development line and the earlier 0.2
 - `src/interaction/tool-observer.ts`: `tools/execute` waterfall observer registered before the cache wrappers; emits `tool.started`/`tool.finished` for formal non-speculative calls only (tool name, optional call id, latest interaction revision, ok/error status) and never changes the tool result.
 - `src/interaction/lifecycle-observer.ts`: maps verified public lifecycle events — `session/created`/`session/disposed` → `session.changed({change})`, `agent/status` running → `agent.started`, idle → `agent.finished`; suppresses duplicate statuses and clears the per-agent tracker on disposal.
 - `index.js` wires the revision manager through the draft `onSnapshot` path, exposes aggregate `interaction: { sessions, events }` in stats, and clears that session's interaction state on `agent/disposed`.
-- Tests: `test/interaction.test.mjs` covers event bus bounds/isolation, parser outputs, revision/stale/cancel/submission behavior, tool observer success/error/speculation skip, and eviction/clear; `test/draft.test.mjs` covers `rawPhase` transitions; `test/wiring.test.mjs` checks interaction stats. Full suite: **123 tests, 123 passed** on Node v24.19.0.
+- Tests: `test/interaction.test.mjs` covers event bus bounds/isolation, parser outputs, revision/stale/cancel/submission behavior, tool observer success/error/speculation skip, and eviction/clear; `test/draft.test.mjs` covers `rawPhase` transitions; `test/wiring.test.mjs` checks interaction stats. Full suite: **125 tests, 125 passed** on Node v24.19.0.
 
 ### Added: V0.2 prediction foundations (standalone modules, not yet wired into production prefetch)
 
@@ -97,6 +97,11 @@ This changelog covers the current 0.1.0-dev development line and the earlier 0.2
 
 - `index.js` stats route adds sanitized `settings` (feature switches, draft/prefetch limits, adaptive budget constants; no audit path).
 - `client.js` dashboard adds Prediction & adaptive control table, Planning/scheduler/transactions table, and a separate `SettingsPrototype` React component (conservative/balanced/aggressive modes, concurrency input, network/extra-model/local-learning toggles, preview-only JSON and Copy JSON via `navigator.clipboard`). It does not persist or modify DSH settings. `test/wiring.test.mjs`/`test/client.test.mjs` cover sanitized settings and new headings; full suite **123 tests**. Live browser click/copy verification and historical charts remain open.
+
+### Integration: git prefetch on shared scheduler; parallel independent read prefetch
+
+- `src/git-prefetch.js` accepts optional `scheduler`; speculative git-log prefetch is queued at background priority, creates its fixed-template `pwsh` speculation scope inside the job, combines external/job abort signals, and classifies preemption as cancelled. `index.js` passes the shared scheduler. `test/git-prefetch.test.mjs` verifies speculation context and scheduler counters.
+- `src/prefetch.js` adapter path dispatches independent read targets via `Promise.all` under the shared scheduler concurrency limit. `test/prefetch.test.mjs` verifies two adapter-backed reads overlap (`maxActive===2`) and both store results. Full suite **125 tests**. Still open: grep/glob automatic prefetch/planning, non-read MCP/git tools execution, true live UI/model transcript.
 
 ### Added: V1.0 benchmark scenario library foundation
 

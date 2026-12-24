@@ -331,3 +331,46 @@ test('a prefetched read is served to a later narrower model read', async (t) => 
   assert.deepEqual(result.value.lines.map((line) => line.number), [2, 3]);
   assert.equal(store.stats().rangeHits, 1);
 });
+
+test('adapter-backed read prefetch executes independent targets in parallel', async (t) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'dsh-parallel-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  await mkdir(path.join(dir, 'src'), { recursive: true });
+  const first = path.join(dir, 'src', 'a.js');
+  const second = path.join(dir, 'src', 'b.js');
+  await writeFile(first, 'a\nb');
+  await writeFile(second, 'a\nb');
+  let active = 0;
+  let maxActive = 0;
+  const stored = [];
+  const adapter = {
+    async execute(request) {
+      active += 1;
+      maxActive = Math.max(maxActive, active);
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      active -= 1;
+      return { results: [{ callId: 'x', result: { isError: false, value: readValue(request.arguments.file_path) } }] };
+    },
+  };
+  const prefetcher = createPrefetcher({
+    tools: { get: () => definition },
+    adapter,
+    getAgent: () => ({ id: 's1' }),
+    workingDirectory: { ensure: async () => dir },
+    recordResult: async (record) => { stored.push(record); return true; },
+    audit: () => {},
+    maxPerDraft: 2,
+    timeoutMs: 1000,
+  });
+  prefetcher.schedule(
+    { sessionId: 's1', revision: 1, instanceId: 'tab' },
+    [
+      { id: 'file.read', capability: 'file.read', arguments: { path: 'src/a.js' }, confidence: 0.7 },
+      { id: 'file.read', capability: 'file.read', arguments: { path: 'src/b.js' }, confidence: 0.6 },
+    ],
+  );
+  await waitFor(() => stored.length === 2);
+  assert.equal(maxActive, 2);
+  assert.equal(prefetcher.stats().stored, 2);
+  assert.deepEqual(stored.map((item) => item.args.file_path).sort(), [first, second].sort());
+});

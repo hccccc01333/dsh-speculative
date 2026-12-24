@@ -4,6 +4,7 @@ import { sha256Text } from './hash.js';
 
 export function createGitPrefetcher({
   tools,
+  scheduler = null,
   getAgent,
   workingDirectory,
   audit = () => {},
@@ -121,19 +122,32 @@ export function createGitPrefetcher({
     };
     let batch;
     try {
-      batch = await speculation.run(
-        {
-          agentId: agent.id,
-          allows: (exec) =>
-            exec.name === 'pwsh' &&
-            planPwshGitLog(exec.arguments, cwd)?.plan.key === allowedPlan.plan.key,
-        },
-        () => tools.execute({ calls: [call], signal, agent }),
-      );
+      const scope = {
+        agentId: agent.id,
+        allows: (exec) =>
+          exec.name === 'pwsh' &&
+          planPwshGitLog(exec.arguments, cwd)?.plan.key === allowedPlan.plan.key,
+      };
+      const run = (runSignal) =>
+        speculation.run(scope, () => tools.execute({ calls: [call], signal: runSignal, agent }));
+      batch = scheduler
+        ? await scheduler.submit({
+            priority: 'background',
+            run: (jobSignal) => {
+              if (signal.aborted) throw new Error('tool execution aborted');
+              const combined = typeof AbortSignal.any === 'function'
+                ? AbortSignal.any([signal, jobSignal])
+                : signal;
+              return run(combined);
+            },
+          })
+        : await run(signal);
     } catch (error) {
+      const interrupted = signal.aborted
+        || (typeof error?.message === 'string' && /preempted|cancelled|aborted/i.test(error.message));
       report({
         event: 'git-prefetch',
-        outcome: signal.aborted ? 'cancelled' : 'error',
+        outcome: interrupted ? 'cancelled' : 'error',
         reason: error?.name ?? 'error',
         target: target(),
         ms: now() - startedAt,

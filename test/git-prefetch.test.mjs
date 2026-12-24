@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createGitPrefetcher } from '../src/git-prefetch.js';
 import { speculation } from '../src/prefetch.js';
+import { AsyncScheduler } from '../src/execution/scheduler.ts';
 
 const definition = {
   name: 'pwsh',
@@ -105,4 +106,60 @@ test('git.log candidates prefetch through pwsh without log or toolStep', async (
   assert.equal(activeFive.allows({ name: 'pwsh', arguments: { command: 'git log --oneline -5' } }), true);
   assert.equal(activeFive.allows({ name: 'pwsh', arguments: { command: 'git log --oneline -20' } }), false);
   assert.equal(prefetcher.stats().ok, 2);
+});
+
+test('git prefetch can run on the shared background scheduler with speculation preserved', async (t) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'dsh-git-sched-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const scheduler = new AsyncScheduler({ maxConcurrent: 2 });
+  let storeSeen = null;
+  const tools = {
+    get(name) {
+      return name === 'pwsh' ? definition : undefined;
+    },
+    async execute(input) {
+      storeSeen = speculation.getStore();
+      return {
+        results: input.calls.map((call) => ({
+          callId: call.id,
+          result: {
+            isError: false,
+            value: {
+              kind: 'foreground',
+              cwd: dir,
+              exitCode: 0,
+              signal: null,
+              timedOut: false,
+              aborted: false,
+              timeoutMs: 3000,
+              stdout: { text: 'abc\n', truncated: false },
+              stderr: { text: '', truncated: false },
+            },
+          },
+        })),
+        additionalContexts: [],
+        concluded: false,
+      };
+    },
+  };
+  const audit = [];
+  const prefetcher = createGitPrefetcher({
+    tools,
+    scheduler,
+    getAgent: () => ({ id: 's1' }),
+    workingDirectory: { ensure: async () => dir },
+    audit: (event) => audit.push(event),
+    timeoutMs: 1000,
+    gitHeadFn: async () => 'a'.repeat(40),
+  });
+  prefetcher.schedule(
+    { sessionId: 's1', revision: 1, instanceId: 'tab' },
+    [{ id: 'git.log', capability: 'git.log', arguments: { limit: 20 }, confidence: 0.65 }],
+  );
+  await waitFor(() => audit.some((event) => event.outcome === 'ok'));
+  assert.equal(audit.find((event) => event.outcome === 'ok').outcome, 'ok');
+  assert.equal(storeSeen?.agentId, 's1');
+  assert.equal(storeSeen?.allows({ name: 'pwsh', arguments: { command: 'git log -20 --oneline' } }), true);
+  assert.equal(scheduler.stats().submitted, 1);
+  assert.equal(scheduler.stats().completed, 1);
 });
