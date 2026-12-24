@@ -314,6 +314,7 @@ async function main() {
         baselineMs,
         speculativeMs,
         prefetchMs,
+        coldSpeculativeMs: prefetchMs + speculativeMs,
         prefetchNativeCalls: nativeBeforeFormal - nativeBeforePrefetch,
         extraNativeFormalCalls: nativeCalls - nativeBeforeFormal,
         extraNativeFormalReads: isGit ? 0 : nativeCalls - nativeBeforeFormal,
@@ -331,6 +332,8 @@ async function main() {
     const successful = executed.filter((row) => row.ok);
     const deltas = successful.map((row) => row.baselineMs - row.speculativeMs);
     const speedups = successful.map((row) => row.baselineMs / row.speculativeMs);
+    const coldDeltas = successful.map((row) => row.baselineMs - row.coldSpeculativeMs);
+    const coldSpeedups = successful.map((row) => row.baselineMs / row.coldSpeculativeMs);
     const skipped = scenarios.filter((scenario) => !SUPPORTED_SUITES.has(scenario.suite));
     const bySuite = {};
     for (const suite of [...new Set(rows.map((row) => row.suite))]) {
@@ -363,6 +366,10 @@ async function main() {
         prefetchToStoredMs: summarize(successful.map((row) => row.prefetchMs)),
         deltaFormalMs: summarize(deltas),
         speedup: summarize(speedups),
+        coldSpeculativeMs: summarize(successful.map((row) => row.coldSpeculativeMs)),
+        coldDeltaMs: summarize(coldDeltas),
+        coldSpeedup: summarize(coldSpeedups),
+        coldNoOverlapSuccess: successful.filter((row) => row.baselineMs >= row.coldSpeculativeMs).length / Math.max(1, successful.length),
         taskSuccess: successful.length / Math.max(1, executed.length),
         extraNativeFormalReads: successful.reduce((sum, row) => sum + row.extraNativeFormalReads, 0),
         extraNativeFormalCalls: successful.reduce((sum, row) => sum + row.extraNativeFormalCalls, 0),
