@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { PlanCoordinator, planTasksFromCandidates, taskIdFor } from '../src/planning/planner.ts';
+import { createPlanningRuntime } from '../src/planning/runtime.ts';
 
 function candidate(toolName, args, source = 'rule', extra = {}) {
   return {
@@ -89,4 +90,37 @@ test('plan coordinator prepares ready nodes, completes dependencies and invalida
   assert.deepEqual(cancelled.ready, []);
   assert.equal(cancelled.counts.cancelled, 1);
   assert.equal(cancelled.counts.done, 2);
+});
+
+test('planning runtime isolates sessions, ignores stale revisions, aggregates and clears', () => {
+  const runtime = createPlanningRuntime({ maxSessions: 1, maxRiskLevel: 0.3 });
+  const rootId = taskIdFor('workspace.resolve', {});
+  const listId = taskIdFor('files.list', {});
+  const first = runtime.prepare('s1', 1, [candidate('workspace.resolve', {}), candidate('files.list', {})]);
+  assert.ok(first);
+  assert.deepEqual(first.ready.map((node) => node.id), [rootId]);
+  let stats = runtime.stats();
+  assert.equal(stats.sessions, 1);
+  assert.equal(stats.tasks, 2);
+  assert.equal(stats.ready, 1);
+  assert.equal(stats.revisions, 1);
+
+  assert.equal(runtime.prepare('s1', 0, [candidate('workspace.resolve', {})]), null);
+  const second = runtime.prepare('s1', 2, [candidate('workspace.resolve', {})]);
+  assert.ok(second);
+  assert.deepEqual(second.diff.removedNodes.map((node) => node.id), [listId]);
+  stats = runtime.stats();
+  assert.equal(stats.tasks, 1);
+  assert.equal(stats.ready, 1);
+  assert.equal(stats.revisions, 2);
+
+  assert.ok(runtime.prepare('s2', 1, [candidate('workspace.resolve', {})]));
+  stats = runtime.stats();
+  assert.equal(stats.sessions, 1);
+  assert.equal(stats.tasks, 1);
+  runtime.clearSession('s2');
+  stats = runtime.stats();
+  assert.equal(stats.sessions, 0);
+  assert.equal(stats.tasks, 0);
+  runtime.close();
 });

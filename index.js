@@ -20,6 +20,7 @@ import { InteractionRevisionManager } from './src/interaction/revision-manager.t
 import { createToolInteractionObserver } from './src/interaction/tool-observer.ts';
 import { createInteractionLifecycleObservers } from './src/interaction/lifecycle-observer.ts';
 import { createPredictionRuntime } from './src/prediction/runtime.ts';
+import { createPlanningRuntime } from './src/planning/runtime.ts';
 
 export const name = 'dsh-speculative';
 export const inject = ['tools'];
@@ -113,6 +114,8 @@ export function apply(ctx, rawConfig) {
     bus: interactionBus,
     revisions: interactionRevisions,
   });
+  const planningRuntime = createPlanningRuntime({ maxSessions: config.maxDraftSessions });
+  ctx.effect(() => () => planningRuntime.close());
   ctx.on('session/created', (session) => interactionLifecycle.onSession(session, 'created'));
   ctx.on('session/disposed', (session) => interactionLifecycle.onSession(session, 'disposed'));
   ctx.on('agent/status', (payload) => interactionLifecycle.onAgentStatus(payload));
@@ -497,6 +500,8 @@ export function apply(ctx, rawConfig) {
             sessionId: snapshot.sessionId,
             revision: snapshot.revision,
             text: snapshot.text
+          }).then((results) => {
+            if (results.length > 0) planningRuntime.prepare(snapshot.sessionId, snapshot.revision, results);
           }).catch(() => {});
         }
         if (snapshot.phase === 'plain' && candidates.length > 0) {
@@ -555,6 +560,7 @@ export function apply(ctx, rawConfig) {
       sequence: { sessions: sequence.size() },
       interaction: { sessions: interactionRevisions.size(), events: interactionBus.count() },
       prediction: predictionRuntime ? predictionRuntime.stats() : null,
+      planning: planningRuntime.stats(),
       feedback: feedback.stats(),
       prefetch: prefetcher ? prefetcher.stats() : null,
       sequencePrefetch: sequencePrefetcher ? sequencePrefetcher.stats() : null,
@@ -589,6 +595,7 @@ export function apply(ctx, rawConfig) {
     commandStore?.dropAgent(agent.id);
     feedback.delete(agent.id);
     predictionRuntime?.clearSession(agent.id);
+    planningRuntime.clearSession(agent.id);
     interactionLifecycle.onAgentDisposed(agent);
     interactionRevisions.clear(agent.id);
   });
