@@ -146,6 +146,14 @@ Tests in `test/trajectory.test.mjs` cover chain prediction, first-step-only exec
 
 Tests in `test/interaction.test.mjs` cover model start/end metadata, chunk exclusion and invalid frames. The bus is not yet a full V0.6 scheduler: inference-time tool prediction, independent tool parallelism, interactive preemption priority and cross-turn prediction remain incomplete.
 
+### Native UI and diagnostics (V0.9, partial)
+
+- `src/diagnostics.ts`: `buildDiagnostics({stats, pluginVersion, generatedAt?, nodeVersion?, platform?, arch?})` builds a versioned aggregate-only snapshot with runtime metadata, feature flags, stats and a privacy note. It recursively drops known sensitive keys (`file`, `filePath`, `path`, `text`, `draft`, `payload`, `arguments`, `args`, `sessionId`, `value`, `secret`, `content`) and reports `dshVersion: 'not-collected'` rather than inventing one.
+- `index.js` registers `GET /api/speculative/diagnostics` (same-origin, `Cache-Control: no-store`) alongside the draft and stats routes.
+- `client.js`: the Plugins dashboard header now has a **Download diagnostics** link (`download="dsh-speculative-diagnostics.json"`). The composer status indicator appends `· prepared N` when `stats.planning.ready > 0`, while preserving the existing `Speculative · reuse N · prefetched M` text when no task is ready.
+
+Tests in `test/diagnostics.test.mjs`, `test/wiring.test.mjs` and `test/client.test.mjs` cover recursive redaction, route registration/response, and UI link rendering. Still missing in V0.9: interactive settings panel (conservative/balanced/aggressive, copyable JSON), performance history/charts, detailed prepared/running task breakdown, and a full diagnostics export workflow from real user sessions.
+
 ### Client draft probe
 
 `client.js` registers a headless component in the `conversation.composer.dock` slot (`id: "dsh-speculative-draft"`, `order: 100`). It reads `draft`, `draftRev`, and `phase` from the composer's published input state through the slot's `useInput` hook and sends a same-origin `POST /api/speculative/draft` with:
@@ -450,7 +458,7 @@ Run one test file:
 node --test test/reuse.test.mjs
 ```
 
-The 0.1.0-dev suite contains 105 tests, including dedicated `fs-version` hit verification and `prefetch-race` provider-version/stat read-window race tests, `fs-identity` candidate-skip coverage, draft `stale-instance` ordering, per-session feedback isolation / `maxSessions` eviction / `delete` coverage, feedback weighting, the learned-threshold neutral/tighten/loosen and session-isolation formula test, the snapshot-dependent `minWeightedConfidence` prefetcher test, bounded `git.log` draft limit extraction and per-limit prefetch scheduling/allow-list assertions, git-log/git-reuse/git-prefetch, realpath containment, graph-redaction, store-freezing, bounded-digest, n-gram pruning, hard-cap, and Client stub-React rendering tests for the status indicator and dashboard. Validation on Node v24.19.0 ran the command above with **74 tests, 74 passed, 0 failed**. Tests use temporary directories and synthetic fixtures only. CI runs the same command on `ubuntu-latest` and `windows-latest` with Node 24. This is a test-suite result, not a performance benchmark. See [CONTRIBUTING.md](CONTRIBUTING.md) for change guidelines.
+The 0.1.0-dev suite contains 107 tests, including dedicated `fs-version` hit verification and `prefetch-race` provider-version/stat read-window race tests, `fs-identity` candidate-skip coverage, draft `stale-instance` ordering, per-session feedback isolation / `maxSessions` eviction / `delete` coverage, feedback weighting, the learned-threshold neutral/tighten/loosen and session-isolation formula test, the snapshot-dependent `minWeightedConfidence` prefetcher test, bounded `git.log` draft limit extraction and per-limit prefetch scheduling/allow-list assertions, git-log/git-reuse/git-prefetch, realpath containment, graph-redaction, store-freezing, bounded-digest, n-gram pruning, hard-cap, and Client stub-React rendering tests for the status indicator and dashboard. Validation on Node v24.19.0 ran the command above with **74 tests, 74 passed, 0 failed**. Tests use temporary directories and synthetic fixtures only. CI runs the same command on `ubuntu-latest` and `windows-latest` with Node 24. This is a test-suite result, not a performance benchmark. See [CONTRIBUTING.md](CONTRIBUTING.md) for change guidelines.
 
 ## Documentation
 

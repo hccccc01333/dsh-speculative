@@ -91,13 +91,16 @@ test('plugin wires reuse, draft route and read-only prefetch together', async (t
   assert.equal(pre[0].options?.prepend, true);
   assert.equal(approval?.length, 1);
   assert.equal(approval[0].options?.prepend, true);
-  assert.equal(routes.length, 2);
+  assert.equal(routes.length, 3);
   const draftRoute = routes.find((route) => route.path === '/api/speculative/draft');
   const statsRoute = routes.find((route) => route.path === '/api/speculative/stats');
+  const diagnosticsRoute = routes.find((route) => route.path === '/api/speculative/diagnostics');
   assert.ok(draftRoute);
   assert.ok(statsRoute);
+  assert.ok(diagnosticsRoute);
   assert.deepEqual(draftRoute.methods, ['POST']);
   assert.deepEqual(statsRoute.methods, ['GET']);
+  assert.deepEqual(diagnosticsRoute.methods, ['GET']);
 
   const request = new Request('http://localhost/api/speculative/draft', {
     method: 'POST',
@@ -149,6 +152,13 @@ test('plugin wires reuse, draft route and read-only prefetch together', async (t
   assert.equal(stats.feedback.rule.stored, 1);
   assert.equal(stats.feedback.rule.hits, 0);
   assert.ok(stats.streamPrefetch);
+  const diagnosticsResponse = await diagnosticsRoute.fetch(new Request('http://localhost/api/speculative/diagnostics'));
+  const diagnostics = await diagnosticsResponse.json();
+  assert.equal(diagnosticsResponse.status, 200);
+  assert.equal(diagnostics.schemaVersion, 1);
+  assert.equal(diagnostics.plugin.version, packageVersion);
+  assert.equal(diagnostics.features.draftEnabled, true);
+  assert.equal(JSON.stringify(diagnostics).includes(filePath), false);
 
   const streamListeners = listeners.get('agent/assistant-stream');
   assert.ok(streamListeners?.length >= 2);

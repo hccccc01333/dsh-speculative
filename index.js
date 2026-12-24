@@ -26,6 +26,7 @@ import { ReadOnlyToolRegistry } from './src/execution/read-only-registry.ts';
 import { DshToolAdapter } from './src/execution/tool-adapter.ts';
 import { TransactionManager } from './src/execution/transaction.ts';
 import { taskIdFor } from './src/planning/planner.ts';
+import { buildDiagnostics } from './src/diagnostics.ts';
 
 export const name = 'dsh-speculative';
 export const inject = ['tools'];
@@ -678,6 +679,23 @@ export function apply(ctx, rawConfig) {
             })
         }),
       'dsh-speculative:stats-route'
+    );
+    ctx.effect(
+      () =>
+        connection.fetch.register({
+          path: '/api/speculative/diagnostics',
+          methods: ['GET'],
+          requestBody: 'buffered',
+          fetch: async () =>
+            new Response(JSON.stringify(buildDiagnostics({ stats: stats(), pluginVersion: VERSION })), {
+              status: 200,
+              headers: {
+                'content-type': 'application/json; charset=utf-8',
+                'cache-control': 'no-store'
+              }
+            })
+        }),
+      'dsh-speculative:diagnostics-route'
     );
   }
 

@@ -37,7 +37,8 @@ window.__ModuleLoader__.load({
       if (data.gitPrefetch !== null && typeof data.gitPrefetch === 'object') {
         prefetched += countOf(data.gitPrefetch.ok);
       }
-      return hits + prefetched > 0 ? { hits, prefetched } : null;
+      const ready = countOf(data.planning && typeof data.planning === 'object' ? data.planning.ready : 0);
+      return hits + prefetched + ready > 0 ? { hits, prefetched, ready } : null;
     }
 
     function DraftProbe(props) {
@@ -192,7 +193,8 @@ window.__ModuleLoader__.load({
             whiteSpace: 'nowrap',
           },
         },
-        `Speculative · reuse ${summary.hits} · prefetched ${summary.prefetched}`,
+        `Speculative · reuse ${summary.hits} · prefetched ${summary.prefetched}` +
+          (summary.ready > 0 ? ` · prepared ${summary.ready}` : ''),
       );
     }
 
@@ -339,6 +341,15 @@ window.__ModuleLoader__.load({
           'span',
           { style: { color: COLORS.muted, fontSize: '12px' } },
           stats && typeof stats.version === 'string' ? `v${stats.version}` : '',
+        ),
+        React.createElement(
+          'a',
+          {
+            href: '/api/speculative/diagnostics',
+            download: 'dsh-speculative-diagnostics.json',
+            style: { color: COLORS.accent, fontSize: '12px', textDecoration: 'none' },
+          },
+          'Download diagnostics',
         ),
       );
 
