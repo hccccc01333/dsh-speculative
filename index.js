@@ -29,7 +29,7 @@ import { ReadOnlyToolRegistry } from './src/execution/read-only-registry.ts';
 import { DshToolAdapter } from './src/execution/tool-adapter.ts';
 import { TransactionManager } from './src/execution/transaction.ts';
 import { taskIdFor } from './src/planning/planner.ts';
-import { buildDiagnostics } from './src/diagnostics.ts';
+import { buildDiagnostics, DiagnosticsRecorder } from './src/diagnostics.ts';
 import { validateFinalIntent } from './src/verification/final-intent.ts';
 import { rollbackAction } from './src/verification/rollback.ts';
 import { AsyncScheduler } from './src/execution/scheduler.ts';
@@ -240,6 +240,29 @@ export function apply(ctx, rawConfig) {
       };
     }
   }
+  const diagnosticsRecorder = new DiagnosticsRecorder({ maxEvents: 96, maxErrors: 32 });
+  const writeAudit = audit;
+  audit = (event) => {
+    try {
+      diagnosticsRecorder.recordAudit(event);
+    } catch {
+      // Diagnostic capture must never affect tool/prefetch behavior.
+    }
+    writeAudit(event);
+  };
+  ctx.effect(() => interactionBus.subscribe((event) => {
+    try {
+      const payload = event.payload ?? {};
+      diagnosticsRecorder.recordEvent(event.type, {
+        revision: typeof event.revision === 'number' ? event.revision : undefined,
+        tool: typeof payload.tool === 'string' ? payload.tool : undefined,
+        ok: typeof payload.ok === 'boolean' ? payload.ok : undefined,
+        ready: event.type === 'task.graph.updated' ? payload.ready : undefined,
+      });
+    } catch {
+      // Diagnostic capture is observational only.
+    }
+  }));
 
   const getService = (name) => (typeof ctx.get === 'function' ? ctx.get(name) : undefined);
   const workingDirectory = getService('workingDirectory');
@@ -801,7 +824,12 @@ export function apply(ctx, rawConfig) {
           methods: ['GET'],
           requestBody: 'buffered',
           fetch: async () =>
-            new Response(JSON.stringify(buildDiagnostics({ stats: stats(), pluginVersion: VERSION })), {
+        new Response(JSON.stringify(buildDiagnostics({
+          stats: stats(),
+          pluginVersion: VERSION,
+          events: diagnosticsRecorder.snapshot().events,
+          errors: diagnosticsRecorder.snapshot().errors,
+        })), {
               status: 200,
               headers: {
                 'content-type': 'application/json; charset=utf-8',

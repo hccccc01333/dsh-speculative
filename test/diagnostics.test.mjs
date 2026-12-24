@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildDiagnostics } from '../src/diagnostics.ts';
+import { buildDiagnostics, DiagnosticsRecorder } from '../src/diagnostics.ts';
 
 test('diagnostics snapshot strips raw paths/drafts/session ids and keeps aggregate stats', () => {
   const input = {
@@ -40,4 +40,37 @@ test('diagnostics defaults are stable for missing stats and generatedAt', () => 
   assert.deepEqual(diagnostics.features, {});
   assert.equal(typeof diagnostics.generatedAt, 'string');
   assert.equal(Number.isNaN(Date.parse(diagnostics.generatedAt)), false);
+});
+
+test('diagnostics recorder keeps a bounded redacted event/error trace', () => {
+  const recorder = new DiagnosticsRecorder({ maxEvents: 2, maxErrors: 1 });
+  recorder.recordEvent('draft.changed', {
+    text: 'private draft secret',
+    sessionId: 'secret-session',
+    filePath: 'C:\\secret\\draft.txt',
+    revision: 4,
+  });
+  recorder.recordError('prefetch', { name: 'Error', code: 'E_TIMEOUT', message: 'C:\\secret\\path.txt' });
+  recorder.recordAudit({ event: 'prefetch', outcome: 'error', reason: 'Error', target: 'C:\\secret\\target' });
+  recorder.recordAudit({ event: 'hit', kind: 'range', tool: 'read', verifiedBy: 'fs', file: 'C:\\secret\\source.js' });
+  recorder.recordEvent('second', { safe: 1 });
+  recorder.recordEvent('third', { safe: 2 });
+  const snapshot = recorder.snapshot();
+  assert.deepEqual(snapshot.events.map((event) => event.type), ['second', 'third']);
+  assert.equal(snapshot.errors.length, 1);
+  assert.equal(snapshot.errors[0].type, 'audit:prefetch');
+  assert.equal(snapshot.totalEvents, 4);
+  assert.equal(snapshot.totalErrors, 2);
+  const diagnostics = buildDiagnostics({
+    stats: {},
+    pluginVersion: '0.1.0-dev',
+    events: snapshot.events,
+    errors: snapshot.errors,
+  });
+  assert.equal(diagnostics.events.length, 2);
+  assert.equal(diagnostics.errors.length, 1);
+  const serialized = JSON.stringify(diagnostics);
+  for (const forbidden of ['private draft secret', 'secret-session', 'C:\\\\secret', 'source.js']) {
+    assert.equal(serialized.includes(forbidden), false, `diagnostics trace leaked ${forbidden}`);
+  }
 });
