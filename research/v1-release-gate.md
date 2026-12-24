@@ -1,7 +1,7 @@
 # V1.0 Release Gate Assessment
 
 Date: 2026-12-24
-Decision: **NO-GO — V1.0 is not released.** Package version remains `0.1.0-dev`. The historical `v1.0.0` tag is prototype history only and is not plan-V1.0 acceptance.
+Decision: **NO-GO — V1.0 is not released.** Package version remains `0.2.0-dev`. The historical `v1.0.0` tag is prototype history only and is not plan-V1.0 acceptance.
 
 ## Evidence used
 

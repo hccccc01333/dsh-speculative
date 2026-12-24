@@ -2,7 +2,7 @@
 
 Local, read-only speculative acceleration for DeepSeek Harness (DSH).
 
-**Status:** 0.1.0-dev — V0.1 development in progress. This is not yet complete against the full V0.0–V1.0 implementation plan. The earlier local `v1.0.0` tag was a prototype-scope milestone, not final plan acceptance. Open source under the MIT License; the bundle targets DSH `^0.3.0-rc.2` (`package.json` → `engines.dsh`).
+**Status:** 0.2.0-dev — V0.1 development in progress. This is not yet complete against the full V0.0–V1.0 implementation plan. The earlier local `v1.0.0` tag was a prototype-scope milestone, not final plan acceptance. Open source under the MIT License; the bundle targets DSH `^0.3.0-rc.2` (`package.json` → `engines.dsh`).
 
 See [research/v1-readiness-audit.md](research/v1-readiness-audit.md) for the stage-by-stage status and the unmeasured §14 release gates.
 
@@ -13,7 +13,7 @@ microbenchmarks and their limits are in [docs/BENCHMARKS.md](docs/BENCHMARKS.md)
 a model, an agent, a write path, a general shell cache, an MCP/Skills prewarmer, or an
 interactive operator console.
 
-## Capabilities in the current prototype (0.1.0-dev)
+## Capabilities in the current prototype (0.2.0-dev)
 
 ### Verified `read` result reuse
 
@@ -356,7 +356,7 @@ With `prefetchEnabled` and `streamPrefetchEnabled` true, the Host listens to `ag
 
 `src/feedback.js` exports `FeedbackStore`, an in-memory per-session, per-source counter used to weight speculative file prefetch and to derive a per-session admission threshold across sources:
 
-- State is `Map sessionId → Map source → { stored, hits }`. Each source's counters start at `0`; a missing or empty session/source lookup is neutral. The defaults are at most **64 sessions** (`maxSessions = 64`) and at most **32 distinct sources per session** (`maxSources = 32`). Both are code defaults, not `readConfig` keys; the 25-key configuration surface and version `0.1.0-dev` are unchanged.
+- State is `Map sessionId → Map source → { stored, hits }`. Each source's counters start at `0`; a missing or empty session/source lookup is neutral. The defaults are at most **64 sessions** (`maxSessions = 64`) and at most **32 distinct sources per session** (`maxSources = 32`). Both are code defaults, not `readConfig` keys; the 25-key configuration surface and version `0.2.0-dev` are unchanged.
 - When a valid `noteStore`/`noteHit` addresses a new session while 64 session buckets already exist, the store evicts the oldest session in Map insertion order, including all of its sources, then inserts the new bucket. Updating an existing session does not move it to newest or evict another session. Within a session, a source label must be a non-empty string of at most 64 characters; invalid labels are ignored before any session is created. An existing source keeps accumulating at the 32-source cap, while a new source beyond that cap is ignored in that session.
 - Missing, empty, or non-string `sessionId` values fall back to the global compatibility bucket `'*'`; a literal `'*'` uses the same bucket. Production wiring always passes the non-empty `agentId`, so the fallback is for tests and legacy callers.
 - Methods are `noteStore(source, sessionId)`, `noteHit(source, sessionId)`, `score(source, sessionId)`, `weight(source, sessionId)`, `threshold(sessionId)`, `delete(sessionId)`, and `stats()`. `delete` removes the whole session bucket and is idempotent. `score`, `weight`, and `threshold` never create or evict state.
@@ -408,7 +408,7 @@ To disable only the diagnostic audit file, set `auditFile: ""`. The shipped bund
 
 ## Configuration
 
-Defaults and acceptance ranges come from `readConfig` in `index.js`. Invalid, non-integer, or out-of-range numeric values fall back to the listed default. Boolean switches are disabled only by an explicit `false`. The 0.1.0-dev surface has 26 keys.
+Defaults and acceptance ranges come from `readConfig` in `index.js`. Invalid, non-integer, or out-of-range numeric values fall back to the listed default. Boolean switches are disabled only by an explicit `false`. The 0.2.0-dev surface has 26 keys.
 
 | Key | Default | Accepted values | Effect |
 |---|---:|---|---|
@@ -488,7 +488,7 @@ Run one test file:
 node --test test/reuse.test.mjs
 ```
 
-The 0.1.0-dev suite contains 127 tests, including dedicated `fs-version` hit verification and `prefetch-race` provider-version/stat read-window race tests, `fs-identity` candidate-skip coverage, draft `stale-instance` ordering, per-session feedback isolation / `maxSessions` eviction / `delete` coverage, feedback weighting, the learned-threshold neutral/tighten/loosen and session-isolation formula test, the snapshot-dependent `minWeightedConfidence` prefetcher test, bounded `git.log` draft limit extraction and per-limit prefetch scheduling/allow-list assertions, git-log/git-reuse/git-prefetch, realpath containment, graph-redaction, store-freezing, bounded-digest, n-gram pruning, hard-cap, and Client stub-React rendering tests for the status indicator and dashboard. Validation on Node v24.19.0 ran the command above with **74 tests, 74 passed, 0 failed**. Tests use temporary directories and synthetic fixtures only. CI runs the same command on `ubuntu-latest` and `windows-latest` with Node 24. This is a test-suite result, not a performance benchmark. See [CONTRIBUTING.md](CONTRIBUTING.md) for change guidelines.
+The 0.2.0-dev suite contains 127 tests, including dedicated `fs-version` hit verification and `prefetch-race` provider-version/stat read-window race tests, `fs-identity` candidate-skip coverage, draft `stale-instance` ordering, per-session feedback isolation / `maxSessions` eviction / `delete` coverage, feedback weighting, the learned-threshold neutral/tighten/loosen and session-isolation formula test, the snapshot-dependent `minWeightedConfidence` prefetcher test, bounded `git.log` draft limit extraction and per-limit prefetch scheduling/allow-list assertions, git-log/git-reuse/git-prefetch, realpath containment, graph-redaction, store-freezing, bounded-digest, n-gram pruning, hard-cap, and Client stub-React rendering tests for the status indicator and dashboard. Validation on Node v24.19.0 ran the command above with **74 tests, 74 passed, 0 failed**. Tests use temporary directories and synthetic fixtures only. CI runs the same command on `ubuntu-latest` and `windows-latest` with Node 24. This is a test-suite result, not a performance benchmark. See [CONTRIBUTING.md](CONTRIBUTING.md) for change guidelines.
 
 ## Documentation
 
@@ -497,7 +497,7 @@ The 0.1.0-dev suite contains 127 tests, including dedicated `fs-version` hit ver
 - [docs/ROADMAP.md](docs/ROADMAP.md) — V0.0–V1.0 milestones with current progress and remaining boundaries.
 - [docs/BENCHMARKS.md](docs/BENCHMARKS.md) — reproducible local microbenchmark instructions, sample output, and interpretation limits.
 - [docs/POLICY_EVAL.md](docs/POLICY_EVAL.md) — synthetic adaptive-policy evaluation, scenario, one recorded result, and limits.
-- [CHANGELOG.md](CHANGELOG.md) — 0.1.0-dev release contents, prior preview history, and known boundaries.
+- [CHANGELOG.md](CHANGELOG.md) — 0.2.0-dev release contents, prior preview history, and known boundaries.
 - [CONTRIBUTING.md](CONTRIBUTING.md) — development, tests, documentation, and review expectations.
 - [SECURITY.md](SECURITY.md) — private vulnerability reporting and the security model in brief.
 
