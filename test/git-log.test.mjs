@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {
@@ -81,5 +81,7 @@ test('gitHead reads the HEAD of a temporary repository', async (t) => {
   }
   const head = await gitHead(dir);
   assert.match(head ?? '', /^[0-9a-f]{40}$/);
+  await mkdir(path.join(dir, 'nested', 'deeper'), { recursive: true });
+  assert.equal(await gitHead(path.join(dir, 'nested', 'deeper')), head);
   assert.equal(await gitHead(path.join(dir, 'missing')), null);
 });
