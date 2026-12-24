@@ -44,11 +44,16 @@ test('final intent validator accepts supported staged intent and rejects stale o
   assert.equal(validateFinalIntent({ ...base, intent: readIntent, stagedReads: [{ path: 'D:\\proj\\src\\a.js', offset: 1, lines: 15 }] }).reason, 'range-mismatch');
   assert.equal(validateFinalIntent({ ...base, intent: { ...readIntent, arguments: { paths: ['src/a.js'] }, negations: ['不用分析代码'] }, stagedReads }).reason, 'negated-capability:file.read');
   assert.equal(validateFinalIntent({ ...base, intent: { ...readIntent, authorization: 'unknown' }, stagedReads }).reason, 'authorization-not-read-only');
+  assert.equal(validateFinalIntent({ ...base, intent: { ...readIntent, candidateTools: ['git.log'] }, stagedReads }).reason, 'object-mismatch:missing-read-capability');
   const gitIntent = { candidateTools: ['git.log'], confidence: 0.7, arguments: { limit: 30 }, negations: [], authorization: 'read-only' };
   assert.equal(validateFinalIntent({ ...base, intent: gitIntent, stagedGitLogs: [{ limit: 20 }] }).reason, 'range-mismatch:git-log-limit');
   assert.equal(validateFinalIntent({ ...base, intent: { ...gitIntent, arguments: { limit: 10 } }, stagedGitLogs: [{ limit: 20 }] }).allowed, true);
   assert.equal(validateFinalIntent({ ...base, intent: { ...gitIntent, arguments: {} }, stagedGitLogs: [{ limit: 10 }] }).reason, 'range-mismatch:git-log-limit');
   assert.equal(validateFinalIntent({ ...base, intent: { ...gitIntent, arguments: {} }, stagedGitLogs: [{ limit: 20 }] }).allowed, true);
+  assert.equal(validateFinalIntent({ ...base, intent: { ...gitIntent, candidateTools: ['file.read'] }, stagedGitLogs: [{ limit: 30 }] }).reason, 'object-mismatch:missing-git-log-capability');
+  const combinedIntent = { candidateTools: ['file.read', 'git.log'], confidence: 0.7, arguments: { paths: ['src/a.js'], offset: 1, limit: 20 }, negations: [], authorization: 'read-only' };
+  assert.equal(validateFinalIntent({ ...base, intent: combinedIntent, stagedReads, stagedGitLogs: [{ limit: 20 }] }).allowed, true);
+  assert.equal(validateFinalIntent({ ...base, intent: combinedIntent, stagedReads, stagedGitLogs: [{ limit: 10 }] }).reason, 'range-mismatch:git-log-limit');
 });
 
 test('final intent validator allows commits without staged results and requires complete inputs', () => {

@@ -144,6 +144,7 @@ This changelog covers the current 0.1.0-dev development line and the earlier 0.2
 - `TransactionManager.stageResult` accepts optional cloned/frozen `meta`; `stagedResults`/`committedResults` expose it without changing callers that omit it.
 - `src/git-prefetch.js` accepts `onStored({agent,snapshot,limit,result})`; `index.js` stages successful git-log prefetch values into the open transaction for the same revision with `{kind:'git.log', limit}` under `taskIdFor('git.log',{limit})`.
 - `validateFinalIntent` accepts `stagedGitLogs` and rejects a final git.log request whose limit (default 20) exceeds every staged git.log limit with `range-mismatch:git-log-limit`; final limit ≤ staged limit is supported. Tests cover 30 vs 20, 10 vs 20, default 20 vs 10/20, and git prefetch onStored details. Full suite **126 tests**. Still missing: exact parameter/authority equivalence for other non-read tools, formal committedResults consumption, full write rollback.
+- `validateFinalIntent` now also requires staged kinds to be covered by the final capability set: staged reads with final candidates lacking `file.read` fail `object-mismatch:missing-read-capability`; staged git.log lacking `git.log` fails `object-mismatch:missing-git-log-capability`; combined read+git staged intent validates both ranges. Tests added in `test/final-intent.test.mjs`; full suite **126 tests**.
 
 ### Added: V0.2/V0.7 predictor integration
 

@@ -104,6 +104,7 @@ export function validateFinalIntent(input: FinalIntentValidationInput): FinalInt
     return staged === requested || staged.endsWith(`/${requested.replace(/^\/+/, '')}`);
   };
   if (input.stagedCount > 0 && stagedReads.length > 0) {
+    if (!candidates.includes('file.read')) return { allowed: false, reason: 'object-mismatch:missing-read-capability' };
     if (finalPaths.length === 0) return { allowed: false, reason: 'object-mismatch:no-final-paths' };
     for (const read of stagedReads) {
       if (!finalPaths.some((path) => pathMatches(read.path, path))) {
@@ -121,7 +122,8 @@ export function validateFinalIntent(input: FinalIntentValidationInput): FinalInt
     if (!covering) return { allowed: false, reason: 'range-mismatch' };
   }
   const stagedGitLogs = Array.isArray(input.stagedGitLogs) ? input.stagedGitLogs : [];
-  if (input.stagedCount > 0 && stagedGitLogs.length > 0 && candidates.includes('git.log')) {
+  if (input.stagedCount > 0 && stagedGitLogs.length > 0) {
+    if (!candidates.includes('git.log')) return { allowed: false, reason: 'object-mismatch:missing-git-log-capability' };
     const requestedLimit = Number.isInteger(intentArgs.limit) && Number(intentArgs.limit) >= 1 ? Number(intentArgs.limit) : 20;
     const covering = stagedGitLogs.some((log) => Number.isInteger(log.limit) && log.limit >= requestedLimit);
     if (!covering) return { allowed: false, reason: 'range-mismatch:git-log-limit' };
