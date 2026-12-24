@@ -22,6 +22,8 @@ import { createInteractionLifecycleObservers } from './src/interaction/lifecycle
 import { createModelStreamObserver } from './src/interaction/model-observer.ts';
 import { createPredictionRuntime } from './src/prediction/runtime.ts';
 import { TrajectoryPredictor } from './src/prediction/trajectory-predictor.ts';
+import { AdaptiveController } from './src/learning/adaptive-controller.ts';
+import { BudgetManager } from './src/learning/adaptive.ts';
 import { createPlanningRuntime } from './src/planning/runtime.ts';
 import { ReadOnlyToolRegistry } from './src/execution/read-only-registry.ts';
 import { DshToolAdapter } from './src/execution/tool-adapter.ts';
@@ -261,6 +263,9 @@ export function apply(ctx, rawConfig) {
     minCount: config.sequenceMinCount,
     minConfidence: config.sequenceMinConfidence
   });
+  const adaptiveController = new AdaptiveController({
+    budget: new BudgetManager({ maxCalls: 2000, maxConcurrent: 4, maxDepth: 3, maxTimeMs: 600000 })
+  });
   try {
     predictionRuntime = createPredictionRuntime({
       filePath: config.auditFile.length > 0
@@ -269,7 +274,8 @@ export function apply(ctx, rawConfig) {
       slotHints: intentSlotHints,
       ngramModel: sequence,
       trajectoryModel: trajectoryPredictor,
-      readPaths: (sessionId) => history.recent(sessionId, Math.max(config.historyLimit, 8))
+      readPaths: (sessionId) => history.recent(sessionId, Math.max(config.historyLimit, 8)),
+      adaptive: adaptiveController
     });
     if (predictionRuntime) ctx.effect(() => () => predictionRuntime.close());
   } catch {

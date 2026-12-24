@@ -6,6 +6,7 @@ import type { NGramModel } from './ngram-predictor.ts';
 import { RulePredictor } from './rule-predictor.ts';
 import { SemanticPredictor } from './semantic-predictor.ts';
 import { TrajectoryPredictor } from './trajectory-predictor.ts';
+import { AdaptiveController, adaptiveContextKey } from '../learning/adaptive-controller.ts';
 import type { PredictionCandidate, PredictionContext } from './types.ts';
 
 export interface PredictionRuntimeOptions {
@@ -14,6 +15,7 @@ export interface PredictionRuntimeOptions {
   readonly ngramModel?: NGramModel;
   readonly trajectoryModel?: TrajectoryPredictor;
   readonly readPaths?: (sessionId: string) => readonly string[];
+  readonly adaptive?: AdaptiveController;
 }
 
 export interface PredictionRuntime {
@@ -26,6 +28,7 @@ export interface PredictionRuntime {
     candidates: number;
     errors: number;
     outcomes: Readonly<{ accepted: number; rejected: number }>;
+    adaptive: Readonly<{ selections: number; downgrades: number; budgetRejected: number; rewards: number }> | null;
     history: 'sqlite' | 'memory';
   }>;
   close(): void;
@@ -85,24 +88,57 @@ export function createPredictionRuntime(options: PredictionRuntimeOptions = {}):
   const counters = { predictions: 0, candidates: 0, errors: 0 };
   const outcomes = { accepted: 0, rejected: 0 };
   const store = history;
-  const pending = new Map<string, { contextText: string; candidates: PredictionCandidate[] }>();
+  const pending = new Map<string, { contextText: string; candidates: PredictionCandidate[]; arm: string | null }>();
   const maxPending = 64;
 
   return {
     async predict(context: PredictionContext): Promise<readonly PredictionCandidate[]> {
       counters.predictions += 1;
+      let adaptiveStarted = false;
       try {
+        let predictorSources;
+        let arm = null;
+        if (options.adaptive) {
+          let historyCount = 0;
+          try {
+            historyCount = typeof options.readPaths === 'function' ? options.readPaths(context.sessionId).length : 0;
+          } catch {
+            historyCount = 0;
+          }
+          const contextKey = adaptiveContextKey(
+            context.text ?? '',
+            Array.isArray(context.paths) && context.paths.length > 0,
+            /\bgit\b/i.test(context.text ?? ''),
+            historyCount,
+          );
+          const selection = options.adaptive.begin(context.sessionId, contextKey);
+          if (!selection.allowed || selection.predictors.length === 0) return [];
+          adaptiveStarted = true;
+          arm = selection.arm;
+          predictorSources = selection.predictors;
+        }
+        const startedAt = Date.now();
         const recentTools = options.trajectoryModel?.recentTools(context.sessionId);
         const results = await engine.predict(
           recentTools && recentTools.length > 0 ? { ...context, recentTools } : context,
           new AbortController().signal,
+          predictorSources ? { sources: predictorSources } : undefined,
         );
+        if (adaptiveStarted) options.adaptive.finish(context.sessionId, Date.now() - startedAt);
         counters.candidates += results.length;
+        if (adaptiveStarted && results.length === 0) {
+          try {
+            options.adaptive.recordOutcome(context.sessionId, 0);
+          } catch {
+            // Adaptive feedback is best-effort.
+          }
+        }
         if (results.length > 0 && typeof context?.sessionId === 'string' && context.sessionId.length > 0) {
           pending.delete(context.sessionId);
           pending.set(context.sessionId, {
             contextText: context.text ?? '',
             candidates: [...results],
+            arm,
           });
           while (pending.size > maxPending) {
             const oldest = pending.keys().next().value;
@@ -112,6 +148,13 @@ export function createPredictionRuntime(options: PredictionRuntimeOptions = {}):
         }
         return results;
       } catch {
+        if (adaptiveStarted) {
+          try {
+            options.adaptive.finish(context.sessionId, 0);
+          } catch {
+            // Ignore adaptive cleanup failure.
+          }
+        }
         counters.errors += 1;
         return [];
       }
@@ -140,12 +183,18 @@ export function createPredictionRuntime(options: PredictionRuntimeOptions = {}):
       }
       entry.candidates.splice(index, 1);
       if (entry.candidates.length === 0) pending.delete(sessionId);
+      try {
+        options.adaptive?.recordOutcome(sessionId, ok === true ? 1 : 0);
+      } catch {
+        // Adaptive feedback must not alter prediction-history accounting.
+      }
       if (ok === true) outcomes.accepted += 1;
       else outcomes.rejected += 1;
       return 1;
     },
     clearSession(sessionId: string): void {
       pending.delete(sessionId);
+      options.adaptive?.clearSession(sessionId);
     },
     stats() {
       return {
@@ -154,6 +203,7 @@ export function createPredictionRuntime(options: PredictionRuntimeOptions = {}):
         candidates: counters.candidates,
         errors: counters.errors,
         outcomes: { accepted: outcomes.accepted, rejected: outcomes.rejected },
+        adaptive: options.adaptive ? options.adaptive.stats() : null,
         history: persistent ? 'sqlite' as const : 'memory' as const,
       };
     },

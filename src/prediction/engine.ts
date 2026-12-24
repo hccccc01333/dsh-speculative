@@ -57,11 +57,18 @@ export class PredictionEngine {
     return [...this.#predictors.keys()];
   }
 
-  async predict(context: PredictionContext, signal: AbortSignal): Promise<readonly PredictionCandidate[]> {
+  async predict(
+    context: PredictionContext,
+    signal: AbortSignal,
+    options: { readonly sources?: readonly string[] } = {},
+  ): Promise<readonly PredictionCandidate[]> {
     if (signal?.aborted === true) return [];
     if (!context || typeof context.sessionId !== 'string' || context.sessionId.length === 0) return [];
+    const entries = [...this.#predictors.entries()].filter(([id]) =>
+      !Array.isArray(options.sources) || options.sources.includes(id),
+    );
     const settled = await Promise.allSettled(
-      [...this.#predictors.values()].map((predictor) => predictor.predict(context, signal)),
+      entries.map(([, predictor]) => predictor.predict(context, signal)),
     );
     if (signal.aborted) return [];
 
@@ -69,7 +76,7 @@ export class PredictionEngine {
     for (let i = 0; i < settled.length; i += 1) {
       const outcome = settled[i];
       if (outcome.status !== 'fulfilled' || !Array.isArray(outcome.value)) continue;
-      const predictor = [...this.#predictors.values()][i];
+      const [, predictor] = entries[i];
       for (const raw of outcome.value as readonly PredictionCandidate[]) {
         if (!raw || typeof raw.toolName !== 'string' || raw.toolName.length === 0) continue;
         if (typeof raw.confidence !== 'number' || !Number.isFinite(raw.confidence)) continue;
