@@ -11,6 +11,9 @@ interface ToolMapping {
 const TOOL_MAPPINGS: Readonly<Record<string, ToolMapping>> = {
   'file.read': { toolName: 'read', latencyMs: 5, requiredSlots: ['file_path'] },
   'git.log': { toolName: 'git.log', latencyMs: 30, requiredSlots: [] },
+  'git.status': { toolName: 'git.status', latencyMs: 25, requiredSlots: [] },
+  'git.diff': { toolName: 'git.diff', latencyMs: 30, requiredSlots: [] },
+  'git.show': { toolName: 'git.show', latencyMs: 30, requiredSlots: [] },
   'files.search': { toolName: 'grep', latencyMs: 20, requiredSlots: ['pattern'] },
   'files.list': { toolName: 'files.list', latencyMs: 8, requiredSlots: [] },
   'workspace.resolve': { toolName: 'workspace.resolve', latencyMs: 4, requiredSlots: [] },
@@ -48,6 +51,8 @@ export class RulePredictor implements Predictor {
       if (!mapping) continue;
       let toolArgs: Record<string, unknown> = {};
       let capabilitySlots = [...mapping.requiredSlots];
+      let toolName = mapping.toolName;
+      let latencyMs = mapping.latencyMs;
       if (capability === 'file.read') {
         if (paths.length === 0 || typeof paths[0] !== 'string' || paths[0].length === 0) continue;
         toolArgs = { file_path: paths[0] };
@@ -59,16 +64,20 @@ export class RulePredictor implements Predictor {
         if (query.length === 0) continue;
         toolArgs = { pattern: query };
         capabilitySlots = ['pattern'];
+        if (/[*?[\]{}]/.test(query) && !/\s/.test(query)) {
+          toolName = 'glob';
+          latencyMs = 12;
+        }
       }
       const confidence = Math.max(0.05, Math.min(1, intent.confidence - index * 0.03));
       candidates.push({
         intentId: `${this.id}:${capability}:${context.revision}`,
-        toolName: mapping.toolName,
+        toolName,
         arguments: toolArgs,
         confidence,
         source: this.id,
         requiredSlots: capabilitySlots,
-        estimatedLatencyMs: mapping.latencyMs,
+        estimatedLatencyMs: latencyMs,
         estimatedCost: 0,
         revision: context.revision,
         capability,

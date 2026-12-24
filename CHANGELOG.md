@@ -1,6 +1,15 @@
 # Changelog
 
-This changelog covers the current 0.3.0-dev development line (bumped from 0.2.0-dev) and the earlier 0.2.0 preview/prototype history. The earlier local `v1.0.0` tag was a prototype-scope milestone under a narrower scope; it did not satisfy the full V0.0–V1.0 implementation plan and is not claimed as final plan V1.0.
+This changelog covers the current 0.4.0-dev V0.4 tool-execution/cache line and the earlier 0.1.0-dev/0.2.0-dev/0.3.0-dev development baselines plus the 0.2.0 preview/prototype history. The earlier local `v1.0.0` tag was a prototype-scope milestone under a narrower scope; it did not satisfy the full V0.0–V1.0 implementation plan and is not claimed as final plan V1.0.
+
+## 0.4.0-dev — V0.4 tool execution/cache (unreleased)
+
+### V0.4 completion in this version
+
+- Formal grep result reuse is now **opt-in** (`searchReuseEnabled` default `false`; enable explicitly) and consumes only allowed-commit `files.search` results for simple exact `{pattern}` calls; bounded per-agent TTL 3000 ms / max 64 entries, cloned results, hashed-target audit, expiry and session-drop invalidation. Extra grep args fail closed to native; no workspace-version guarantee or rich projection is claimed.
+- Auxiliary read-only auto execution wired through engine candidates → `speculation.run` narrow allows → adapter/registry/shared scheduler → stage `{kind:"tool.preview", tool, args}` into the matching open transaction: `glob` (wildcard files.search query), `files.list` (project prompts), `git.status`, `git.diff`, `git.show` (explicit English git read-only commands added to intent signals/RulePredictor and final capability allowlist). Failures/tool-unavailable fall back silently; no formal reuse claimed for these auxiliary tools.
+- `test/v04-e2e.test.mjs` covers read prefetch+formal reuse, auto grep staging, opt-in committed grep reuse with zero extra native grep, and each auxiliary tool auto-executing once. `test/prediction.test.mjs` covers candidate typing for git.status/diff/show/glob; `test/search-reuse.test.mjs` covers exact-arg fail-closed/TTL/drop. MCP remains explicit config registration only (no auto candidate/reuse/server test).
+- **Full suite: 128 tests / 128 passed.** V0.4 exit checklist complete; package version bumped **0.3.0-dev → 0.4.0-dev**. V1.0 release gate remains NO-GO; package unreleased.
 
 ## 0.3.0-dev — development line (unreleased)
 

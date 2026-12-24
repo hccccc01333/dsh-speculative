@@ -45,7 +45,7 @@ const MAX_STREAM_ARGS = 32768;
 const MAX_STREAM_CALLS = 64;
 const MAX_STREAM_ATTEMPTS = 128;
 const FINAL_INTENT_CAPABILITIES = Object.freeze([
-  'workspace.resolve', 'files.list', 'git.log', 'file.read', 'files.search',
+  'workspace.resolve', 'files.list', 'git.log', 'git.status', 'git.diff', 'git.show', 'file.read', 'files.search',
 ]);
 
 function integer(value, fallback, min, max) {
@@ -112,6 +112,7 @@ export function readConfig(raw) {
     maxCommandEntries: integer(config.maxCommandEntries, 256, 1, 100000),
     commandTtlMs: integer(config.commandTtlMs, 300000, 1000, 86400000),
     graphEnabled: config.graphEnabled !== false,
+    searchReuseEnabled: config.searchReuseEnabled === true,
     mcpReadOnlyTools: Array.isArray(config.mcpReadOnlyTools)
       ? config.mcpReadOnlyTools
           .filter((name) => typeof name === 'string' && /^[A-Za-z0-9_.:-]{1,128}$/.test(name))
@@ -221,7 +222,7 @@ export function apply(ctx, rawConfig) {
             for (const committed of transactions.committedResults(tx.id)) {
               const meta = committed.meta && typeof committed.meta === 'object' ? committed.meta : null;
               if (meta?.kind === 'files.search' && typeof meta.pattern === 'string' && committed.value?.isError === false) {
-                searchReuse.remember(event.sessionId, meta.pattern, committed.value);
+                if (config.searchReuseEnabled) searchReuse.remember(event.sessionId, meta.pattern, committed.value);
               }
             }
           } else {
@@ -423,6 +424,7 @@ export function apply(ctx, rawConfig) {
   prefetchScheduler = new AsyncScheduler({ maxConcurrent: Math.max(2, config.maxPrefetch), maxQueued: 64 });
   ctx.effect(() => () => prefetchScheduler?.close('plugin disposed', { abortActive: false }));
   ctx.on('tools/execute', (exec, next) => {
+    if (!config.searchReuseEnabled) return next();
     if (!exec || exec.name !== 'grep' || exec.host !== undefined) return next();
     if (exec.definition?.name !== 'grep' || speculation.getStore()) return next();
     let args = exec.arguments;
@@ -850,6 +852,53 @@ export function apply(ctx, rawConfig) {
                   }
                 }
               }
+              if (readToolAdapter && drafts && typeof drafts.get === 'function') {
+                const current = drafts.get(snapshot.sessionId);
+                if (current && current.revision === snapshot.revision && current.phase === 'plain'
+                  && snapshot.rawPhase !== 'submitting' && snapshot.rawPhase !== 'sending') {
+                  const auxiliary = new Set(['files.list', 'glob', 'git.status', 'git.diff', 'git.show']);
+                  for (const predicted of results) {
+                    const toolName = predicted.toolName;
+                    if (!auxiliary.has(toolName)) continue;
+                    const args = toolName === 'glob'
+                      ? (typeof predicted.arguments?.pattern === 'string' && predicted.arguments.pattern.trim().length > 0 ? { pattern: predicted.arguments.pattern.trim() } : null)
+                      : {};
+                    if (args === null) continue;
+                    const key = `aux:${snapshot.sessionId}:${snapshot.revision}:${toolName}:${JSON.stringify(args)}`;
+                    if (searchInFlight.has(key)) continue;
+                    const agent = agents?.get?.(snapshot.sessionId);
+                    if (!agent) continue;
+                    searchInFlight.add(key);
+                    const revision = snapshot.revision;
+                    void (async () => {
+                      try {
+                        const batch = await speculation.run(
+                          {
+                            agentId: snapshot.sessionId,
+                            allows: (exec) => exec.name === toolName && JSON.stringify(exec.arguments) === JSON.stringify(args)
+                          },
+                          () => readToolAdapter.execute(
+                            { name: toolName, arguments: args },
+                            AbortSignal.timeout(config.prefetchTimeoutMs),
+                            { agent }
+                          )
+                        );
+                        const result = batch?.results?.[0]?.result;
+                        if (!result || result.isError !== false) return;
+                        const tx = transactions.openForSession(snapshot.sessionId);
+                        if (!tx || tx.revision !== revision) return;
+                        const taskId = taskIdFor(toolName, args);
+                        transactions.registerTasks(tx.id, [taskId]);
+                        transactions.stageResult(tx.id, taskId, result, { kind: 'tool.preview', tool: toolName, args });
+                      } catch {
+                        // Auxiliary read-only speculation is best-effort.
+                      } finally {
+                        searchInFlight.delete(key);
+                      }
+                    })();
+                  }
+                }
+              }
             }
           }).catch(() => {});
         }
@@ -916,6 +965,8 @@ export function apply(ctx, rawConfig) {
         historyEnabled: config.historyEnabled,
         sequenceEnabled: config.sequenceEnabled,
         graphEnabled: config.graphEnabled,
+        searchReuseEnabled: config.searchReuseEnabled,
+        searchReuseTtlMs: 3000,
         mcpReadOnlyTools: config.mcpReadOnlyTools,
         adaptiveBudget: {
           maxCalls: 2000,

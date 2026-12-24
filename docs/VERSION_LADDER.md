@@ -2,47 +2,50 @@
 
 Policy adopted 2026-12-24 after operator feedback: iterate one version at a time (`0.1 → 0.2 → 0.3 → 0.4 → 0.5 → …`), not bundle multiple plan milestones into one bump.
 
-## Current baseline (honest status)
+## Current version
 
-- `package.json` is currently **`0.3.0-dev`** (unreleased). It was reached after the earlier rapid iteration that bundled prototype groundwork from several plan phases into 0.1.0-dev / 0.2.0-dev / 0.3.0-dev.
-- Those already-landed commits remain in history for traceability; this policy does not retroactively relabel them as complete plan-milestone releases, and no tags/releases are created for them.
-- **Freeze:** from this point no new plan phase is added to 0.3.0-dev. Work now proceeds on the next version's scope only.
+- `package.json` is **`0.4.0-dev`** (unreleased).
+- **0.4.0-dev was earned** by completing the V0.4 exit checklist below after freezing `0.3.0-dev` as the previous baseline.
+- `0.1.0-dev`, `0.2.0-dev`, `0.3.0-dev` were reached during earlier rapid iteration that bundled groundwork from several phases. Those commits remain in history for traceability; this policy does not retroactively relabel them as clean milestone releases, and no tags/releases were created for them.
+- **Freeze for next step:** `0.4.0-dev` now contains only V0.4 completion plus prerequisite fixes. Work on **0.5.0-dev** starts next; do not add V0.5+ features to 0.4.0-dev.
 
-## Rules from now on
+## Rules
 
-1. **One minor version = one plan phase.** Each `0.x.0-dev` version contains only the scope of its matching V0.x phase plus fixes needed by already-shipped lower versions.
-2. **No bump before exit criteria pass.** Stay on the current version while completing its scope; bump `package.json` only when that version's scope tests/evidence are recorded.
-3. **No bundling ahead.** While working on 0.4, do not add 0.5/0.6/… features to the same version; record them for the later version instead.
-4. **Every bump updates:** package.json, CHANGELOG, README, ROADMAP, version docs/tests, VERSION_LADDER, readiness audit. V1.0 is never declared from a dev bump.
-5. **Prerelease is explicit:** versions remain `-dev` until the final V1.0 release gate passes; dev versions are not advertised as completed releases.
+1. **One minor version = one plan phase** plus prerequisite fixes only.
+2. **No bump before exit criteria pass.** Stay on current version while completing its scope; bump `package.json` only when that version's tests/evidence are recorded.
+3. **No bundling ahead.** While working on 0.5, do not add 0.6+ features to the same version.
+4. **Every bump updates:** package.json, CHANGELOG, README, ROADMAP, version docs/tests, VERSION_LADDER, readiness audit, release gate status. Dev versions are never V1.0 and never published as final.
+5. **Open-source/README restyle** happens only after feature completion and operator approval (currently planned after V1.0 gates, or an operator-approved release milestone).
 
 ## Ladder
 
-| Version | Plan phase | Scope of this version (and only this phase plus prerequisite fixes) | Exit criteria before bumping to next | Current status |
-|---|---|---|---|---|
-| 0.1.0-dev | V0.1 interaction events | InteractionEventBus, incremental intent parser, revision manager, tool/lifecycle/model observers, composer/dashboard skeleton; documented DSH InputState limits | Core event tests + wiring pass; documented unsupported cursor/IME events | Landed in earlier baseline (history only) |
-| 0.2.0-dev | V0.2 multi-strategy prediction | Predictor protocol, PredictionEngine, Rule/History/NGram/Semantic/Trajectory predictors, hashed SQLite history, formal outcome feedback | Predictor isolation/fusion/history/privacy tests; candidate-drive wiring documented | Landed in earlier baseline (history only; LLM calibration remains later work) |
-| 0.3.0-dev | V0.3 task graph/planning + execution baseline | TaskGraph state/diff/READY gate, PlanCoordinator/runtime, shared scheduler, read-only registry/adapter, gitHead fast path, transaction/search-reuse groundwork | Planning/scheduler/transaction/read/grep/git tests pass; honest partial audit | **Current frozen baseline** |
-| **0.4.0-dev** | **V0.4 tool execution/cache** | Only V0.4 completion: formal grep reuse with robust invalidation (or explicitly bounded opt-in), rich grep args/projection, glob/files.list/git status/diff/show automatic execution, MCP automatic prefetch/versioned reuse only where a real read-only MCP surface exists, live/in-process V0.4 end-to-end record | V0.4 exit checklist below complete; full tests pass; CHANGELOG/README/ROADMAP/audit updated; V0.4 evidence recorded | **Next — not started as a version bump** |
-| 0.5.0-dev | V0.5 dynamic correction/transactions | Only V0.5 completion: exact argument/negation/permission equivalence for non-read tools, full `committedResults` consumption in formal path, complete rollback table application and write-side-effect boundary, real submit→reuse transcript | V0.5 exit checklist; tests; audit updated | Queued |
-| 0.6.0-dev | V0.6 asynchronous predictive interaction | Only V0.6 completion: generic inference-time tool prediction, independent parallel tool classes, interactive preemption priority, cross-turn prediction, scheduling evidence | V0.6 exit checklist; tests; audit updated | Queued |
-| 0.7.0-dev | V0.7 advanced prediction | Only V0.7 completion: trajectory parameter/dependency patterns, real semantic retrieval (not only lexical), budgeted SpecBox prewarm, shared trajectory nodes | V0.7 exit checklist; tests; audit updated | Queued |
-| 0.8.0-dev | V0.8 adaptive/cost control | Only V0.8 completion: real token/cost accounting, LinUCB-equivalent or justified alternative, full A0–A5 arm semantics incl. model-assisted A4, long-run reward evaluation | V0.8 exit checklist; tests; audit updated | Queued |
-| 0.9.0-dev | V0.9 UI/productization | Only V0.9 completion: live browser verified settings prototype/copy/download, cumulative performance charts/time-saved, per-task breakdown, real-session diagnostics capture, persisted settings flow | V0.9 exit checklist; tests; audit updated | Queued |
-| 1.0.0 | Final release | All V0.1–V0.9 complete; full 300-scenario live DSH+model paired experiments, §14 gates, confidence intervals, token/cost, hosted CI/compatibility, README per operator's other repos, open-source repo | `research/v1-release-gate.md` changed to GO with real evidence; operator release approval | Not achieved |
+| Version | Plan phase | Scope | Exit criteria / status |
+|---|---|---|---|
+| 0.1.0-dev | V0.1 interaction events | Event bus, intent parser, revision manager, tool/lifecycle/model observers, composer/dashboard hooks | Historical baseline landed; not retroactively tagged as release |
+| 0.2.0-dev | V0.2 multi-strategy prediction | Predictor protocol/engine, Rule/History/Sequence/Semantic/Trajectory, hashed SQLite history, outcome feedback | Historical baseline landed; LLM/calibration deferred |
+| 0.3.0-dev | V0.3 planning + execution baseline | TaskGraph/PlanCoordinator, scheduler, registry/adapter, gitHead fast path, transaction/search groundwork | Frozen prior baseline |
+| **0.4.0-dev** | **V0.4 tool execution/cache** | V0.4 completion: guarded grep auto execution + committed exact-pattern reuse behind opt-in TTL, auxiliary read-only auto execution, V0.4 e2e tests | **CURRENT — exit checklist complete (below), 128 tests pass** |
+| **0.5.0-dev** | **V0.5 dynamic correction/transactions** | **Only V0.5:** exact arg/negation/permission equivalence for non-read tools, full `committedResults` consumption for read/git/search, complete rollback application + write-side-effect boundary, real submit→reuse transcript | **NEXT — not started; do not bundle 0.6+** |
+| 0.6.0-dev | V0.6 asynchronous predictive interaction | Generic inference-time prediction, independent tool classes, interactive preemption priority, cross-turn prediction | Queued |
+| 0.7.0-dev | V0.7 advanced prediction | Trajectory parameter/dependency patterns, real semantic retrieval beyond lexical, budgeted SpecBox prewarm, shared trajectory nodes | Queued |
+| 0.8.0-dev | V0.8 adaptive/cost | Real token/cost accounting, LinUCB-equivalent or justified alternative, full A0–A5 incl. model-assisted A4, long-run reward evaluation | Queued |
+| 0.9.0-dev | V0.9 UI/productization | Live browser verified settings/copy/download, cumulative performance charts/time-saved, per-task breakdown, real-session diagnostics, persisted settings | Queued |
+| 1.0.0 | Final release | All V0.1–V0.9 complete; full 300-scenario live DSH+model paired experiments, §14 gates, confidence intervals, token/cost, hosted CI/compatibility, README restyled per operator's other repos, open-source repo | Not achieved; release gate NO-GO |
 
-## 0.4.0-dev exit checklist (next version)
+## 0.4.0-dev exit checklist — completed
 
-Current `0.3.0-dev` already contains partial V0.4 groundwork (shared scheduler, adapter/registry, git-log prefetch on scheduler, auto grep staging, simple committed grep TTL reuse, search tests). For 0.4.0-dev to be earned, finish:
+- [x] **Search reuse boundary stronger than an implicit default:** formal grep reuse is off by default (`searchReuseEnabled: false`); opting in serves only simple `{pattern}` exact matches per agent from committed results, bounded by 3000 ms TTL / max 64 entries; dropPrefetched cache invalidation and expiry clear entries. This is explicitly documented as a bounded TTL heuristic, not a workspace-version guarantee.
+- [x] **Unsupported rich grep params fail closed:** lookup accepts only exact one-key `{pattern}`; extra args (`path`, glob/include/exclude, etc.) return miss and fall back to native. Covered by `test/search-reuse.test.mjs`; no result projection is claimed.
+- [x] **Auxiliary read-only automatic execution:** engine candidates for `glob`, `files.list`, `git.status`, `git.diff`, `git.show` execute once per session/revision/tool under a narrow `speculation.run` allows predicate through the adapter/registry/shared scheduler; non-error results are staged into the matching open transaction with `{kind:'tool.preview', tool, args}`. Tests in `test/v04-e2e.test.mjs` cover each tool with fake descriptors/native counters; RulePredictor test covers git.status/diff/show/glob candidate generation. Good result shapes/real tool availability still depend on the host tools; failures fall back silently.
+- [x] **MCP boundary honest:** only operator-vetted names from `mcpReadOnlyTools` are registered as read-only policies for adapter execution. No automatic MCP candidate prediction/prefetch/reuse is exposed without a real read-only MCP surface; no MCP server integration test is claimed.
+- [x] **V0.4 in-process end-to-end transcript:** `test/v04-e2e.test.mjs` covers draft → read prefetch reuse; `搜索 TODO 标记` → one guarded native grep → staged `files.search` → final submit commit → formal simple grep served from committed search cache with zero extra native grep; auxiliary tools auto-execute once and stage. Git-log draft/preload/formal reuse is covered by the paired pilot/runner tests.
+- [x] **Full suite + docs:** 128/128 tests pass; CHANGELOG/README/ROADMAP/audit updated; package bumped to **0.4.0-dev** only after these checks. V1.0 remains NO-GO/unreleased.
 
-- [ ] Formal grep reuse invalidation stronger than the 3000ms TTL/session drop heuristic, or an explicit documented opt-in boundary accepted in tests/docs.
-- [ ] Rich grep parameter handling (`path`, glob/include/exclude options) or strict rejection of unsupported args with tests; result projection if required.
-- [ ] `glob`, `files.list`, `git.status`, `git.diff`, `git.show` automatic execution paths through adapter/scheduler with read-only guards and tests; only expose MCP auto paths when actually backed by a real read-only MCP surface (configuration registration exists, auto reuse does not).
-- [ ] In-process (and where possible live) V0.4 end-to-end transcript covering draft → auto execution/staging → final validation/commit → formal reuse for read, grep, git log.
-- [ ] Update package version to **0.4.0-dev** only after the above checks pass; keep V1.0 NO-GO.
+## Next: 0.5.0-dev only
 
-## What this means for the next turn
-
-- Do **not** bump version for work that belongs to 0.5 or later.
-- Do **not** advertise 0.4.0-dev merely because grep TTL reuse exists; that is partial groundwork inside the frozen 0.3 baseline.
-- After 0.4 is earned, repeat the same single-version discipline for 0.5, then 0.6, … and only open-source/README-restyle after V1.0 gates (or an operator-approved release milestone).
+Do not bump or bundle 0.6+. Work items for 0.5:
+- Complete exact parameter/negation/authorization/dependency equivalence for non-read tools (git.log/status/diff/show, files.search glob/grep, files.list).
+- Make formal read/git/search paths consume `committedResults` consistently (search exact-pattern already does; read/git still rely on ReuseStore/git command cache with their own validation).
+- Apply the full rollback table on every failure path and enforce write/shell side-effect boundaries completely.
+- Add a real submit→reuse transcript beyond the in-process harness where the host permits.
+- Bump to `0.5.0-dev` only when those checks pass.

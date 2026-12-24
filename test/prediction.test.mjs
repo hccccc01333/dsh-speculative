@@ -79,6 +79,11 @@ test('rule predictor generates typed candidates and engine respects abort', asyn
   const git = results.find((item) => item.toolName === 'git.log');
   assert.equal(git.arguments.limit, 20);
   assert.equal(git.revision, 3);
+  const rule = new RulePredictor();
+  for (const [text, toolName] of [['git status', 'git.status'], ['git diff', 'git.diff'], ['git show', 'git.show'], ['搜索 **/*.ts', 'glob']]) {
+    const typed = await rule.predict({ sessionId: 's1', revision: 3, text }, new AbortController().signal);
+    assert.ok(typed.some((item) => item.toolName === toolName), `${text} should predict ${toolName}`);
+  }
   assert.equal(git.source, 'rule');
   assert.equal(git.estimatedCost, 0);
   assert.ok(git.estimatedLatencyMs > 0);

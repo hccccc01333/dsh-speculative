@@ -31,11 +31,19 @@ test('V0.4 demo: unsent draft prefetches a read through the scheduler; formal re
     output: { schema: { type: 'object' } },
     host: 'bound',
   };
+  const auxiliaryDefinitions = {
+    'files.list': { name: 'files.list', description: 'List files', parameters: {}, output: { schema: { type: 'object' } }, host: 'bound' },
+    glob: { name: 'glob', description: 'Glob files', parameters: { pattern: { type: 'string', required: true } }, output: { schema: { type: 'object' } }, host: 'bound' },
+    'git.status': { name: 'git.status', description: 'Git status', parameters: {}, output: { schema: { type: 'object' } }, host: 'bound' },
+    'git.diff': { name: 'git.diff', description: 'Git diff', parameters: {}, output: { schema: { type: 'object' } }, host: 'bound' },
+    'git.show': { name: 'git.show', description: 'Git show', parameters: {}, output: { schema: { type: 'object' } }, host: 'bound' },
+  };
 
   const wrappers = [];
   const routes = [];
   let nativeReads = 0;
   let nativeGreps = 0;
+  const auxiliaryCalls = {};
   let batches = 0;
   const ctx = {
     tools: null,
@@ -88,9 +96,19 @@ test('V0.4 demo: unsent draft prefetches a read through the scheduler; formal re
       meta: value,
     };
   };
+  const nativeAuxiliary = async (exec) => {
+    auxiliaryCalls[exec.name] = (auxiliaryCalls[exec.name] ?? 0) + 1;
+    const value = { tool: exec.name, args: exec.arguments, ok: true };
+    return { isError: false, value, content: [{ type: 'text', text: `${exec.name} ok` }], meta: value };
+  };
 
   const dispatch = async (index, exec) => {
-    if (index >= wrappers.length) return exec.name === 'grep' ? nativeGrep(exec) : nativeRead(exec);
+    if (index >= wrappers.length) {
+      if (exec.name === 'grep') return nativeGrep(exec);
+      if (exec.name === 'read') return nativeRead(exec);
+      if (auxiliaryDefinitions[exec.name]) return nativeAuxiliary(exec);
+      return { isError: true, error: { message: `unknown tool ${exec.name}` }, content: [] };
+    }
     return wrappers[index](exec, () => dispatch(index + 1, exec));
   };
 
@@ -98,10 +116,11 @@ test('V0.4 demo: unsent draft prefetches a read through the scheduler; formal re
     get(name) {
       if (name === 'read') return definition;
       if (name === 'grep') return grepDefinition;
+      if (auxiliaryDefinitions[name]) return auxiliaryDefinitions[name];
       return undefined;
     },
     getAll() {
-      return [definition, grepDefinition];
+      return [definition, grepDefinition, ...Object.values(auxiliaryDefinitions)];
     },
     async execute(input) {
       batches += 1;
@@ -112,7 +131,7 @@ test('V0.4 demo: unsent draft prefetches a read through the scheduler; formal re
           callId: call.id,
           id: call.id,
           arguments: JSON.parse(call.arguments),
-          definition: call.name === 'read' ? definition : call.name === 'grep' ? grepDefinition : undefined,
+          definition: call.name === 'read' ? definition : call.name === 'grep' ? grepDefinition : auxiliaryDefinitions[call.name],
           host: undefined,
           agent: input.agent,
           signal: input.signal,
@@ -131,6 +150,7 @@ test('V0.4 demo: unsent draft prefetches a read through the scheduler; formal re
     sequenceEnabled: false,
     streamPrefetchEnabled: false,
     gitPrefetchEnabled: false,
+    searchReuseEnabled: true,
     auditFile: '',
   });
   const draftRoute = routes.find((route) => route.path === '/api/speculative/draft');
@@ -265,4 +285,30 @@ test('V0.4 demo: unsent draft prefetches a read through the scheduler; formal re
   assert.equal(nativeGreps, nativeBeforeGrepFormal, 'formal exact grep should reuse committed search result');
   const afterGrepStats = await (await statsRoute.fetch(new Request('http://localhost/api/speculative/stats'))).json();
   assert.ok(afterGrepStats.searchReuse.hits >= 1);
+
+  // Remaining V0.4 read-only families auto-execute under their own narrow allows predicates and stage previews.
+  const auxiliaryCases = [
+    [4, '帮我看看这个项目', 'files.list'],
+    [5, '搜索 **/*.ts', 'glob'],
+    [6, 'git status', 'git.status'],
+    [7, 'git diff', 'git.diff'],
+    [8, 'git show', 'git.show'],
+  ];
+  for (const [revision, text, toolName] of auxiliaryCases) {
+    const before = auxiliaryCalls[toolName] ?? 0;
+    const response = await draftRoute.fetch(new Request('http://localhost/api/speculative/draft', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ sessionId: 's1', instanceId: 'tab', revision, phase: 'plain', rawPhase: 'plain', text }),
+    }));
+    assert.equal(response.status, 200);
+    const started = Date.now();
+    let currentStats;
+    while (Date.now() - started < 1500) {
+      currentStats = await (await statsRoute.fetch(new Request('http://localhost/api/speculative/stats'))).json();
+      if ((auxiliaryCalls[toolName] ?? 0) > before && currentStats.scheduler.active === 0 && currentStats.scheduler.queued === 0) break;
+      await sleep(10);
+    }
+    assert.equal(auxiliaryCalls[toolName], before + 1, `${toolName} should auto-execute once for ${text}`);
+  }
 });

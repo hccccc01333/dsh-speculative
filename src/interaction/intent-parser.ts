@@ -34,6 +34,9 @@ const DEFAULT_SLOT_HINTS: Readonly<Record<string, readonly string[]>> = {
   'files.search': ['query'],
   'files.list': [],
   'git.log': [],
+  'git.status': [],
+  'git.diff': [],
+  'git.show': [],
   'workspace.resolve': [],
 };
 
@@ -88,6 +91,9 @@ export function parseIncrementalIntent(text: string, context: IntentParserContex
   if (flags.project || flags.git) candidateTools.push('workspace.resolve');
   if (flags.project) candidateTools.push('files.list');
   if (flags.git) candidateTools.push('git.log');
+  if (flags.status) candidateTools.push('git.status');
+  if (flags.diff) candidateTools.push('git.diff');
+  if (flags.show) candidateTools.push('git.show');
   if (paths.length > 0) candidateTools.push('file.read');
   if (flags.search && paths.length === 0 && !flags.git) candidateTools.push('files.search');
 

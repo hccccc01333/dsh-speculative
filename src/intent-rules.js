@@ -9,6 +9,12 @@ const PATTERNS = {
 
 const CONTINUE_PATTERN = /(?:继续|接着|下一步|然后|再看|再检查|刚才|之前|同样|还是|又来)/;
 
+const GIT_READ_PATTERNS = {
+  status: /\bgit\s+status\b/i,
+  diff: /\bgit\s+diff\b/i,
+  show: /\bgit\s+show\b/i,
+};
+
 const FILE_PATTERN =
   /(?:[A-Za-z]:\\[^\s"'`<>|]+|\/(?:[\w.-]+\/)+[\w.-]+\.\w+|(?:[\w.-]+\/)*[\w.-]+\.(?:json|mjs|cjs|tsx|jsx|ts|js|md|py|go|rs|java|kts|kt|toml|ya?ml|txt|sh|ps1|css|html|vue|svelte))/gi;
 
@@ -51,6 +57,9 @@ export function intentSignals(text) {
     review: PATTERNS.review.test(input),
     search: PATTERNS.search.test(input),
     tests: PATTERNS.tests.test(input),
+    status: GIT_READ_PATTERNS.status.test(input),
+    diff: GIT_READ_PATTERNS.diff.test(input),
+    show: GIT_READ_PATTERNS.show.test(input),
   };
   const paths = [...new Set(input.match(FILE_PATTERN) ?? [])].slice(0, 2);
   return { input, flags, paths };
