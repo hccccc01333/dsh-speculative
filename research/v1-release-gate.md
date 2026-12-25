@@ -73,3 +73,10 @@ The independent headless treatment run appended real plugin audit events recorde
 
 - Added `benchmarks/runner/sdk-paired.mjs`: starts one persistent SDK runtime per arm, runs real `session/query` per scenario with fresh session ids, reads assistant text/usage/tool events until running→idle, enforces per-query timeout and total token budget, supports resume/intermediate reports, bootstrap CI.
 - Single pilot run: treatment query 15,754 ms with 2 tools and 70,254 tokens; baseline query 39,235 ms with 7 tools and 216,956 tokens; both completed, prose differs. Single-sample speedup 2.490× is dominated by nondeterministic model tool-loop variance and is NOT evidence of >=20% reliable improvement. Report `benchmarks/reports/v1-sdk-paired-pilot-b01.json`.
+
+## SDK three-scenario pilot B01-001..003 (not release evidence)
+
+- B01-001: treatment 11,173 ms / 1 tool / 68,314 tokens; baseline 23,898 ms / 4 tools / 145,558 tokens; both completed.
+- B01-002: treatment hit token budget at 186,604 tokens in 29,630 ms; baseline at 229,124 tokens in 31,544 ms; both marked usageExceeded/completed=false (re-run report `v1-sdk-budget-pilot-b01-002.json` records accurate elapsed/usage).
+- B01-003: treatment 17,126 ms / 2 tools / 102,622 tokens; baseline 15,247 ms / 2 tools / 103,585 tokens; both completed.
+- Coverage 3/300; only 2/3 paired completed. Two-sample median speedup 1.514x with bootstrap CI [0.890, 2.139], too small/wide; prose outputs differ. Runner now preserves elapsed/usage/tool data on budget/timeout failure rows. Reports `v1-sdk-paired-b01-3.json`, `v1-sdk-budget-pilot-b01-002.json`.

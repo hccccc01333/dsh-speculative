@@ -71,7 +71,7 @@ class SdkRuntime {
         const u = data.usage;
         if (u) {
           for (const k of usageKeys) cur.usage[k] += Number(u[k]) || 0;
-          if (cur.usage.totalTokens > maxTotalTokens) { cur.usageExceeded = true; cur.reject(new Error(`token budget exceeded: ${cur.usage.totalTokens} > ${maxTotalTokens}`)); this.child?.kill(); cur.finish?.(); }
+          if (cur.usage.totalTokens > maxTotalTokens) { cur.usageExceeded = true; cur.fail(`token budget exceeded: ${cur.usage.totalTokens} > ${maxTotalTokens}`, { usageExceeded: true }); this.child?.kill(); }
         }
       }
       if (ev?.type === 'tool/call') cur.toolNames.push(ev.data?.name ?? null);
@@ -86,10 +86,11 @@ class SdkRuntime {
     const sessionId = `sdk-live-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     const started = Date.now();
     return await new Promise((resolve, reject) => {
-      const timer = setTimeout(() => { const e = new Error('query timeout'); cur.reject(e); this.child?.kill(); }, timeoutMs);
+      const timer = setTimeout(() => { cur.fail('query timeout', { timedOut: true }); this.child?.kill(); }, timeoutMs);
       const cur = {
         sessionId, started, textParts: [], usage: emptyUsage(), toolNames: [], toolResults: 0, sawRunning: false, turnReason: null, usageExceeded: false, timedOut: false,
         reject: (e) => { clearTimeout(timer); if (this.current === cur) this.current = null; reject(e); },
+        fail: (message, extra = {}) => { const e = new Error(message); e.row = { wallMs: Date.now() - started, completed: false, turnReason: cur.turnReason, finalText: cur.textParts.join(''), usage: { ...cur.usage }, toolNames: [...cur.toolNames], toolResults: cur.toolResults, timedOut: false, usageExceeded: false, ...extra, error: { message } }; cur.reject(e); },
         finish: null,
       };
       cur.finish = (err) => {
@@ -130,6 +131,7 @@ async function runArm(arm, text) {
   } catch (e) {
     runtimes[arm] = null;
     try { rt.child?.kill(); } catch { /* ignore */ }
+    if (e.row) { e.row.initMs = rt.initMs; return e.row; }
     const row = failedRow(e); row.initMs = rt.initMs;
     return row;
   }

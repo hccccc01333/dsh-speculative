@@ -33,6 +33,8 @@ This changelog covers the current 0.9.0-dev V0.9 UI/productization line and the 
 
 - Added persistent SDK paired runner `benchmarks/runner/sdk-paired.mjs` (one runtime per arm, resume/intermediate report, token/time budgets, real assistant/usage/tool extraction, bootstrap CI). Single B01-001 pilot: treatment 15.75s/2 tools/70,254 tokens vs baseline 39.24s/7 tools/216,956 tokens; both completed, prose differs; variance dominates, not V1 evidence.
 
+- SDK three-scenario pilot B01-001..003: 2/3 completed both arms, B01-002 both arms exceeded 180k token budget (actual 186,604/229,124 tokens); two-sample median speedup 1.514x CI [0.890,2.139], wide/unreliable. Failure rows now preserve elapsed/usage/tool data.
+
 ## 0.8.0-dev — V0.8 adaptive/cost (unreleased)
 
 ### V0.8 completion in this version

@@ -1,0 +1,137 @@
+{
+  "schemaVersion": 1,
+  "kind": "v1-live-paired",
+  "transport": "live-dsh-model",
+  "harness": "sdk-stdio-persistent",
+  "synthetic": false,
+  "generatedAt": "2026-12-25T09:06:50.503Z",
+  "generator": "benchmarks/runner/sdk-paired.mjs",
+  "runConfig": {
+    "profile": "specsdk",
+    "treatment": "D:\\Projects\\dsh-speculative\\benchmarks\\live\\specsdk.patch.yml",
+    "baseline": "D:\\Projects\\dsh-speculative\\benchmarks\\live\\specsdk-baseline.patch.yml",
+    "timeoutMs": 90000,
+    "maxTotalTokens": 180000,
+    "maxOutputTokens": 4096,
+    "suffix": "",
+    "provider": "opendesign-go",
+    "model": "deepseek-v4.1-flash-eco-1214"
+  },
+  "coverage": {
+    "scenariosRun": 1,
+    "distinctScenarios": 1,
+    "coveredSuites": [
+      "B01"
+    ],
+    "totalTarget": 300
+  },
+  "success": {
+    "treatmentCompleted": 0,
+    "baselineCompleted": 0,
+    "total": 1,
+    "allCompleted": false,
+    "allTasksIdentical": false,
+    "identicalCount": 0
+  },
+  "latency": {
+    "treatmentMedianMs": null,
+    "baselineMedianMs": null,
+    "treatmentP95Ms": null,
+    "baselineP95Ms": null,
+    "pairedSpeedupMedian": null,
+    "pairedSpeedupCI95": null
+  },
+  "primaryMedianSpeedup": 0,
+  "confidenceIntervals": {
+    "pairedSpeedupMedian": null
+  },
+  "tokenCost": {
+    "treatment": {
+      "inputTokens": 7636,
+      "outputTokens": 1432,
+      "totalTokens": 186604,
+      "cacheReadTokens": 177536,
+      "cacheWriteTokens": 0
+    },
+    "baseline": {
+      "inputTokens": 21424,
+      "outputTokens": 1108,
+      "totalTokens": 229124,
+      "cacheReadTokens": 206592,
+      "cacheWriteTokens": 0
+    },
+    "pricing": "actual reported usage tokens; USD prices not configured in SDK events"
+  },
+  "scenarios": [
+    {
+      "id": "B01-002",
+      "suite": "B01",
+      "input": "分析最近 10 条提交，找出可能影响测试的改动",
+      "order": [
+        "treatment",
+        "baseline"
+      ],
+      "treatment": {
+        "wallMs": 29630,
+        "completed": false,
+        "turnReason": null,
+        "finalText": "",
+        "usage": {
+          "inputTokens": 7636,
+          "outputTokens": 1432,
+          "totalTokens": 186604,
+          "cacheReadTokens": 177536,
+          "cacheWriteTokens": 0
+        },
+        "toolNames": [
+          "pwsh",
+          "pwsh",
+          "pwsh",
+          "pwsh",
+          "pwsh",
+          "read",
+          "read",
+          "read"
+        ],
+        "toolResults": 8,
+        "timedOut": false,
+        "usageExceeded": true,
+        "error": {
+          "message": "token budget exceeded: 186604 > 180000"
+        },
+        "initMs": 8478
+      },
+      "baseline": {
+        "wallMs": 31544,
+        "completed": false,
+        "turnReason": null,
+        "finalText": "",
+        "usage": {
+          "inputTokens": 21424,
+          "outputTokens": 1108,
+          "totalTokens": 229124,
+          "cacheReadTokens": 206592,
+          "cacheWriteTokens": 0
+        },
+        "toolNames": [
+          "pwsh",
+          "pwsh",
+          "pwsh",
+          "pwsh",
+          "pwsh",
+          "pwsh",
+          "grep",
+          "pwsh"
+        ],
+        "toolResults": 8,
+        "timedOut": false,
+        "usageExceeded": true,
+        "error": {
+          "message": "token budget exceeded: 229124 > 180000"
+        },
+        "initMs": 9509
+      }
+    }
+  ],
+  "note": "Real persistent DSH SDK stdio runtimes with real configured model; query elapsed excludes one-time initialize. Baseline disables dsh-speculative. Assistant outputs are nondeterministic prose."
+}

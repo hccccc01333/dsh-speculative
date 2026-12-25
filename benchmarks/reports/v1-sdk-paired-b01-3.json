@@ -1,0 +1,236 @@
+{
+  "schemaVersion": 1,
+  "kind": "v1-live-paired",
+  "transport": "live-dsh-model",
+  "harness": "sdk-stdio-persistent",
+  "synthetic": false,
+  "generatedAt": "2026-12-25T09:05:04.862Z",
+  "generator": "benchmarks/runner/sdk-paired.mjs",
+  "runConfig": {
+    "profile": "specsdk",
+    "treatment": "D:\\Projects\\dsh-speculative\\benchmarks\\live\\specsdk.patch.yml",
+    "baseline": "D:\\Projects\\dsh-speculative\\benchmarks\\live\\specsdk-baseline.patch.yml",
+    "timeoutMs": 90000,
+    "maxTotalTokens": 180000,
+    "maxOutputTokens": 4096,
+    "suffix": "",
+    "provider": "opendesign-go",
+    "model": "deepseek-v4.1-flash-eco-1214"
+  },
+  "coverage": {
+    "scenariosRun": 3,
+    "distinctScenarios": 3,
+    "coveredSuites": [
+      "B01"
+    ],
+    "totalTarget": 300
+  },
+  "success": {
+    "treatmentCompleted": 2,
+    "baselineCompleted": 2,
+    "total": 3,
+    "allCompleted": false,
+    "allTasksIdentical": false,
+    "identicalCount": 0
+  },
+  "latency": {
+    "treatmentMedianMs": 14149.5,
+    "baselineMedianMs": 19572.5,
+    "treatmentP95Ms": 17126,
+    "baselineP95Ms": 23898,
+    "pairedSpeedupMedian": 1.5145950355016078,
+    "pairedSpeedupCI95": [
+      0.8902837790493986,
+      2.138906291953817
+    ]
+  },
+  "primaryMedianSpeedup": 1.5145950355016078,
+  "confidenceIntervals": {
+    "pairedSpeedupMedian": [
+      0.8902837790493986,
+      2.138906291953817
+    ]
+  },
+  "tokenCost": {
+    "treatment": {
+      "inputTokens": 11518,
+      "outputTokens": 1082,
+      "totalTokens": 170936,
+      "cacheReadTokens": 158336,
+      "cacheWriteTokens": 0
+    },
+    "baseline": {
+      "inputTokens": 8161,
+      "outputTokens": 2134,
+      "totalTokens": 249143,
+      "cacheReadTokens": 238848,
+      "cacheWriteTokens": 0
+    },
+    "pricing": "actual reported usage tokens; USD prices not configured in SDK events"
+  },
+  "scenarios": [
+    {
+      "id": "B01-001",
+      "suite": "B01",
+      "input": "帮我看看这个项目最近的提交",
+      "order": [
+        "treatment",
+        "baseline"
+      ],
+      "treatment": {
+        "wallMs": 11173,
+        "completed": true,
+        "turnReason": {
+          "kind": "completed"
+        },
+        "finalText": "最近 10 次提交（均为 2026-12-25，作者 hccccc01333）：\n\n| 短哈希 | 提交消息 |\n|---|---|\n| `cd0b3bc` | Add persistent SDK paired runner and first real pilot report |\n| `a301a40` | Record first SDK stdio paired pilot and baseline overlay |\n| `8487270` | Extract real assistant text and usage from SDK stdio session events |\n| `495f0a3` | Add SDK stdio live profile overlay and verified real-model smoke driver |\n| `e6b19da` | Bound live runner by max tool calls per arm |\n| `f0b4478` | Preserve real headless audit slice showing generic stream preview hit |\n| `0dbf52c` | Enforce live runner token budgets and optional cost pricing; fix identicalFinal gating |\n| `f0cd89d` | Fix live runner tool accounting and record variance/timeout finding from second pilot |\n| `41cd9f1` | Document first live paired pilot and keep V1 gate NO-GO |\n| `1b65cb7` | Add live DSH+model paired runner and record first real pilot with actual token usage |\n\n总体方向：近期工作集中在 **DSH + 模型实时配对运行器（paired runner）**，从基线运行、token/工具调用预算控制，到 SDK stdio 事件解析，再到持久化运行器和首份真实 pilot 报告。需要我展开某次提交的具体 diff 或文件改动吗？",
+        "usage": {
+          "inputTokens": 510,
+          "outputTokens": 476,
+          "totalTokens": 68314,
+          "cacheReadTokens": 67328,
+          "cacheWriteTokens": 0
+        },
+        "toolNames": [
+          "pwsh"
+        ],
+        "toolResults": 1,
+        "usageExceeded": false,
+        "timedOut": false,
+        "initMs": 14737
+      },
+      "baseline": {
+        "wallMs": 23898,
+        "completed": true,
+        "turnReason": {
+          "kind": "completed"
+        },
+        "finalText": "## 最近的提交（截至 commit `cd0b3bc`）\n\n最近 15 次提交都集中在 **2026-12-25**，作者都是 `hccccc01333`，工作区干净，`main` 与 `origin/main` 同步。这批提交围绕一条主线：**从 in-process 合成实验，推进到真实 DSH + 真实模型的 SDK stdio 配对实验**。\n\n### 1. 补齐发布门槛与 CI 证据\n- `fbfc463` 新增机器可读的 V1.0 release gate、测试与操作员审批记录\n- `fbfc463`→`8f80bea` 重写 README 为面向使用者的简明指南\n- `42341e6` / `fd5e7e3` / `dbca004` 扩展托管 CI 矩阵到 Node 22/24、Windows/Ubuntu，并记录全绿\n- 当前结论仍是 **V1.0 NO-GO**，版本保持 `0.9.0-dev`\n\n### 2. 真实 headless 配对实验与 runner 加固\n- `1b65cb7` 新增 live paired runner，记录首个真实模型 pilot（B01-001）\n- `41cd9f1` / `f0cd89d` 记录高方差发现：第二个 pilot 中 treatment 65s/11 tools 完成，baseline 150s 超时并跑到 38 tools、121 万 tokens\n- `0dbf52c` 增加每臂 token 预算、可选成本计价，并修正 `identicalFinal` 判定\n- `f0b4478` 保留真实 headless 审计切片，确认 `glob` 在真实运行中命中 `stream-preview-hit`\n- `e6b19da` 增加 `--max-tool-calls`（默认 20）防 runaway loop\n\n### 3. SDK stdio 真实运行链路\n- `495f0a3` 新增 `specsdk` profile、overlay 和真实模型 smoke driver，验证 initialize/session query\n- `8487270` 从 SDK `session.event` 中提取 assistant 文本、真实 usage 和工具名\n- `a301a40` 首个 SDK stdio 配对 pilot：treatment 21.4s / 104k tokens / 3 tools，baseline 21.7s / 105k tokens / 2 tools\n- `cd0b3bc`（最新）新增持久化 SDK paired runner `benchmarks/runner/sdk-paired.mjs`，每臂只启动一次 runtime，支持 resume、超时/token 预算、bootstrap CI；单次 B01-001：treatment 15.75s/2 tools/70,254 tokens，baseline 39.24s/7 tools/216,956 tokens\n\n### 当前判断与待办\n- 这些真实 pilot 仍被明确标为 **非 V1 发布证据**，主要问题是模型工具循环方差大，单样本 speedup 不可靠\n- 距离 V1.0 还缺：300 场景真实 DSH+模型配对证据（`v1-live-paired.json`）、真实浏览器/桌面验证（`v1-browser-verification.json`）、更广兼容矩阵、最终版本号与发布审批\n- 相关报告见 [v1-release-gate.md](</D:/Projects/dsh-speculative/research/v1-release-gate.md>)、[CHANGELOG.md](</D:/Projects/dsh-speculative/CHANGELOG.md>)，最新 pilot 报告在 [v1-sdk-paired-pilot-b01.json](</D:/Projects/dsh-speculative/benchmarks/reports/v1-sdk-paired-pilot-b01.json>)\n\n如果你需要，我可以继续对比某几次提交的完整 diff，或汇总每个 report 文件里的关键指标。",
+        "usage": {
+          "inputTokens": 7037,
+          "outputTokens": 1305,
+          "totalTokens": 145558,
+          "cacheReadTokens": 137216,
+          "cacheWriteTokens": 0
+        },
+        "toolNames": [
+          "pwsh",
+          "pwsh",
+          "read",
+          "read"
+        ],
+        "toolResults": 4,
+        "usageExceeded": false,
+        "timedOut": false,
+        "initMs": 7950
+      }
+    },
+    {
+      "id": "B01-002",
+      "suite": "B01",
+      "input": "分析最近 10 条提交，找出可能影响测试的改动",
+      "order": [
+        "baseline",
+        "treatment"
+      ],
+      "treatment": {
+        "wallMs": 0,
+        "completed": false,
+        "turnReason": null,
+        "finalText": "",
+        "usage": {
+          "inputTokens": 0,
+          "outputTokens": 0,
+          "totalTokens": 0,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        },
+        "toolNames": [],
+        "toolResults": 0,
+        "usageExceeded": true,
+        "timedOut": false,
+        "error": {
+          "message": "token budget exceeded: 212351 > 180000"
+        },
+        "initMs": 14737
+      },
+      "baseline": {
+        "wallMs": 0,
+        "completed": false,
+        "turnReason": null,
+        "finalText": "",
+        "usage": {
+          "inputTokens": 0,
+          "outputTokens": 0,
+          "totalTokens": 0,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0
+        },
+        "toolNames": [],
+        "toolResults": 0,
+        "usageExceeded": true,
+        "timedOut": false,
+        "error": {
+          "message": "token budget exceeded: 200828 > 180000"
+        },
+        "initMs": 7950
+      }
+    },
+    {
+      "id": "B01-003",
+      "suite": "B01",
+      "input": "看一下当前分支最近提交记录，不用分析代码",
+      "order": [
+        "treatment",
+        "baseline"
+      ],
+      "treatment": {
+        "wallMs": 17126,
+        "completed": true,
+        "turnReason": {
+          "kind": "completed"
+        },
+        "finalText": "当前分支为 `main`。最近的 15 条提交都发生在 2026-12-25，提交者都是 `hccccc01333`：\n\n| 提交 | 提交说明 |\n|---|---|\n| `cd0b3bc` | Add persistent SDK paired runner and first real pilot report |\n| `a301a40` | Record first SDK stdio paired pilot and baseline overlay |\n| `8487270` | Extract real assistant text and usage from SDK stdio session events |\n| `495f0a3` | Add SDK stdio live profile overlay and verified real-model smoke driver |\n| `e6b19da` | Bound live runner by max tool calls per arm |\n| `f0b4478` | Preserve real headless audit slice showing generic stream preview hit |\n| `0dbf52c` | Enforce live runner token budgets and optional cost pricing; fix identicalFinal gating |\n| `f0cd89d` | Fix live runner tool accounting and record variance/timeout finding from second pilot |\n| `41cd9f1` | Document first live paired pilot and keep V1 gate NO-GO |\n| `1b65cb7` | Add live DSH+model paired runner and record first real pilot with actual token usage |\n| `dbca004` | Refresh V1 release gate report with Node 22/24 CI evidence |\n| `fd5e7e3` | Record expanded hosted CI matrix green on Node 22/24 Windows and Ubuntu |\n| `42341e6` | Expand hosted CI matrix to Node 22 and 24 on Windows and Ubuntu |\n| `8f80bea` | Rewrite README as a concise operator-facing project guide |\n| `fbfc463` | Add machine-readable V1 release gate, tests and operator approval record |\n\n从提交信息看，这些提交主要涉及 SDK 成对运行器、真实 pilot 报告、V1 gate 与 CI 矩阵配置，未涉及代码内容分析。",
+        "usage": {
+          "inputTokens": 11008,
+          "outputTokens": 606,
+          "totalTokens": 102622,
+          "cacheReadTokens": 91008,
+          "cacheWriteTokens": 0
+        },
+        "toolNames": [
+          "pwsh",
+          "pwsh"
+        ],
+        "toolResults": 2,
+        "usageExceeded": false,
+        "timedOut": false,
+        "initMs": 9884
+      },
+      "baseline": {
+        "wallMs": 15247,
+        "completed": true,
+        "turnReason": {
+          "kind": "completed"
+        },
+        "finalText": "当前分支是 `main`，与 `origin/main` 同步；下面是最近 20 条提交记录：\n\n```\ncd0b3bc  2026-12-25  Add persistent SDK paired runner and first real pilot report\na301a40  2026-12-25  Record first SDK stdio paired pilot and baseline overlay\n8487270  2026-12-25  Extract real assistant text and usage from SDK stdio session events\n495f0a3  2026-12-25  Add SDK stdio live profile overlay and verified real-model smoke driver\ne6b19da  2026-12-25  Bound live runner by max tool calls per arm\nf0b4478  2026-12-25  Preserve real headless audit slice showing generic stream preview hit\n0dbf52c  2026-12-25  Enforce live runner token budgets and optional cost pricing; fix identicalFinal gating\nf0cd89d  2026-12-25  Fix live runner tool accounting and record variance/timeout finding from second pilot\n41cd9f1  2026-12-25  Document first live paired pilot and keep V1 gate NO-GO\n1b65cb7  2026-12-25  Add live DSH+model paired runner and record first real pilot with actual token usage\ndbca004  2026-12-25  Refresh V1 release gate report with Node 22/24 CI evidence\nfd5e7e3  2026-12-25  Record expanded hosted CI matrix green on Node 22/24 Windows and Ubuntu\n42341e6  2026-12-25  Expand hosted CI matrix to Node 22 and 24 on Windows and Ubuntu\n8f80bea  2026-12-25  Rewrite README as a concise operator-facing project guide\nfbfc463  2026-12-25  Add machine-readable V1 release gate, tests and operator approval record\n483bfbf  2026-12-25  Add independent headless profile overlay scaffold for live V1 experiments\n4d9199b  2026-12-25  Update V1.0 release gate with green hosted CI and settings persistence evidence\nb73cee7  2026-12-25  Record green hosted CI evidence on Windows and Ubuntu\n818bf77  2026-12-25  Fix hosted CI cross-platform paths and verify file-backed dashboard settings persistence\nde1ae7d  2026-12-25  Record 0.9.0-dev completion commit in readiness audit\n```\n\n近期提交大致集中在两条线：SDK 成对运行的 pilot 记录与配套工具；以及 V1 release gate 报告、CI 矩阵扩展到 Node 22 和 Node 24，以及 Windows、Ubuntu 上的验证记录。",
+        "usage": {
+          "inputTokens": 1124,
+          "outputTokens": 829,
+          "totalTokens": 103585,
+          "cacheReadTokens": 101632,
+          "cacheWriteTokens": 0
+        },
+        "toolNames": [
+          "pwsh",
+          "pwsh"
+        ],
+        "toolResults": 2,
+        "usageExceeded": false,
+        "timedOut": false,
+        "initMs": 8124
+      }
+    }
+  ],
+  "note": "Real persistent DSH SDK stdio runtimes with real configured model; query elapsed excludes one-time initialize. Baseline disables dsh-speculative. Assistant outputs are nondeterministic prose."
+}
