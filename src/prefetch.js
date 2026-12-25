@@ -2,6 +2,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import path from 'node:path';
 import { realpath, stat as fsStat } from 'node:fs/promises';
 import { sha256Text } from './hash.js';
+import { choosePrefetchRange } from './execution/range-policy.ts';
 
 export const speculation = new AsyncLocalStorage();
 
@@ -54,6 +55,8 @@ export function createPrefetcher({
   onStored = null,
   onFailure = null,
   retainCompatibleJobs = false,
+  smallFileBytes = 96 * 1024,
+  maxFileBytes = 4 * 1024 * 1024,
   audit = () => {},
   maxPerDraft = 2,
   timeoutMs = 3000,
@@ -261,7 +264,9 @@ export function createPrefetcher({
         }
       }
       if (beforeVersion === null) beforeStat = await statGuard(absolute);
-      guards.push({ beforeVersion, beforeStat });
+      let size = 0;
+      try { size = (await fsStat(absolute)).size; } catch { size = 0; }
+      guards.push({ beforeVersion, beforeStat, size });
     }
     if (controller.signal.aborted || signal.aborted) {
       report({ event: 'prefetch', outcome: 'stale', ms: now() - startedAt });
@@ -269,12 +274,18 @@ export function createPrefetcher({
       return;
     }
 
-    const calls = readable.map(({ absolute }) => ({
-      type: 'tool-call',
-      id: `spec_read_${++sequence}_${Date.now()}`,
-      name: 'read',
-      arguments: JSON.stringify({ file_path: absolute }),
-    }));
+    const calls = readable.map((item, index) => {
+      const { absolute, target } = item;
+      const decision = choosePrefetchRange({ fileSize: guards[index]?.size ?? 0, hint: target.arguments, smallFileBytes, maxFileBytes });
+      item.readArgs = decision?.args ?? {};
+      item.rangeLevel = decision?.level ?? 'L3';
+      return {
+        type: 'tool-call',
+        id: `spec_read_${++sequence}_${Date.now()}`,
+        name: 'read',
+        arguments: JSON.stringify({ file_path: absolute, ...item.readArgs }),
+      };
+    });
 
     let batch;
     try {
@@ -339,7 +350,7 @@ export function createPrefetcher({
         stored = await recordResult({
           agent,
           definition,
-          args: { file_path: absolute },
+          args: { file_path: absolute, ...readable[index].readArgs },
           result: item.result,
           signal,
           source: readable[index].target.source ?? null,
@@ -355,7 +366,7 @@ export function createPrefetcher({
             agent,
             snapshot,
             absolute,
-            args: { file_path: absolute },
+            args: { file_path: absolute, ...readable[index].readArgs },
             result: item.result,
             source: readable[index].target.source ?? null,
           });
@@ -367,6 +378,7 @@ export function createPrefetcher({
         event: 'prefetch',
         outcome: stored ? 'stored' : 'skipped',
         target: sha256Text(absolute).slice(0, 12),
+        rangeLevel: readable[index].rangeLevel,
         ms: now() - startedAt,
       });
     }
