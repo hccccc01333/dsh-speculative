@@ -1,6 +1,16 @@
 # Changelog
 
-This changelog covers the current 0.6.0-dev V0.6 asynchronous-predictive-interaction line and the earlier 0.1.0-dev–0.5.0-dev development baselines plus the 0.2.0 preview/prototype history.
+This changelog covers the current 0.7.0-dev V0.7 advanced-prediction line and the earlier 0.1.0-dev–0.6.0-dev development baselines plus the 0.2.0 preview/prototype history.
+
+## 0.7.0-dev — V0.7 advanced prediction (unreleased)
+
+### V0.7 completion in this version
+
+- `TrajectoryPredictor.observeTool(sessionId, toolName, args?)` adds sanitized per-tool argument memory (read file_path/offset/limit, grep/glob pattern, git.log limit); first predicted candidate carries cloned remembered args (`argumentsSource:"memory"`) or derives missing grep/glob pattern from previous observed args (`argumentsSource:"derived"`, `dependencies:["previousArgs:pattern"]`). Formal tool observer passes start arguments; index calls observeTool. PredictionEngine preserves new metadata.
+- `SharedTrajectoryGraph`: bounded process-local shared tool-name transition graph; only names/transitions shared (never args/paths/session ids), used as fallback with minCount+1 and candidate `sharedTrajectory:true`; index passes shared graph and exposes `stats.trajectoryShared`. Tests verify s1 learns → s2 name-only fallback.
+- `SemanticPredictor` concept expansion: curated Chinese/English developer groups error/config/auth/test/style/routing/data/docs scored together with lexical overlap; test “排查登录权限问题” selects `src/auth/permissions.ts` with no exact lexical token. Deterministic local heuristic, explicitly not neural embeddings/StreamRAG.
+- `SpecBox` (`src/prediction/specbox.ts`) budgeted prewarm resource box: single-flight dedupe, maxEntries/maxCost LRU eviction, oversized rejection, TTL expiry, session drop, counters. Index uses maxEntries64/maxCost64/TTL5000ms and routes streamed read-only preview execution through `SpecBox.prewarm` per agent/tool/args key; `stats.specbox`; `test/specbox.test.mjs` + v04 e2e `specbox.stored>=3`.
+- Full suite **136 tests / 136 passed** (trajectory parameter/shared tests, semantic concept assertion, 2 SpecBox tests). Bounded argument dependency heuristics—not full PASTE program analysis; shared graph name-only stats; no real trajectory quality dataset claimed. Version bumped **0.6.0-dev → 0.7.0-dev**; V1.0 NO-GO/unreleased.
 
 ## 0.6.0-dev — V0.6 asynchronous predictive interaction (unreleased)
 

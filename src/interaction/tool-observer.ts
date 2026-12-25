@@ -5,7 +5,7 @@ import type { InteractionRevisionManager } from './revision-manager.ts';
 export interface ToolObserverOptions {
   readonly bus: InteractionEventBus;
   readonly revisions: InteractionRevisionManager;
-  readonly onToolStarted?: (sessionId: string, toolName: string) => void;
+  readonly onToolStarted?: (sessionId: string, toolName: string, args?: Readonly<Record<string, unknown>>) => void;
   readonly onToolFinished?: (sessionId: string, toolName: string, ok: boolean) => void;
 }
 
@@ -50,7 +50,10 @@ export function createToolInteractionObserver(
     emit('tool.started', { tool, callId });
     if (onToolStarted) {
       try {
-        onToolStarted(agentId, tool);
+        const args = exec?.arguments && typeof exec.arguments === 'object' && !Array.isArray(exec.arguments)
+          ? exec.arguments as Readonly<Record<string, unknown>>
+          : undefined;
+        onToolStarted(agentId, tool, args);
       } catch {
         // Start observers must never change a formal tool call.
       }

@@ -41,4 +41,4 @@ This maps the new plan's technical areas and upstream list to the existing `@loc
 
 ## New-plan task interpretation
 
-The prototype already demonstrates feasibility for parts of the new plan's early stages, but the new plan's stricter requirements (TypeScript, research manifest, typed events, predictor protocol, 300 benchmarks, transaction/bandit/trajectory, UI controls) are not met yet. The V0.0 task tracker is `research/v0-task-tracking.yaml`; next-stage work should preserve the 132-test baseline and avoid claiming imported implementations that do not exist.
+The prototype already demonstrates feasibility for parts of the new plan's early stages, but the new plan's stricter requirements (TypeScript, research manifest, typed events, predictor protocol, 300 benchmarks, transaction/bandit/trajectory, UI controls) are not met yet. The V0.0 task tracker is `research/v0-task-tracking.yaml`; next-stage work should preserve the 136-test baseline and avoid claiming imported implementations that do not exist.

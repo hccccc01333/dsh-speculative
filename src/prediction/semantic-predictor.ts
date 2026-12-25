@@ -21,6 +21,29 @@ function tokensOf(value: string): string[] {
   return [...out];
 }
 
+const CONCEPT_GROUPS: Readonly<Record<string, readonly string[]>> = {
+  error: ['error', 'errors', 'bug', 'fail', 'failure', 'crash', 'exception', '报错', '错误', '异常', '故障', '崩溃', '排查'],
+  config: ['config', 'configuration', 'setting', 'settings', '配置', '设置', '选项'],
+  auth: ['auth', 'authentication', 'authorization', 'login', 'permission', 'permissions', '登录', '认证', '鉴权', '权限'],
+  test: ['test', 'tests', 'spec', 'unit', '测试', '用例', '单测'],
+  style: ['style', 'styles', 'css', 'theme', '样式', '主题', '配色'],
+  routing: ['route', 'routes', 'router', 'routing', '导航', '路由', '跳转'],
+  data: ['data', 'database', 'sql', 'storage', '数据', '数据库', '存储', '缓存'],
+  docs: ['doc', 'docs', 'readme', 'guide', '文档', '说明', '指南'],
+};
+
+function conceptsOf(value: string, tokens?: readonly string[]): Set<string> {
+  const text = String(value ?? '').toLowerCase();
+  const tokenSet = new Set(tokens ?? tokensOf(text));
+  const out = new Set<string>();
+  for (const [concept, words] of Object.entries(CONCEPT_GROUPS)) {
+    if (words.some((word) => tokenSet.has(word) || (/[\u4e00-\u9fff]/u.test(word) ? text.includes(word) : false))) {
+      out.add(concept);
+    }
+  }
+  return out;
+}
+
 /**
  * Local lexical-semantic precursor (no model call/network). It ranks recent
  * read paths by token overlap with the draft and emits typed read candidates.
@@ -48,6 +71,7 @@ export class SemanticPredictor implements Predictor {
     if (typeof context.text !== 'string' || context.text.trim().length === 0) return [];
     const query = new Set(tokensOf(context.text));
     if (query.size === 0) return [];
+    const queryConcepts = conceptsOf(context.text, [...query]);
     let paths: readonly string[];
     try {
       const value = this.#pathProvider(context.sessionId);
@@ -63,14 +87,18 @@ export class SemanticPredictor implements Predictor {
       const pathTokens = tokensOf(path);
       let matches = 0;
       for (const token of pathTokens) if (query.has(token)) matches += 1;
-      if (matches < this.#minMatches) continue;
+      const pathConcepts = conceptsOf(path, pathTokens);
+      let conceptMatches = 0;
+      for (const concept of pathConcepts) if (queryConcepts.has(concept)) conceptMatches += 1;
+      if (matches + conceptMatches < this.#minMatches) continue;
       ranked.push({
         path,
         matches,
-        confidence: Math.min(0.95, 0.45 + 0.12 * matches),
+        score: matches + conceptMatches * 0.6,
+        confidence: Math.min(0.95, 0.45 + 0.12 * matches + 0.08 * conceptMatches),
       });
     }
-    ranked.sort((a, b) => b.matches - a.matches || b.confidence - a.confidence || a.path.localeCompare(b.path));
+    ranked.sort((a, b) => b.score - a.score || b.confidence - a.confidence || a.path.localeCompare(b.path));
     return ranked.slice(0, this.#limit).map((entry, index) => ({
       intentId: `${this.id}:${context.revision}:${index}`,
       toolName: 'read',

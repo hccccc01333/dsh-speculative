@@ -22,6 +22,9 @@ export interface PredictionCandidate {
   readonly capability?: string;
   readonly trajectory?: readonly string[];
   readonly speculativeExecutable?: boolean;
+  readonly argumentsSource?: 'memory' | 'derived' | 'blank';
+  readonly dependencies?: readonly string[];
+  readonly sharedTrajectory?: boolean;
 }
 
 export interface Predictor {

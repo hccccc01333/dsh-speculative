@@ -395,6 +395,7 @@ test('V0.4 demo: unsent draft prefetches a read through the scheduler; formal re
   assert.equal(auxiliaryCalls.glob, beforeStreamGlob + 1, 'streamed glob should execute once');
   assert.equal(auxiliaryCalls['git.diff'], beforeStreamDiff + 1, 'streamed git.diff should execute once');
   assert.ok(streamStats.toolPreviews.stored >= 3);
+  assert.ok(streamStats.specbox.stored >= 3);
   const nativeBeforePreviewHits = { grep: nativeGreps, glob: auxiliaryCalls.glob, diff: auxiliaryCalls['git.diff'] };
   for (const [name, args] of [['grep', { pattern: 'FIXME' }], ['glob', { pattern: 'src/**/*.js' }], ['git.diff', {}]]) {
     const hit = await tools.execute({

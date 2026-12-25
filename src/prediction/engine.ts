@@ -107,6 +107,13 @@ export class PredictionEngine {
             ? { trajectory: raw.trajectory.filter((item): item is string => typeof item === 'string' && item.length > 0) }
             : {}),
           ...(typeof raw.speculativeExecutable === 'boolean' ? { speculativeExecutable: raw.speculativeExecutable } : {}),
+          ...(raw.argumentsSource === 'memory' || raw.argumentsSource === 'derived' || raw.argumentsSource === 'blank'
+            ? { argumentsSource: raw.argumentsSource }
+            : {}),
+          ...(Array.isArray(raw.dependencies)
+            ? { dependencies: raw.dependencies.filter((item): item is string => typeof item === 'string' && item.length > 0) }
+            : {}),
+          ...(typeof raw.sharedTrajectory === 'boolean' ? { sharedTrajectory: raw.sharedTrajectory } : {}),
         };
         const key = `${candidate.toolName}|${stableArguments(candidate.arguments)}`;
         const existing = fused.get(key);

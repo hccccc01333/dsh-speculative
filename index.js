@@ -11,6 +11,7 @@ import { createPrefetcher, createSpeculationGuard, speculation } from './src/pre
 import { createSearchReuseCache } from './src/execution/search-reuse.js';
 import { createToolPreviewCache } from './src/execution/tool-preview-cache.js';
 import { previewFromStreamedToolCall, streamPreviewKey } from './src/execution/stream-tool-preview.js';
+import { SpecBox } from './src/prediction/specbox.ts';
 import { isReadArgs, projectReadValue } from './src/derive.js';
 import { fileDigest } from './src/version.js';
 import { gitHead, planPwshGitLog } from './src/git-log.js';
@@ -27,7 +28,7 @@ import { createToolInteractionObserver } from './src/interaction/tool-observer.t
 import { createInteractionLifecycleObservers } from './src/interaction/lifecycle-observer.ts';
 import { createModelStreamObserver } from './src/interaction/model-observer.ts';
 import { createPredictionRuntime } from './src/prediction/runtime.ts';
-import { TrajectoryPredictor } from './src/prediction/trajectory-predictor.ts';
+import { TrajectoryPredictor, SharedTrajectoryGraph } from './src/prediction/trajectory-predictor.ts';
 import { AdaptiveController } from './src/learning/adaptive-controller.ts';
 import { BudgetManager } from './src/learning/adaptive.ts';
 import { createPlanningRuntime } from './src/planning/runtime.ts';
@@ -148,6 +149,7 @@ export function apply(ctx, rawConfig) {
   const transactions = new TransactionManager({ maxTransactions: config.maxDraftSessions * 2 });
   const searchReuse = createSearchReuseCache({ ttlMs: 3000, maxEntries: 64 });
   const toolPreviews = createToolPreviewCache({ ttlMs: 3000, maxEntries: 64 });
+  const specbox = new SpecBox({ maxEntries: 64, maxCost: 64, defaultTtlMs: 5000 });
   const committedHits = { read: 0, git: 0 };
   let dropPrefetchedCache = null;
   const lastPlainRevision = new Map();
@@ -287,8 +289,12 @@ export function apply(ctx, rawConfig) {
     createToolInteractionObserver({
       bus: interactionBus,
       revisions: interactionRevisions,
-      onToolStarted: (sessionId, toolName) => {
-        trajectoryPredictor?.observe(sessionId, toolName);
+      onToolStarted: (sessionId, toolName, args) => {
+        if (args && trajectoryPredictor && typeof trajectoryPredictor.observeTool === 'function') {
+          trajectoryPredictor.observeTool(sessionId, toolName, args);
+        } else {
+          trajectoryPredictor?.observe(sessionId, toolName);
+        }
       },
       onToolFinished: (sessionId, toolName, ok) => {
         predictionRuntime?.recordOutcome(sessionId, toolName, ok);
@@ -361,12 +367,14 @@ export function apply(ctx, rawConfig) {
     minCount: config.sequenceMinCount,
     minConfidence: config.sequenceMinConfidence
   });
+  const sharedTrajectoryGraph = new SharedTrajectoryGraph({ maxEdges: 2048, maxOrder: 3 });
   trajectoryPredictor = new TrajectoryPredictor({
     maxSessions: config.maxDraftSessions,
     maxDepth: 3,
     maxOrder: 3,
     minCount: config.sequenceMinCount,
-    minConfidence: config.sequenceMinConfidence
+    minConfidence: config.sequenceMinConfidence,
+    shared: sharedTrajectoryGraph
   });
   const adaptiveController = new AdaptiveController({
     budget: new BudgetManager({ maxCalls: 2000, maxConcurrent: 4, maxDepth: 3, maxTimeMs: 600000 })
@@ -465,6 +473,11 @@ export function apply(ctx, rawConfig) {
       toolPreviews.dropSession(sessionId);
     } catch {
       // Stream preview invalidation is best-effort.
+    }
+    try {
+      specbox.dropSession(sessionId);
+    } catch {
+      // SpecBox invalidation is best-effort.
     }
     return dropped;
   };
@@ -855,18 +868,21 @@ export function apply(ctx, rawConfig) {
           sessionJobs.add(jobKey);
           void (async () => {
             try {
-              const batch = await speculation.run(
-                {
-                  agentId: agent.id,
-                  allows: (exec) => exec.name === toolName && JSON.stringify(exec.arguments) === JSON.stringify(args)
-                },
-                () => readToolAdapter.execute(
-                  { name: toolName, arguments: args },
-                  AbortSignal.timeout(config.prefetchTimeoutMs),
-                  { agent }
-                )
-              );
-              const result = batch?.results?.[0]?.result;
+              const boxKey = `stream-preview:${streamPreviewKey(agent.id, toolName, args)}`;
+              const result = await specbox.prewarm(boxKey, async () => {
+                const batch = await speculation.run(
+                  {
+                    agentId: agent.id,
+                    allows: (exec) => exec.name === toolName && JSON.stringify(exec.arguments) === JSON.stringify(args)
+                  },
+                  () => readToolAdapter.execute(
+                    { name: toolName, arguments: args },
+                    AbortSignal.timeout(config.prefetchTimeoutMs),
+                    { agent }
+                  )
+                );
+                return batch?.results?.[0]?.result ?? null;
+              }, { cost: 1 });
               if (!result || result.isError !== false) return;
               toolPreviews.remember(agent.id, toolName, args, result);
               const tx = transactions.openForSession(agent.id);
@@ -1211,6 +1227,7 @@ export function apply(ctx, rawConfig) {
       reuse: service.stats(),
       searchReuse: searchReuse.stats(),
       toolPreviews: toolPreviews.stats(),
+      specbox: specbox.stats(),
       committedResults: { readHits: committedHits.read, gitHits: committedHits.git },
       rollback: { ...rollbackStats },
       draft: { sessions: drafts ? drafts.size() : 0 },
@@ -1218,6 +1235,7 @@ export function apply(ctx, rawConfig) {
       sequence: { sessions: sequence.size() },
       interaction: { sessions: interactionRevisions.size(), events: interactionBus.count() },
       prediction: predictionRuntime ? predictionRuntime.stats() : null,
+      trajectoryShared: sharedTrajectoryGraph.stats(),
       planning: planningRuntime.stats(),
       scheduler: prefetchScheduler ? prefetchScheduler.stats() : null,
       transactions: transactions.stats(),

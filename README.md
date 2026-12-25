@@ -2,9 +2,9 @@
 
 Local, read-only speculative acceleration for DeepSeek Harness (DSH).
 
-**Status:** **0.6.0-dev** — V0.6 asynchronous-predictive-interaction exit checklist complete (earned by tests/evidence); still an unreleased development version and not complete against the full V0.0–V1.0 implementation plan. Next version is **0.7.0-dev** only. The earlier local `v1.0.0` tag was a prototype-scope milestone, not final plan acceptance. The repository is currently a **private** GitHub repository; opening it publicly and restyling README after the operator's other repos is planned only after feature completion. The MIT License file is present and the bundle targets DSH `^0.3.0-rc.2` (`package.json` → `engines.dsh`).
+**Status:** **0.7.0-dev** — V0.7 advanced-prediction exit checklist complete (earned by tests/evidence); still an unreleased development version and not complete against the full V0.0–V1.0 implementation plan. Next version is **0.8.0-dev** only. The earlier local `v1.0.0` tag was a prototype-scope milestone, not final plan acceptance. The repository is currently a **private** GitHub repository; opening it publicly and restyling README after the operator's other repos is planned only after feature completion. The MIT License file is present and the bundle targets DSH `^0.3.0-rc.2` (`package.json` → `engines.dsh`).
 
-**Versioning policy:** one plan milestone per minor version (`0.1 → 0.2 → 0.3 → 0.4 → 0.5 → …`), no bundling later phases into one bump. See [docs/VERSION_LADDER.md](docs/VERSION_LADDER.md) for the completed 0.6.0-dev exit checklist and the scope of the next 0.7.0-dev version.
+**Versioning policy:** one plan milestone per minor version (`0.1 → 0.2 → 0.3 → 0.4 → 0.5 → …`), no bundling later phases into one bump. See [docs/VERSION_LADDER.md](docs/VERSION_LADDER.md) for the completed 0.7.0-dev exit checklist and the scope of the next 0.8.0-dev version.
 
 See [research/v1-readiness-audit.md](research/v1-readiness-audit.md) for the stage-by-stage status and the unmeasured §14 release gates.
 
@@ -15,7 +15,7 @@ microbenchmarks and their limits are in [docs/BENCHMARKS.md](docs/BENCHMARKS.md)
 a model, an agent, a write path, a general shell cache, an MCP/Skills prewarmer, or an
 interactive operator console.
 
-## Capabilities in the current prototype (0.6.0-dev)
+## Capabilities in the current prototype (0.7.0-dev)
 
 ### Verified `read` result reuse
 
@@ -88,7 +88,7 @@ New Host TypeScript modules define the unified predictor protocol without yet re
 - `src/prediction/history-store.ts`: Node 24 built-in `node:sqlite` store implementing the plan's `prediction_history` columns. Session scope and context are SHA-256 hashes only; raw drafts, paths, and tool arguments are never stored. Rows are bounded per scope and persist across reopen.
 - `src/prediction/history-predictor.ts`: recalls tool names accepted for the same hashed session/context as typed candidates.
 - `src/prediction/ngram-predictor.ts`: adapts the existing `ToolNgramPredictor` token prediction (`read` path or tool name) to the `Predictor` protocol as source `sequence`.
-- `src/prediction/semantic-predictor.ts`: local lexical-semantic precursor (no model call/network) ranking recent read paths by token overlap with the draft and emitting read candidates with `file_path`; it is not embedding retrieval or StreamRAG.
+- `src/prediction/semantic-predictor.ts`: local concept-expanded semantic precursor (no model call/network) ranking recent read paths by token overlap plus curated developer concept groups (error/config/auth/test/style/routing/data/docs with Chinese/English synonyms), emitting read candidates with `file_path`. It is a deterministic concept/lexical heuristic, not neural embeddings or StreamRAG.
 - `src/prediction/trajectory-predictor.ts`: bounded order-1..3 tool-transition learner with depth-3 plan chains (first step executable, rest plan-only); registered in the production runtime and fed by formal `tool.started` observations.
 - `src/prediction/runtime.ts`: `createPredictionRuntime` registers rule, history, semantic (with read-path provider), optional sequence and optional trajectory predictors; persistent SQLite failure falls back to in-memory history; complete runtime failure returns `null` so the plugin still works.
 
@@ -146,14 +146,15 @@ Tests in `test/transaction.test.mjs`, `test/final-intent.test.mjs`, `test/rollba
 
 Tests in `test/adaptive.test.mjs` and `test/adaptive-controller.test.mjs` cover utility arithmetic, atomic budget enforcement/release/reset, per-context exploration/exploitation, arm-to-predictor selection, low-reward downgrade, budget refusal/off cooldown, runtime arm filtering and outcome feedback. Still not done: token/cost accounting from real model/tool usage, LinUCB, real long-run reward quality evaluation, and arm equivalence to the plan's full A0–A5 semantics (A4 model-assisted is unavailable).
 
-### Trajectory prediction (V0.7, partly integrated)
+### Trajectory prediction, SpecBox prewarming and semantic concepts (V0.7, complete for 0.7.0-dev)
 
-- `src/prediction/trajectory-predictor.ts`: `TrajectoryPredictor` learns per-session tool transitions for orders 1–3 (`observe`, `observeSequence`), backs off from longer contexts, and predicts a short plan chain up to `maxDepth` (default 3, capped at 3). Each step returns a typed candidate carrying the cumulative `trajectory`; only the first step has `speculativeExecutable: true`, later steps are plan-only because data dependencies are not established. `minCount`/`minConfidence` gate weak transitions; sessions are bounded and isolated; `AbortSignal` stops prediction.
-- `src/prediction/types.ts` and `engine.ts` carry the optional `trajectory` and `speculativeExecutable` metadata through fusion.
+- `src/prediction/trajectory-predictor.ts`: `TrajectoryPredictor` learns per-session tool transitions orders 1–3 (`observe`, `observeSequence`), backs off from longer contexts, predicts depth ≤3 chains (first executable, later plan-only). New `observeTool(sessionId, toolName, args?)` records sanitized argument memory per known read-only tool (`read` file_path/offset/limit, `grep`/`glob` pattern, `git.log` limit); the first predicted candidate receives cloned remembered arguments (`argumentsSource:'memory'`) or derives a missing grep/glob `pattern` from previous arguments (`argumentsSource:'derived'`, `dependencies:['previousArgs:pattern']`). Tool observer passes formal start arguments to index → `observeTool`.
+- `SharedTrajectoryGraph` (same module, passed by index, fallback minCount+1): process-local bounded shared tool-name transition graph aggregated across sessions; only names are shared (no args/paths/sessions), candidates using it carry `sharedTrajectory:true`; `stats.trajectoryShared` exposes edge/observation counts. This is name-only fallback statistics, not cross-user data sharing.
+- `src/prediction/specbox.ts`: `SpecBox` budgeted in-memory prewarm resource box with single-flight dedupe (`shared` waiters), cost+entry budgets (index uses maxEntries 64/maxCost 64/TTL 5000ms), LRU eviction, rejection of oversized items, TTL expiry, session drop and counters. Index streamed preview execution now runs through `SpecBox.prewarm` (one shared loader per agent/tool/args); `stats.specbox` exposes cost/entries/evictions/shared.
 
-Tests in `test/trajectory.test.mjs` and `test/prediction.test.mjs` cover chain prediction, first-step-only executability, max depth, support threshold, abort, session isolation, metadata preservation, registration in the runtime and recent-tool recall. `index.js` feeds formal tool starts into `observe`, clears it on agent disposal, and passes recent tools to engine prediction. Parameter-dependency learning, StreamRAG retrieval, SpecBox prewarming, shared trajectory nodes and real trajectory quality data remain V0.7 work.
+Tests cover: `test/trajectory.test.mjs` chain/parameter memory/derived dependency/shared fallback; `test/specbox.test.mjs` single-flight/TTL/LRU cost/oversize/session drop; `test/prediction.test.mjs` semantic concept recall for “排查登录权限问题” → `src/auth/permissions.ts`; `test/v04-e2e.test.mjs` stream previews go through SpecBox (`specbox.stored>=3`). Total **136 tests**. Honest limits: argument dependency learning is bounded memory/derivation for known read-only tools (not full PASTE program analysis); semantic expansion is curated concept groups (not embeddings/StreamRAG); shared graph shares tool names only; no real trajectory quality dataset is claimed.
 
-### Unified async interaction events and inference-time previews (V0.6, complete for 0.6.0-dev)
+### Unified async interaction events and inference-time previews (V0.6, complete for 0.7.0-dev)
 
 - `src/interaction/events.ts` adds `model.stream.started`, `model.stream.ended` and `task.graph.updated` to the unified event union.
 - `src/interaction/model-observer.ts`: maps public `agent/assistant-stream` `start`/`end` frames to the interaction bus with attempt id, frame revision, turn/step and outcome metadata. `chunk` frames and model text/arguments are not copied onto the bus.
@@ -360,7 +361,7 @@ With `prefetchEnabled` and `streamPrefetchEnabled` true, the Host listens to `ag
 
 `src/feedback.js` exports `FeedbackStore`, an in-memory per-session, per-source counter used to weight speculative file prefetch and to derive a per-session admission threshold across sources:
 
-- State is `Map sessionId → Map source → { stored, hits }`. Each source's counters start at `0`; a missing or empty session/source lookup is neutral. The defaults are at most **64 sessions** (`maxSessions = 64`) and at most **32 distinct sources per session** (`maxSources = 32`). Both are code defaults, not `readConfig` keys; the 25-key configuration surface and version `0.6.0-dev` are unchanged.
+- State is `Map sessionId → Map source → { stored, hits }`. Each source's counters start at `0`; a missing or empty session/source lookup is neutral. The defaults are at most **64 sessions** (`maxSessions = 64`) and at most **32 distinct sources per session** (`maxSources = 32`). Both are code defaults, not `readConfig` keys; the 25-key configuration surface and version `0.7.0-dev` are unchanged.
 - When a valid `noteStore`/`noteHit` addresses a new session while 64 session buckets already exist, the store evicts the oldest session in Map insertion order, including all of its sources, then inserts the new bucket. Updating an existing session does not move it to newest or evict another session. Within a session, a source label must be a non-empty string of at most 64 characters; invalid labels are ignored before any session is created. An existing source keeps accumulating at the 32-source cap, while a new source beyond that cap is ignored in that session.
 - Missing, empty, or non-string `sessionId` values fall back to the global compatibility bucket `'*'`; a literal `'*'` uses the same bucket. Production wiring always passes the non-empty `agentId`, so the fallback is for tests and legacy callers.
 - Methods are `noteStore(source, sessionId)`, `noteHit(source, sessionId)`, `score(source, sessionId)`, `weight(source, sessionId)`, `threshold(sessionId)`, `delete(sessionId)`, and `stats()`. `delete` removes the whole session bucket and is idempotent. `score`, `weight`, and `threshold` never create or evict state.
@@ -412,7 +413,7 @@ To disable only the diagnostic audit file, set `auditFile: ""`. The shipped bund
 
 ## Configuration
 
-Defaults and acceptance ranges come from `readConfig` in `index.js`. Invalid, non-integer, or out-of-range numeric values fall back to the listed default. Boolean switches are disabled only by an explicit `false`. `searchReuseEnabled` is opt-in (only explicit `true` enables); the 0.6.0-dev surface has 27 keys.
+Defaults and acceptance ranges come from `readConfig` in `index.js`. Invalid, non-integer, or out-of-range numeric values fall back to the listed default. Boolean switches are disabled only by an explicit `false`. `searchReuseEnabled` is opt-in (only explicit `true` enables); the 0.7.0-dev surface has 27 keys.
 
 | Key | Default | Accepted values | Effect |
 |---|---:|---|---|
@@ -493,7 +494,7 @@ Run one test file:
 node --test test/reuse.test.mjs
 ```
 
-The 0.6.0-dev suite contains 132 tests, including dedicated `fs-version` hit verification and `prefetch-race` provider-version/stat read-window race tests, `fs-identity` candidate-skip coverage, draft `stale-instance` ordering, per-session feedback isolation / `maxSessions` eviction / `delete` coverage, feedback weighting, the learned-threshold neutral/tighten/loosen and session-isolation formula test, the snapshot-dependent `minWeightedConfidence` prefetcher test, bounded `git.log` draft limit extraction and per-limit prefetch scheduling/allow-list assertions, git-log/git-reuse/git-prefetch, realpath containment, graph-redaction, store-freezing, bounded-digest, n-gram pruning, hard-cap, and Client stub-React rendering tests for the status indicator and dashboard. Validation on Node v24.19.0 ran the command above with **74 tests, 74 passed, 0 failed**. Tests use temporary directories and synthetic fixtures only. CI runs the same command on `ubuntu-latest` and `windows-latest` with Node 24. This is a test-suite result, not a performance benchmark. See [CONTRIBUTING.md](CONTRIBUTING.md) for change guidelines.
+The 0.7.0-dev suite contains 136 tests, including dedicated `fs-version` hit verification and `prefetch-race` provider-version/stat read-window race tests, `fs-identity` candidate-skip coverage, draft `stale-instance` ordering, per-session feedback isolation / `maxSessions` eviction / `delete` coverage, feedback weighting, the learned-threshold neutral/tighten/loosen and session-isolation formula test, the snapshot-dependent `minWeightedConfidence` prefetcher test, bounded `git.log` draft limit extraction and per-limit prefetch scheduling/allow-list assertions, git-log/git-reuse/git-prefetch, realpath containment, graph-redaction, store-freezing, bounded-digest, n-gram pruning, hard-cap, and Client stub-React rendering tests for the status indicator and dashboard. Validation on Node v24.19.0 ran the command above with **74 tests, 74 passed, 0 failed**. Tests use temporary directories and synthetic fixtures only. CI runs the same command on `ubuntu-latest` and `windows-latest` with Node 24. This is a test-suite result, not a performance benchmark. See [CONTRIBUTING.md](CONTRIBUTING.md) for change guidelines.
 
 ## Documentation
 
@@ -502,7 +503,7 @@ The 0.6.0-dev suite contains 132 tests, including dedicated `fs-version` hit ver
 - [docs/ROADMAP.md](docs/ROADMAP.md) — V0.0–V1.0 milestones with current progress and remaining boundaries.
 - [docs/BENCHMARKS.md](docs/BENCHMARKS.md) — reproducible local microbenchmark instructions, sample output, and interpretation limits.
 - [docs/POLICY_EVAL.md](docs/POLICY_EVAL.md) — synthetic adaptive-policy evaluation, scenario, one recorded result, and limits.
-- [CHANGELOG.md](CHANGELOG.md) — 0.6.0-dev release contents, prior preview history, and known boundaries.
+- [CHANGELOG.md](CHANGELOG.md) — 0.7.0-dev release contents, prior preview history, and known boundaries.
 - [CONTRIBUTING.md](CONTRIBUTING.md) — development, tests, documentation, and review expectations.
 - [SECURITY.md](SECURITY.md) — private vulnerability reporting and the security model in brief.
 

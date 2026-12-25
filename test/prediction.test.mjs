@@ -192,7 +192,7 @@ test('ngram adapter maps token predictions and runtime wires rule/history/sequen
 
 test('semantic predictor ranks recent paths by lexical overlap without a model call', async () => {
   const predictor = new SemanticPredictor({
-    pathProvider: () => ['D:\\proj\\src\\app.js', 'D:\\proj\\docs\\guide.md'],
+    pathProvider: () => ['D:\\proj\\src\\app.js', 'D:\\proj\\docs\\guide.md', 'D:\\proj\\src\\auth\\permissions.ts'],
     minMatches: 1,
     limit: 2,
   });
@@ -205,6 +205,13 @@ test('semantic predictor ranks recent paths by lexical overlap without a model c
   assert.equal(results[0].arguments.file_path, 'D:\\proj\\src\\app.js');
   assert.equal(results[0].source, 'semantic');
   assert.ok(results[0].confidence > 0.45);
+  const conceptual = await predictor.predict(
+    { sessionId: 's1', revision: 4, text: '排查登录权限问题' },
+    new AbortController().signal,
+  );
+  assert.equal(conceptual.length, 1);
+  assert.equal(conceptual[0].arguments.file_path, 'D:\\proj\\src\\auth\\permissions.ts');
+  assert.ok(conceptual[0].confidence > 0.45);
   assert.deepEqual(await predictor.predict({ sessionId: 's1', revision: 3, text: '你好' }, new AbortController().signal), []);
   const aborted = new AbortController();
   aborted.abort();
