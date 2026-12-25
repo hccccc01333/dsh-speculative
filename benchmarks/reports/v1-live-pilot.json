@@ -1,0 +1,133 @@
+{
+  "schemaVersion": 1,
+  "kind": "v1-live-paired",
+  "transport": "live-dsh-model",
+  "synthetic": false,
+  "generatedAt": "2026-12-25T08:26:01.469Z",
+  "generator": "benchmarks/runner/live-paired.mjs",
+  "runConfig": {
+    "profile": "speclive",
+    "treatment": "D:\\Projects\\dsh-speculative\\benchmarks\\live\\speclive.patch.yml",
+    "baseline": "D:\\Projects\\dsh-speculative\\benchmarks\\live\\speclive-baseline.patch.yml",
+    "timeoutMs": 150000,
+    "suffix": "",
+    "dshCli": "D:/deepseekharness/resources/app/dsh/node_modules/@deepseek-ai/dsh/lib/bin.js"
+  },
+  "coverage": {
+    "scenariosRun": 1,
+    "distinctScenarios": 1,
+    "coveredSuites": [
+      "B01"
+    ],
+    "totalTarget": 300
+  },
+  "success": {
+    "treatmentCompleted": 1,
+    "baselineCompleted": 1,
+    "total": 1,
+    "allCompleted": true,
+    "allTasksIdentical": false,
+    "identicalCount": 0
+  },
+  "latency": {
+    "treatmentMedianMs": 26085,
+    "baselineMedianMs": 26038,
+    "treatmentP95Ms": 26085,
+    "baselineP95Ms": 26038,
+    "pairedSpeedupMedian": 0.9981981981981982,
+    "pairedSpeedupCI95": [
+      0.9981981981981982,
+      0.9981981981981982
+    ]
+  },
+  "primaryMedianSpeedup": 0.9981981981981982,
+  "confidenceIntervals": {
+    "pairedSpeedupMedian": [
+      0.9981981981981982,
+      0.9981981981981982
+    ]
+  },
+  "tokenCost": {
+    "treatment": {
+      "inputTokens": 11468,
+      "outputTokens": 945,
+      "totalTokens": 94333,
+      "cacheReadTokens": 81920,
+      "cacheWriteTokens": 0
+    },
+    "baseline": {
+      "inputTokens": 1199,
+      "outputTokens": 870,
+      "totalTokens": 94101,
+      "cacheReadTokens": 92032,
+      "cacheWriteTokens": 0
+    },
+    "pricing": "not configured in DSH events; token counts are actual reported usage, costUsd not claimed"
+  },
+  "scenarios": [
+    {
+      "id": "B01-001",
+      "suite": "B01",
+      "input": "帮我看看这个项目最近的提交",
+      "order": [
+        "treatment",
+        "baseline"
+      ],
+      "treatment": {
+        "wallMs": 26085,
+        "exitCode": 0,
+        "timedOut": false,
+        "completed": true,
+        "finalText": "**最近提交（按时间倒序，均来自 `hccccc01333`，日期 2026-12-25）**\n\n| 提交 | 说明 |\n|---|---|\n| `dbca004` | 更新 V1 发布门槛报告，加入 Node 22 和 24 的 CI 证据（修改 `research/release-evidence.json`） |\n| `fd5e7e3` | 记录在 Windows 和 Ubuntu 上、Node 22 和 24 的托管 CI 已通过（修改 `research/ci-evidence.json`） |\n| `42341e6` | 扩充托管 CI 测试矩阵，覆盖 Node 22 和 24、Windows 和 Ubuntu（修改 `.github/workflows/ci.yml`） |\n| `8f80bea` | 重写 README，将其精简为面向运维人员的项目指南（删除 485 行，新增 75 行） |\n| `fbfc463` | 新增机器可读的 V1 发布门槛、测试和运维人员批准记录（涉及 15 个文件：`research/release-evidence.json`、`research/operator-approval.json`、`tools/release-evidence.mjs`、`test/release-evidence.test.mjs` 等） |\n| `483bfbf` | 为 V1 实测新增独立的 headless（无界面）profile 叠加层基本框架（修改 `benchmarks/live/speclive.patch.yml`） |\n| `4d9199b`、`b73cee7`、`818bf77` | 更新 V1.0 发布门槛、记录在 Windows 和 Ubuntu 上的 CI 已通过、修复 CI 跨平台路径，并验证仪表盘设置能够以文件形式保存 |\n| `de1ae7d`、`8fef428` | 标记 0.9.0-dev 的完成状态；该版本是 RC 版本，包含累计性能图表、任务生命周期详情和持久化设置 |\n| `bb5758a`、`98b8a0b` | 标记 0.8.0-dev 的完成状态；该版本是 RC 版本，包含 token 和成本核算、A4 适配、长时自适应评估 |\n\n**当前状态**\n- 本地分支 `main` 与 `origin/main` 同步，当前指向 `dbca004`。\n- 工作区存在未提交改动：`benchmarks/live/speclive.patch.yml`（已修改）和新增的 `benchmarks/live/speclive-baseline.patch.yml`、`benchmarks/runner/live-paired.mjs`。",
+        "usage": {
+          "inputTokens": 11468,
+          "outputTokens": 945,
+          "totalTokens": 94333,
+          "cacheReadTokens": 81920,
+          "cacheWriteTokens": 0
+        },
+        "toolCalls": [
+          {
+            "name": null
+          },
+          {
+            "name": null
+          }
+        ],
+        "toolResults": 2,
+        "error": null,
+        "eventCount": 18,
+        "stderrTail": ""
+      },
+      "baseline": {
+        "wallMs": 26038,
+        "exitCode": 0,
+        "timedOut": false,
+        "completed": true,
+        "finalText": "最近 10 条提交都在 2026-12-25，作者 `hccccc01333`，当前分支为 `main`，与 `origin/main` 同步。\n\n| 提交 | 时间 | 内容 |\n|---|---|---|\n| `dbca004` | 16:20 | 用 Node 22/24 CI 证据刷新 V1 发布门禁报告（`research/release-evidence.json`） |\n| `fd5e7e3` | 16:19 | 记录托管 CI 矩阵在 Node 22/24 的 Windows、Ubuntu 上通过（`ci-evidence.json`） |\n| `42341e6` | 16:18 | 将 CI 矩阵扩展到 Node 22 与 24、Windows 与 Ubuntu（`.github/workflows/ci.yml`） |\n| `8f80bea` | 16:17 | 重写 README 为简洁的面向操作者的项目指南（-485/+75） |\n| `fbfc463` | 16:17 | 新增机器可读的 V1 发布门禁、测试和操作者审批记录（`release-evidence.json`、`operator-approval.json`、`release-evidence.mjs` 等 15 个文件） |\n| `483bfbf` | 16:07 | 为线上 V1 实验新增独立的 headless profile overlay 脚手架（`benchmarks/live/speclive.patch.yml`） |\n| `4d9199b` | 12:32 | 用通过的托管 CI 和设置持久化证据更新 V1.0 发布门禁 |\n| `b73cee7` | 12:30 | 记录 Windows/Ubuntu 托管 CI 通过的证据（`ci-evidence.json`） |\n| `818bf77` | 12:29 | 修复托管 CI 跨平台路径，验证基于文件的 dashboard 设置持久化（改动 `index.js`、`src/git-reuse.js` 并新增测试） |\n| `de1ae7d` | 12:23 | 在就绪审计中记录 0.9.0-dev 完成提交 |\n\n整体方向：最后一批提交集中在 V1 发布门禁与证据链（release evidence、operator approval）、CI 扩展到 Node 22/24 和双平台、README 精简，以及为线上实验准备独立的 benchmark 脚手架。\n\n另外，工作区目前有未提交改动：\n- 已修改：`benchmarks/live/speclive.patch.yml`\n- 未跟踪：`benchmarks/live/speclive-baseline.patch.yml`、`benchmarks/runner/live-paired.mjs`",
+        "usage": {
+          "inputTokens": 1199,
+          "outputTokens": 870,
+          "totalTokens": 94101,
+          "cacheReadTokens": 92032,
+          "cacheWriteTokens": 0
+        },
+        "toolCalls": [
+          {
+            "name": null
+          },
+          {
+            "name": null
+          }
+        ],
+        "toolResults": 2,
+        "error": null,
+        "eventCount": 18,
+        "stderrTail": ""
+      },
+      "identicalFinal": false,
+      "speedupBaselineOverTreatment": 0.9981981981981982
+    }
+  ],
+  "note": "Live one-shot DSH headless runs with real configured model; wall time includes process startup. Baseline disables dsh-speculative. No synthetic timing."
+}

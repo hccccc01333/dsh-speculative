@@ -1,4 +1,10 @@
 # Independent headless profile overlay for dsh-speculative V1 live experiments.
+- id: credentials
+  disabled: false
+- id: authorization
+  disabled: false
+- id: deepseek-account
+  disabled: false
 - id: permission
   name: "@deepseek-ai/dsh-permission-presets"
   config:
@@ -18,6 +24,7 @@
   config:
     providers:
       opendesign-go:
+        apiKeyEnv: OPENDESIGN_GO_API_KEY
         api: openai-completions
         baseURL: https://amr-link.open-design.ai/v1
         displayName: opendesign-go
