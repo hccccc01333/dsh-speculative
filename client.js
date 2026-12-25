@@ -20,6 +20,30 @@ window.__ModuleLoader__.load({
     };
     const instanceId = Math.random().toString(36).slice(2) + Date.now().toString(36);
     const instanceStartedAt = Date.now();
+    const turnTailSubscribers = new Map();
+
+    function registerTurnTail(sessionId, turnNumber, notify) {
+      if (typeof sessionId !== 'string' || !sessionId || !Number.isInteger(turnNumber)) return () => {};
+      let map = turnTailSubscribers.get(sessionId);
+      if (!map) { map = new Map(); turnTailSubscribers.set(sessionId, map); }
+      map.set(turnNumber, notify);
+      for (const fn of map.values()) fn((value) => value + 1);
+      return () => {
+        const current = turnTailSubscribers.get(sessionId);
+        if (!current || current.get(turnNumber) !== notify) return;
+        current.delete(turnNumber);
+        if (current.size === 0) turnTailSubscribers.delete(sessionId);
+        else for (const fn of current.values()) fn((value) => value + 1);
+      };
+    }
+
+    function isLatestTurnTail(sessionId, turnNumber) {
+      const map = turnTailSubscribers.get(sessionId);
+      if (!map || map.size === 0 || !Number.isInteger(turnNumber)) return true;
+      let max = -Infinity;
+      for (const key of map.keys()) if (key > max) max = key;
+      return turnNumber >= max;
+    }
 
     function countOf(value) {
       return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0;
@@ -205,6 +229,8 @@ window.__ModuleLoader__.load({
       const summary = summarizeStats(rawStats);
       const [dismissed, setDismissed] = React.useState(false);
       const sessionId = props && typeof props.sessionId === 'string' ? props.sessionId : '';
+      const turnNumber = props && props.turn && Number.isInteger(props.turn.turn) ? props.turn.turn : null;
+      const [, forceTurnTailRender] = React.useState(0);
       const [intentState, setIntentState] = React.useState({ sessionId: '', predictions: [], plans: [], revision: -1 });
       const insertionRef = React.useRef(null);
       let draftText = '';
@@ -221,7 +247,9 @@ window.__ModuleLoader__.load({
       const currentIntentState = intentState && intentState.sessionId === sessionId ? intentState : { sessionId, predictions: [], plans: [], revision: -1 };
       const latest = Array.isArray(currentIntentState.predictions) ? currentIntentState.predictions : [];
       const recordedCount = rawStats && rawStats.nextIntent && rawStats.nextIntent.sessions && typeof rawStats.nextIntent.sessions.recorded === 'number' ? rawStats.nextIntent.sessions.recorded : 0;
-      React.useEffect(() => { setDismissed(false); }, [sessionId]);
+      const latestTurn = isLatestTurnTail(sessionId, turnNumber);
+      React.useEffect(() => registerTurnTail(sessionId, turnNumber, forceTurnTailRender), [sessionId, turnNumber]);
+      React.useEffect(() => { setDismissed(false); }, [sessionId, turnNumber]);
       React.useEffect(() => {
         setIntentState({ sessionId, predictions: [], plans: [], revision: -1 });
         insertionRef.current = null;
@@ -257,7 +285,7 @@ window.__ModuleLoader__.load({
           postSuggestionEvent(sessionId, pending.intentId, 'edited');
         }
       }, [sessionId, draftText, inputPhase]);
-      const suggestions = rawStats && rawStats.nextIntent && rawStats.nextIntent.proactiveHints === true && !dismissed && String(draftText || '').trim().length === 0
+      const suggestions = rawStats && rawStats.nextIntent && rawStats.nextIntent.proactiveHints === true && !dismissed && latestTurn && inputPhase === 'plain' && String(draftText || '').trim().length === 0
         ? latest.filter((item) => item && typeof item.description === 'string' && Number(item.confidence) >= 0.6).slice(0, 3)
         : [];
       React.useEffect(() => {
@@ -269,30 +297,22 @@ window.__ModuleLoader__.load({
         if (summary.ready > 0) statusParts.push(`Prepared ${summary.ready} resource${summary.ready === 1 ? '' : 's'}`);
         else if (summary.prefetched > 0 && summary.hits === 0) statusParts.push('Preparing resources');
       }
-      if (statusParts.length === 0 && suggestions.length === 0) return null;
-      const children = [];
-      if (statusParts.length > 0) {
-        children.push(React.createElement(
-          'div', { key: 'status-row', style: { display: 'flex', justifyContent: 'flex-start' } },
-          React.createElement(
-            'span',
-            { role: 'status', 'aria-live': 'polite', 'aria-atomic': 'true', style: { display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '2px 9px', borderRadius: '999px', border: `1px solid ${COLORS.border}`, background: COLORS.surface, color: COLORS.muted, fontSize: '11px', lineHeight: 1.6, userSelect: 'none', whiteSpace: 'nowrap' } },
-            React.createElement('span', { style: { width: '6px', height: '6px', borderRadius: '50%', background: COLORS.accent, display: 'inline-block' } }),
-            `Speculative · ${statusParts.join(' · ')}`,
+      if (suggestions.length === 0) return null;
+      return React.createElement(
+        'section',
+        { role: 'group', 'aria-label': 'Next-step suggestions', style: { display: 'flex', flexDirection: 'column', gap: '10px', padding: '12px 14px', borderRadius: '16px', border: `1px solid ${COLORS.border}`, background: COLORS.surface, boxShadow: '0 6px 20px rgba(15, 23, 42, 0.08)', pointerEvents: 'auto', width: '100%', boxSizing: 'border-box' } },
+        React.createElement(
+          'div',
+          { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', minHeight: '24px' } },
+          React.createElement('div', { style: { display: 'inline-flex', alignItems: 'center', gap: '7px', fontSize: '12px', fontWeight: 600, color: COLORS.text, letterSpacing: '0.01em' } },
+            React.createElement('span', { style: { color: COLORS.accent, fontSize: '14px', lineHeight: 1 } }, '✦'),
+            'Next steps',
           ),
-        ));
-      }
-      if (suggestions.length > 0) {
-        children.push(React.createElement(
-          'section',
-          { key: 'suggestions', 'aria-label': 'Next-step suggestions', style: { display: 'flex', flexDirection: 'column', gap: '10px', padding: '12px 14px', borderRadius: '16px', border: `1px solid ${COLORS.border}`, background: COLORS.surface, boxShadow: '0 6px 20px rgba(15, 23, 42, 0.08)', pointerEvents: 'auto' } },
-          React.createElement(
-            'div',
-            { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' } },
-            React.createElement('div', { style: { display: 'inline-flex', alignItems: 'center', gap: '7px', fontSize: '12px', fontWeight: 600, color: COLORS.text, letterSpacing: '0.01em' } },
-              React.createElement('span', { style: { color: COLORS.accent, fontSize: '14px', lineHeight: 1 } }, '✦'),
-              'Next steps',
-            ),
+          React.createElement('div', { style: { display: 'inline-flex', alignItems: 'center', gap: '8px' } },
+            statusParts.length > 0 ? React.createElement('span', { role: 'status', 'aria-live': 'polite', 'aria-atomic': 'true', style: { display: 'inline-flex', alignItems: 'center', gap: '5px', color: COLORS.muted, fontSize: '11px', lineHeight: 1.4, whiteSpace: 'nowrap' } },
+              React.createElement('span', { style: { width: '5px', height: '5px', borderRadius: '50%', background: COLORS.accent, display: 'inline-block' } }),
+              statusParts.join(' · '),
+            ) : null,
             React.createElement('button', {
               key: 'dismiss', type: 'button', title: 'Hide suggestions for now', 'aria-label': 'Dismiss suggestions',
               onClick: () => {
@@ -303,53 +323,52 @@ window.__ModuleLoader__.load({
               style: { width: '24px', height: '24px', padding: 0, borderRadius: '7px', border: 'none', background: 'transparent', color: COLORS.muted, cursor: 'pointer', fontSize: '16px', lineHeight: '22px' },
             }, '×'),
           ),
-          React.createElement(
-            'div',
-            { style: { display: 'flex', alignItems: 'stretch', gap: '8px', flexWrap: 'wrap' } },
-            suggestions.map((item, index) => {
-              const plan = (Array.isArray(currentIntentState.plans) ? currentIntentState.plans : []).find((candidate) => candidate && candidate.intentId === item.id);
-              const planTasks = plan && Array.isArray(plan.tasks) ? plan.tasks : [];
-              const readyCount = planTasks.filter((task) => task && task.status === 'ready').length;
-              let progressLabel = '';
-              if (plan) {
-                if (planTasks.length > 0) {
-                  if (readyCount === planTasks.length && plan.status === 'ready') progressLabel = `Prepared ${readyCount}/${planTasks.length}`;
-                  else if (plan.status === 'preparing' || readyCount > 0) progressLabel = `Preparing ${readyCount}/${planTasks.length}`;
-                } else if (plan.status === 'ready') progressLabel = 'Context ready';
-              }
-              const ready = progressLabel === 'Context ready' || progressLabel.startsWith('Prepared');
-              return React.createElement('button', {
-                key: item.id || `suggestion-${index}`,
-                type: 'button',
-                title: `Source: ${Array.isArray(item.source) ? item.source.join(', ') : 'local'}${plan ? ` · plan ${plan.status}` : ''}`,
-                onClick: () => {
-                  const intentId = String(item.id || '');
-                  postSuggestionEvent(sessionId, intentId, 'clicked');
-                  let inserted = false;
-                  try {
-                    if (props && props.inputActions && typeof props.inputActions.setDraft === 'function') {
-                      props.inputActions.setDraft(item.description);
-                      inserted = true;
-                    }
-                  } catch {
-                    inserted = false;
+        ),
+        React.createElement(
+          'div',
+          { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: '8px' } },
+          suggestions.map((item, index) => {
+            const plan = (Array.isArray(currentIntentState.plans) ? currentIntentState.plans : []).find((candidate) => candidate && candidate.intentId === item.id);
+            const planTasks = plan && Array.isArray(plan.tasks) ? plan.tasks : [];
+            const readyCount = planTasks.filter((task) => task && task.status === 'ready').length;
+            let progressLabel = '';
+            if (plan) {
+              if (planTasks.length > 0) {
+                if (readyCount === planTasks.length && plan.status === 'ready') progressLabel = `Prepared ${readyCount}/${planTasks.length}`;
+                else if (plan.status === 'preparing' || readyCount > 0) progressLabel = `Preparing ${readyCount}/${planTasks.length}`;
+              } else if (plan.status === 'ready') progressLabel = 'Context ready';
+            }
+            const ready = progressLabel === 'Context ready' || progressLabel.startsWith('Prepared');
+            return React.createElement('button', {
+              key: item.id || `suggestion-${index}`,
+              type: 'button',
+              title: `Source: ${Array.isArray(item.source) ? item.source.join(', ') : 'local'}${plan ? ` · plan ${plan.status}` : ''}`,
+              onClick: () => {
+                const intentId = String(item.id || '');
+                postSuggestionEvent(sessionId, intentId, 'clicked');
+                let inserted = false;
+                try {
+                  if (props && props.inputActions && typeof props.inputActions.setDraft === 'function') {
+                    props.inputActions.setDraft(item.description);
+                    inserted = true;
                   }
-                  if (inserted) {
-                    postSuggestionEvent(sessionId, intentId, 'inserted');
-                    insertionRef.current = { sessionId, intentId, text: item.description, edited: false };
-                  } else {
-                    postSuggestionEvent(sessionId, intentId, 'failed');
-                  }
-                },
-                style: { display: 'inline-flex', flexDirection: 'column', alignItems: 'flex-start', justifyContent: 'center', gap: '3px', padding: '8px 11px', borderRadius: '10px', border: `1px solid ${COLORS.border}`, background: COLORS.surface, color: COLORS.text, cursor: 'pointer', textAlign: 'left', fontFamily: 'inherit' },
+                } catch {
+                  inserted = false;
+                }
+                if (inserted) {
+                  postSuggestionEvent(sessionId, intentId, 'inserted');
+                  insertionRef.current = { sessionId, intentId, text: item.description, edited: false };
+                } else {
+                  postSuggestionEvent(sessionId, intentId, 'failed');
+                }
               },
-              React.createElement('span', { style: { fontSize: '13px', fontWeight: 500, color: COLORS.text, lineHeight: 1.35 } }, item.description),
-              progressLabel ? React.createElement('span', { style: { display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '11px', color: ready ? COLORS.accent : COLORS.muted, lineHeight: 1.3 } }, progressLabel) : null);
-            }),
-          ),
-        ));
-      }
-      return React.createElement('div', { role: 'group', style: { display: 'flex', flexDirection: 'column', alignItems: 'stretch', gap: '8px', width: '100%', maxWidth: '860px', margin: '0 auto', padding: '0 12px', boxSizing: 'border-box', pointerEvents: 'none' } }, ...children);
+              style: { display: 'flex', flexDirection: 'column', alignItems: 'flex-start', justifyContent: 'center', gap: '3px', width: '100%', minHeight: '56px', padding: '9px 11px', borderRadius: '10px', border: `1px solid ${COLORS.border}`, background: COLORS.surface, color: COLORS.text, cursor: 'pointer', textAlign: 'left', fontFamily: 'inherit', boxSizing: 'border-box' },
+            },
+            React.createElement('span', { style: { fontSize: '13px', fontWeight: 500, color: COLORS.text, lineHeight: 1.35 } }, item.description),
+            progressLabel ? React.createElement('span', { style: { display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '11px', color: ready ? COLORS.accent : COLORS.muted, lineHeight: 1.3 } }, progressLabel) : null);
+          }),
+        ),
+      );
     }
 
     function tableBlock(title, headers, rows, key) {
@@ -867,12 +886,12 @@ window.__ModuleLoader__.load({
             DraftProbe,
           ),
         );
-        ctx.slots.inject('conversation.composer.dock', () =>
+        ctx.slots.inject('conversation.chat.turnTail', () =>
           ctx.slots.register(
             {
-              name: 'conversation.composer.dock',
-              id: 'dsh-speculative-status',
-              order: 101,
+              name: 'conversation.chat.turnTail',
+              id: 'dsh-speculative-next-steps',
+              order: 50,
             },
             SpeculativeStatus,
           ),

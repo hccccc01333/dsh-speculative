@@ -33,9 +33,11 @@
       "submitted": 0,
       "settled": 0
     },
-    "readiness": "Suggestions showed Preparing 0/1 and Context ready from real plan task states; no prepared claim appeared for a task without stored evidence."
+    "readiness": "Suggestions showed Preparing 0/1 and Context ready from real plan task states; no prepared claim appeared for a task without stored evidence.",
+    "placement": "Rendered in official conversation.chat.turnTail: card rect x392 y564 w829 h150 directly below the completed assistant answer and above its action row. With three completed turns in the session, only one Next-step suggestions section existed (latest turn gating). Composer dock no longer renders suggestions/status."
   },
-  "visualReview": "Redesigned light-theme card reviewed in isolated own DSH at 1576x908: themed rounded suggestion panel with ✦ Next steps header and dismiss control; three short two-line suggestion chips (title + real progress state); compact status pill \"Speculative · Prepared 1 resource\" hides noise when counters are zero; composer remains unobscured, filled draft is clearly readable and not auto-sent. Dark theme not re-captured.",
-  "screenshots": "Sanitized center-column crops are retained as public README showcase assets; raw full-window captures were deleted after cropping per operator instruction.",
-  "redesignVerifiedAt": "2026-12-25T23:50:00+08:00"
+  "visualReview": "Turn-tail card reviewed in isolated own DSH at 1576x908: answer -> compact themed Next steps panel -> copy/feedback actions -> composer. Header has accent sparkle/title and small real status Prepared 1 resource plus dismiss. Three equal-width chips in an auto-fit grid show short titles and real Preparing 0/1 states. On click, card hides because draft is non-empty and editor shows exact text; no auto-send.",
+  "screenshots": "Sanitized center-column crops retained as public README showcase assets; raw captures, isolated DSH_HOME, copied credential and browser profile deleted after use.",
+  "redesignVerifiedAt": "2026-12-25T23:50:00+08:00",
+  "turnTailVerifiedAt": "2026-12-26T01:45:00+08:00"
 }
