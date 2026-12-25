@@ -16,7 +16,7 @@
 
 <p align="center">
   <a href="https://github.com/hccccc01333/dsh-speculative/releases/tag/v1.1.0-product"><img alt="GitHub Release" src="https://img.shields.io/github/v/release/hccccc01333/dsh-speculative?style=flat-square&amp;logo=github&amp;logoColor=white&amp;color=2f6fed"></a>
-  <img alt="Tests" src="https://img.shields.io/badge/tests-161%20passed-2eaa72?style=flat-square&amp;logo=githubactions&amp;logoColor=white">
+  <img alt="Tests" src="https://img.shields.io/badge/tests-164%20passed-2eaa72?style=flat-square&amp;logo=githubactions&amp;logoColor=white">
   <img alt="DSH" src="https://img.shields.io/badge/DSH-0.3.0--rc.2%2B-2f6fed?style=flat-square">
   <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/github/license/hccccc01333/dsh-speculative?style=flat-square&amp;logo=opensourceinitiative&amp;logoColor=white&amp;color=2eaa72"></a>
 </p>
@@ -154,7 +154,7 @@ Dashboard 预设保存后立即作用于运行时：
 
 ## 验证结果
 
-- `node --test "test/*.test.mjs"` → **161 / 161 通过**。
+- `node --test "test/*.test.mjs"` → **164 / 164 通过**。
 - 产品发布检查 `node tools/release-evidence.mjs` → `1.1.0` **GO**，missing `[]`。
 - 发布提交 `354de24` 的 hosted CI（run `51782709489`）Node 22/24 × Windows/Ubuntu 全部成功。
 - 全新 profile `specinstall11` 从 GitHub 安装得到 `1.1.0`，`--dump-config` 显示 `dsh-speculative enabled: true`。

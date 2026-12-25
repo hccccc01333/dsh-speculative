@@ -30,6 +30,7 @@ import { createIdlePreparer } from './src/interaction/idle-preparer.ts';
 import { IntentMemoryStore } from './src/prediction/intent-memory.ts';
 import { SessionPredictionStore } from './src/prediction/session-predictions.ts';
 import { SuggestionFeedbackTracker } from './src/interaction/suggestion-feedback.ts';
+import { IntentPreparationEngine } from './src/planning/intent-preparer.ts';
 import { createModelStreamObserver } from './src/interaction/model-observer.ts';
 import { createPredictionRuntime } from './src/prediction/runtime.ts';
 import { TrajectoryPredictor, SharedTrajectoryGraph } from './src/prediction/trajectory-predictor.ts';
@@ -169,6 +170,7 @@ export function apply(ctx, rawConfig) {
   const intentMemory = new IntentMemoryStore({ maxSessions: config.maxDraftSessions });
   const sessionPredictions = new SessionPredictionStore({ maxSessions: config.maxDraftSessions });
   const suggestionFeedback = new SuggestionFeedbackTracker();
+  const intentEngine = new IntentPreparationEngine({ maxPlansPerSession: 3, maxEvidence: 512 });
   const activeSessionIds = new Set();
   const pendingDraftText = new Map();
   const lastConfirmedDraft = new Map();
@@ -819,7 +821,10 @@ export function apply(ctx, rawConfig) {
     prefetcher = createPrefetcher({
       tools: ctx.tools,
       adapter: readToolAdapter,
-      onStored: stagePrefetchedResult,
+      onStored: async (payload) => {
+        await stagePrefetchedResult(payload);
+        try { intentEngine.onEvidenceStored(payload.agent.id, payload.absolute, 'stored'); } catch { /* evidence tracking is best-effort */ }
+      },
       retainCompatibleJobs: config.retainCompatibleJobs !== false,
       smallFileBytes: 96 * 1024,
       maxFileBytes: config.maxFileBytes,
@@ -922,16 +927,18 @@ export function apply(ctx, rawConfig) {
                   predictions: predictedIntents, createdAt: created, expiresAt: Math.min(...predictedIntents.map((item) => item.expiresAt), created + 15 * 60 * 1000),
                 });
               }
-              const recent = typeof trajectoryPredictor?.predict === 'function' ? (trajectoryPredictor.recentTools?.(sessionId) ?? []) : [];
-              const predicted = recent.length > 0
-                ? await trajectoryPredictor.predict({ sessionId, revision, text: '', recentTools: recent }, AbortSignal.timeout(config.prefetchTimeoutMs))
-                : [];
-              const reads = (Array.isArray(predicted) ? predicted : [])
-                .filter((item) => item?.toolName === 'read' && typeof item.arguments?.file_path === 'string' && item.arguments.file_path.length > 0)
-                .slice(0, 1)
-                .map((item) => ({ intentId: item.intentId, capability: 'file.read', arguments: { path: item.arguments.file_path }, confidence: item.confidence, source: 'next-intent' }));
+              const snapshot = intentMemory.snapshot(sessionId);
+              const taskBudget = Math.min(4, Math.max(1, config.maxPrefetch));
+              const compiled = snapshot && predictedIntents.length > 0
+                ? intentEngine.plan({ sessionId, revision, snapshot, predictions: predictedIntents, taskBudget })
+                : { plans: [], tasks: [], sharedCount: 0 };
+              const reads = compiled.tasks.map((task) => ({
+                intentId: task.relatedIntentIds[0] ?? predictedIntents[0]?.id, capability: 'file.read',
+                arguments: { path: task.arguments.path }, confidence: Math.min(0.95, Math.max(0.55, Number(task.utility ?? 0) > 0 ? 0.72 : 0.58)),
+                source: 'intent-plan', taskId: task.id,
+              }));
               if (reads.length === 0 && predictedIntents.some((intent) => intent.possibleTools.includes('read'))) {
-                const entity = intentMemory.snapshot(sessionId)?.mentionedEntities.find((value) => /\.[A-Za-z0-9]{1,8}$/.test(value));
+                const entity = snapshot?.mentionedEntities.find((value) => /\.[A-Za-z0-9]{1,8}$/.test(value));
                 if (entity) reads.push({ intentId: predictedIntents[0].id, capability: 'file.read', arguments: { path: entity }, confidence: predictedIntents[0].confidence, source: 'intent-memory' });
               }
               if (reads.length === 0) return;
@@ -949,6 +956,7 @@ export function apply(ctx, rawConfig) {
               }
               prefetcher.schedule({ sessionId, revision, instanceId: 'idle-prepare', phase: 'plain', rawPhase: 'plain', text: '' }, reads);
               idlePreparation.queued += reads.length;
+              intentEngine.markScheduled(compiled.tasks.map((task) => task.id));
             } catch {
               idlePreparation.errors += 1;
             }
@@ -1508,6 +1516,7 @@ export function apply(ctx, rawConfig) {
         sessions: sessionPredictions.stats(),
         feedback: suggestionFeedback.stats(),
       },
+      intentPreparation: intentEngine.stats(),
       dashboardSettings: { ...dashboardSettings },
       planning: planningRuntime.stats(),
       planningDetails: planningRuntime.details(),
@@ -1674,6 +1683,7 @@ export function apply(ctx, rawConfig) {
     activeSessionIds.delete(agent.id);
     pendingDraftText.delete(agent.id);
     lastConfirmedDraft.delete(agent.id);
+    intentEngine.clearSession(agent.id);
     drafts?.clear(agent.id);
     history.delete(agent.id);
     sequence.delete(agent.id);

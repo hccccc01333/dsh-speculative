@@ -88,6 +88,56 @@ function uniquePush(list: string[], value: string, max: number): void {
   while (list.length > max) list.shift();
 }
 
+function shortGoal(text: string, max = 32): string {
+  const cleaned = text.trim().replace(/^帮我|^请|^麻烦|^可以/g, '').replace(/[。.!！?？]+$/g, '').replace(/\s+/g, ' ');
+  return cleaned.length > max ? `${cleaned.slice(0, max)}…` : cleaned;
+}
+
+/** Dynamic, entity-aware suggestion wording. Falls back to the cold-start template only when no useful context exists. */
+function contextualDescription(template: { type: string; description: string }, memory: IntentMemory): string {
+  const goal = shortGoal(memory.currentGoal);
+  if (!goal) return template.description;
+  const files = memory.mentionedEntities.filter((value) => /\.[A-Za-z0-9]{1,8}$/.test(value));
+  const base = (value: string): string => value.replace(/\\/g, '/').split('/').pop() || value;
+  switch (template.type) {
+    case 'continue-writing':
+      if (/续写|继续创作|接着写|下一[章段节]/.test(memory.currentGoal)) {
+        let subject = memory.currentGoal.trim().replace(/^帮我|^请|^麻烦|^可以/g, '').replace(/^(续写|继续创作|接着写|写下一[章段节])/g, '').replace(/[。.!！]+$/g, '').trim();
+        if (subject.length >= 2) return `继续创作${subject}`.slice(0, 80);
+      }
+      break;
+    case 'examples':
+      return `用具体例子说明：${goal}`.slice(0, 80);
+    case 'exercise':
+      return `围绕“${goal}”出一道练习题并检查理解`.slice(0, 80);
+    case 'inspect-tests':
+      if (files.length > 0) return `检查 ${base(files[0])} 的相关测试与边界行为`.slice(0, 80);
+      return `检查“${goal}”对应的测试与验收方式`.slice(0, 80);
+    case 'propose-fix':
+      return `围绕“${goal}”整理修改或修复方案`.slice(0, 80);
+    case 'inspect-related-files':
+      if (files.length > 0) return `查看 ${base(files[0])} 的相关文件与调用关系`.slice(0, 80);
+      break;
+    case 'summarize':
+      if (files.length > 0) return `总结 ${base(files[0])} 的要点与关键结论`.slice(0, 80);
+      break;
+    case 'limitations':
+      return `${files.length > 0 ? `梳理 ${base(files[0])} 的` : '梳理当前论文的'}局限与适用边界`.slice(0, 80);
+    case 'related-work':
+      return `查找当前论文之后的相关预测执行研究`.slice(0, 80);
+    case 'explain-anomaly':
+      return `分析“${goal}”中的异常或波动原因`.slice(0, 80);
+    case 'feature-gaps':
+      return `围绕“${goal}”补全功能缺口与优先级`.slice(0, 80);
+    case 'implementation-plan':
+    case 'application-plan':
+      return `把“${goal}”拆成可执行的实施方案`.slice(0, 80);
+    default:
+      break;
+  }
+  return template.description;
+}
+
 /**
  * Local, lightweight recursive intent memory. It only stores compact fields
  * extracted from explicit user text and tool names/outcome references; it
@@ -239,7 +289,7 @@ export class IntentMemoryStore {
       if (pref) { if (pref.accepted > 0) confidence += Math.min(0.08, 0.03 * pref.accepted); if (pref.rejected > 0) confidence -= Math.min(0.25, 0.1 * pref.rejected); }
       confidence = Math.max(0.05, Math.min(0.95, confidence));
       const candidate: PredictedIntent = {
-        id: `intent-${memory.sessionId}-${++this.#sequence}`, type: template.type, description: template.description, confidence: Number(confidence.toFixed(3)), source: [...new Set(sources)],
+        id: `intent-${memory.sessionId}-${++this.#sequence}`, type: template.type, description: contextualDescription(template, memory), confidence: Number(confidence.toFixed(3)), source: [...new Set(sources)],
         requiredEvidence: [...template.requiredEvidence], possibleTools: [...template.possibleTools], estimatedCost: 0,
         estimatedBenefit: Math.round(80 + confidence * 120), expiresAt: now + this.#ttlMs,
       };
