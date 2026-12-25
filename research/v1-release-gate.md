@@ -61,3 +61,10 @@ Run `npm run release:gate` (or `node tools/release-evidence.mjs`). It writes [`r
 ## Live headless audit slice (B02-013 treatment)
 
 The independent headless treatment run appended real plugin audit events recorded at 2026-12-25T08:30Z, preserved in [`benchmarks/reports/v1-live-audit-b02.json`](../benchmarks/reports/v1-live-audit-b02.json): stream grep/read/glob parsing, an outside-workspace read correctly filtered, and a real `stream-preview-hit` for `glob` (hashed target). This confirms the V0.6 generic stream preview path fires under a real DSH headless model run, beyond in-process fixtures. It is supporting audit evidence, not a 300-scenario/browser release artifact.
+
+## First SDK stdio paired pilot (B01-001, not release evidence)
+
+- Persistent SDK runtime (`specsdk` profile) with treatment overlay vs `specsdk-baseline.patch.yml` (plugin disabled).
+- Treatment: init 11,530 ms, query elapsed 21,390 ms, total 32,920 ms; 3 `pwsh` calls; actual usage 104,342 total tokens (12,578 input / 1,012 output / 90,752 cache-read); completed.
+- Baseline: init 7,907 ms, query elapsed 21,670 ms, total 29,577 ms; 2 `pwsh` calls; actual usage 105,528 total tokens (1,909 input / 1,347 output / 102,272 cache-read); completed.
+- Query-elapsed speedup 1.013x; total wall speedup 0.899x; prose outputs differed. Single pilot only; init variance dominates total wall. Report: `benchmarks/reports/v1-sdk-pilot-b01.json`.

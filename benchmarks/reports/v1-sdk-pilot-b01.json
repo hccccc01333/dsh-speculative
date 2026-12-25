@@ -1,0 +1,44 @@
+{
+  "schemaVersion": 1,
+  "kind": "v1-sdk-paired-pilot",
+  "transport": "live-dsh-sdk-stdio",
+  "synthetic": false,
+  "generatedAt": "2026-12-25T17:00:00+08:00",
+  "note": "Single real-model SDK stdio pilot (B01-001). Not 300-scenario release evidence. Init and query timings include real provider calls; outputs were prose and differed between arms.",
+  "scenario": { "id": "B01-001", "suite": "B01", "input": "帮我看看这个项目最近的提交" },
+  "config": {
+    "profile": "specsdk",
+    "treatmentPatch": "benchmarks/live/specsdk.patch.yml",
+    "baselinePatch": "benchmarks/live/specsdk-baseline.patch.yml",
+    "provider": "opendesign-go",
+    "model": "deepseek-v4.1-flash-eco-1214",
+    "reasoningEffort": "low",
+    "baseline": "dsh-speculative disabled"
+  },
+  "treatment": {
+    "initMs": 11530,
+    "queryReceiptMs": 11610,
+    "completedMs": 32920,
+    "queryElapsedMs": 21390,
+    "assistantStarted": "项目最近的提交都集中在 2026-12-25",
+    "toolNames": ["pwsh", "pwsh", "pwsh"],
+    "usage": { "inputTokens": 12578, "outputTokens": 1012, "totalTokens": 104342, "cacheReadTokens": 90752, "cacheWriteTokens": 0 },
+    "exitCode": 0
+  },
+  "baseline": {
+    "initMs": 7907,
+    "queryReceiptMs": 7980,
+    "completedMs": 29577,
+    "queryElapsedMs": 21670,
+    "assistantStarted": "项目今天（2026-12-25）共有 31 次提交",
+    "toolNames": ["pwsh", "pwsh"],
+    "usage": { "inputTokens": 1909, "outputTokens": 1347, "totalTokens": 105528, "cacheReadTokens": 102272, "cacheWriteTokens": 0 },
+    "exitCode": 0
+  },
+  "comparison": {
+    "queryElapsedSpeedupBaselineOverTreatment": 1.0131,
+    "totalWallSpeedupBaselineOverTreatment": 0.8985,
+    "identicalFinalText": false,
+    "allCompleted": true
+  }
+}

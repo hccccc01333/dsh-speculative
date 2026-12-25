@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import path from 'node:path';
 const DSH_BIN = process.env.DSH_CLI_BIN || 'D:/deepseekharness/resources/app/dsh/node_modules/@deepseek-ai/dsh/lib/bin.js';
-const patch = path.resolve('benchmarks/live/specsdk.patch.yml');
+const patch = path.resolve(process.env.SDK_PATCH || 'benchmarks/live/specsdk.patch.yml');
 const child = spawn(process.execPath, [DSH_BIN, '--profile', 'specsdk', '--patch', patch], { cwd: process.cwd(), windowsHide: true });
 let buffer = '', nextId = 1, stderr = '';
 const pending = new Map();

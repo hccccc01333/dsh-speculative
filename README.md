@@ -53,7 +53,7 @@ node benchmarks/runner/adaptive-longrun.mjs
 node benchmarks/runner/paired.mjs
 ```
 
-The independent headless profile used for live experiments is `speclive`, with overlay [`benchmarks/live/speclive.patch.yml`](benchmarks/live/speclive.patch.yml). A persistent stdio SDK profile `specsdk` + overlay [`benchmarks/live/specsdk.patch.yml`](benchmarks/live/specsdk.patch.yml) is scaffolded for lower-startup multi-turn experiments; `benchmarks/runner/sdk-smoke.mjs` verified initialize/query/status-idle against the real model. The live paired runner enforces per-arm wall time and `--max-tokens` and `--max-tool-calls` budgets while streaming real usage and can price tokens with optional `--input-price`/`--output-price` USD per million.
+The independent headless profile used for live experiments is `speclive`, with overlay [`benchmarks/live/speclive.patch.yml`](benchmarks/live/speclive.patch.yml). A persistent stdio SDK profile `specsdk` + overlay [`benchmarks/live/specsdk.patch.yml`](benchmarks/live/specsdk.patch.yml) is scaffolded for lower-startup multi-turn experiments; `benchmarks/runner/sdk-smoke.mjs` verified initialize/query/status-idle against the real model; set `SDK_PATCH` to select the baseline overlay for paired pilots. The live paired runner enforces per-arm wall time and `--max-tokens` and `--max-tool-calls` budgets while streaming real usage and can price tokens with optional `--input-price`/`--output-price` USD per million.
 
 ## Configuration
 

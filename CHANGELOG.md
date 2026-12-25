@@ -29,6 +29,8 @@ This changelog covers the current 0.9.0-dev V0.9 UI/productization line and the 
 
 - sdk-smoke now extracts assistant/message text + actual usage and tool names from SDK session.event notifications; verified live hello run: init 8.6s, query completed 14.6s total, assistant='hello', usage inputTokens=932/outputTokens=79/totalTokens=33779/cacheRead=32768, exit 0.
 
+- First SDK stdio paired pilot B01-001 (`specsdk-baseline.patch.yml` added; sdk-smoke accepts `SDK_PATCH`): treatment query 21,390 ms / 104,342 tokens / 3 tools vs baseline 21,670 ms / 105,528 tokens / 2 tools; both completed, query-elapsed speedup 1.013x, total wall 0.899x, prose differs. Pilot only, not V1 evidence.
+
 ## 0.8.0-dev — V0.8 adaptive/cost (unreleased)
 
 ### V0.8 completion in this version
