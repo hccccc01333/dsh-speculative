@@ -19,6 +19,7 @@ jobs:
           - ubuntu-latest
           - windows-latest
         node-version:
+          - 22
           - 24
     steps:
       - name: Checkout
