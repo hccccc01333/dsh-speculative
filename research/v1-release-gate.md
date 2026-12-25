@@ -49,3 +49,11 @@ Run `npm run release:gate` (or `node tools/release-evidence.mjs`). It writes [`r
 - Actual reported usage: treatment 11468 input / 945 output / 94333 total / 81920 cache-read tokens; baseline 1199 input / 870 output / 94101 total / 92032 cache-read tokens. Both made 2 tool calls.
 - Final prose differed in wording, so strict identicalFinal=false; coverage is 1/300. This is genuine live DSH+model evidence but a single pilot, not V1 acceptance. Wall time includes ~15 s headless process startup; no claim of >=20% end-to-end improvement.
 - Report: [`benchmarks/reports/v1-live-pilot.json`](../benchmarks/reports/v1-live-pilot.json). The gate artifact `benchmarks/reports/v1-live-paired.json` remains absent.
+
+## Second live paired attempt (B02-013, 2026-12-25)
+
+- After fixing runner tool-call parsing (`tool` field), reran B02-013 on real package.json:
+  - treatment completed in **65,433 ms**, 11 tool calls (`pwsh,glob,read,...`), actual usage 317,775 total tokens.
+  - baseline timed out at the 150,000 ms cap after 38 tool calls, actual recorded usage 1,213,439 total tokens; baseline.completed=false.
+- Earlier same-scenario attempt with old parser: treatment 55,551 ms / baseline 58,949 ms, but both used different token counts (225,183 vs 313,142) and final wording differed.
+- Conclusion: real model runs have high variance and can loop; timeout outcome is not a valid speedup. Report v2 kept at `benchmarks/reports/v1-live-pilot-b02-v2.json`; it is not V1 release evidence. Need a controlled harness with deterministic tool scenarios / warm session to make paired comparison meaningful, plus budgets to bound model cost.

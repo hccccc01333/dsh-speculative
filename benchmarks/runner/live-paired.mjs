@@ -15,8 +15,9 @@ const limit = Math.max(1, Math.min(300, Number(opt('limit', '300')) || 300));
 const timeoutMs = Math.max(10000, Number(opt('timeout-ms', '180000')) || 180000);
 const reportPath = path.resolve(opt('report', 'benchmarks/reports/v1-live-paired.json'));
 const suiteFilter = opt('suites', '').split(',').map((s) => s.trim()).filter(Boolean);
+const idFilter = opt('ids', '').split(',').map((s) => s.trim()).filter(Boolean);
 const promptSuffix = opt('prompt-suffix', '');
-let scenarios = buildScenarioLibrary().filter((s) => suiteFilter.length === 0 || suiteFilter.includes(s.suite)).slice(0, limit);
+let scenarios = buildScenarioLibrary().filter((s) => (suiteFilter.length === 0 || suiteFilter.includes(s.suite)) && (idFilter.length === 0 || idFilter.includes(s.id))).slice(0, limit);
 
 function median(values) {
   if (values.length === 0) return null;
@@ -57,7 +58,7 @@ function runArm(patchPath, input) {
         if (ev.type === 'status' && ev.phase === 'step_end' && ev.usage) for (const key of Object.keys(usage)) usage[key] += Number(ev.usage[key]) || 0;
         if (ev.type === 'final') final = ev;
         if (ev.type === 'text' && typeof ev.text === 'string') textParts.push(ev.text);
-        if (ev.type === 'tool_call') toolCalls.push({ name: ev.name ?? ev.toolName ?? null });
+        if (ev.type === 'tool_call') toolCalls.push({ name: ev.tool ?? ev.name ?? ev.toolName ?? null });
         if (ev.type === 'tool_result') toolResults += 1;
         if (ev.type === 'error') error = { message: String(ev.message ?? ev.code ?? 'error').slice(0, 300) };
       }

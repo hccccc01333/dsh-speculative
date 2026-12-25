@@ -1,0 +1,268 @@
+{
+  "schemaVersion": 1,
+  "kind": "v1-live-paired",
+  "transport": "live-dsh-model",
+  "synthetic": false,
+  "generatedAt": "2026-12-25T08:34:07.698Z",
+  "generator": "benchmarks/runner/live-paired.mjs",
+  "runConfig": {
+    "profile": "speclive",
+    "treatment": "D:\\Projects\\dsh-speculative\\benchmarks\\live\\speclive.patch.yml",
+    "baseline": "D:\\Projects\\dsh-speculative\\benchmarks\\live\\speclive-baseline.patch.yml",
+    "timeoutMs": 150000,
+    "suffix": "",
+    "dshCli": "D:/deepseekharness/resources/app/dsh/node_modules/@deepseek-ai/dsh/lib/bin.js"
+  },
+  "coverage": {
+    "scenariosRun": 1,
+    "distinctScenarios": 1,
+    "coveredSuites": [
+      "B02"
+    ],
+    "totalTarget": 300
+  },
+  "success": {
+    "treatmentCompleted": 1,
+    "baselineCompleted": 0,
+    "total": 1,
+    "allCompleted": false,
+    "allTasksIdentical": false,
+    "identicalCount": 0
+  },
+  "latency": {
+    "treatmentMedianMs": 65433,
+    "baselineMedianMs": 150217,
+    "treatmentP95Ms": 65433,
+    "baselineP95Ms": 150217,
+    "pairedSpeedupMedian": 2.2957376247459234,
+    "pairedSpeedupCI95": [
+      2.2957376247459234,
+      2.2957376247459234
+    ]
+  },
+  "primaryMedianSpeedup": 2.2957376247459234,
+  "confidenceIntervals": {
+    "pairedSpeedupMedian": [
+      2.2957376247459234,
+      2.2957376247459234
+    ]
+  },
+  "tokenCost": {
+    "treatment": {
+      "inputTokens": 7368,
+      "outputTokens": 3335,
+      "totalTokens": 317775,
+      "cacheReadTokens": 307072,
+      "cacheWriteTokens": 0
+    },
+    "baseline": {
+      "inputTokens": 78297,
+      "outputTokens": 10662,
+      "totalTokens": 1213439,
+      "cacheReadTokens": 1124480,
+      "cacheWriteTokens": 0
+    },
+    "pricing": "not configured in DSH events; token counts are actual reported usage, costUsd not claimed"
+  },
+  "scenarios": [
+    {
+      "id": "B02-013",
+      "suite": "B02",
+      "input": "检查 package.json 的配置项",
+      "order": [
+        "treatment",
+        "baseline"
+      ],
+      "treatment": {
+        "wallMs": 65433,
+        "exitCode": 0,
+        "timedOut": false,
+        "completed": true,
+        "finalText": "已检查完 `package.json`（54 行，JSON 合法），所有引用到的文件都实际存在。\n\n## 配置项明细\n\n| 配置项 | 当前值 | 检查结果 |\n|---|---|---|\n| `name` | `@local/dsh-speculative` | 与 `cordis.patch.yml` 中的 `name` 及测试断言一致 |\n| `version` | `0.9.0-dev` | 与 `client.test.mjs`、`diagnostics.test.mjs` 的期望版本一致 |\n| `type` | `module` | `index.js`、`client.js` 均为 ESM，匹配 |\n| `description` / `license` / `keywords` | 文本 / MIT / 6 个标签 | 正常 |\n| `engines.dsh` | `^0.3.0-rc.2` | 与 `CONTRIBUTING.md`、`ARCHITECTURE.md` 记录一致；注意这是 DSH 自定义字段，npm 不会校验 |\n| `exports[\".\"]` | `./index.js` | 文件存在 |\n| `exports[\"./client\"]` | `./client.js` | 文件存在 |\n| `exports[\"./locale/*.json\"]` | `./locale/*.json` | `en.json`、`zh.json` 存在 |\n| `exports[\"./icon\"]` | `./icon.svg` | 文件存在 |\n| `files` | `index.js`、`client.js`、`src`、`cordis.patch.yml`、`locale/*.json`、`docs`、`icon.svg`、README/LICENSE/SECURITY/CHANGELOG/CONTRIBUTING | 全部路径存在；`src` 含 52 个文件 |\n| `scripts.test` | `node --test \"test/*.test.mjs\"` | 实测 141 个测试全部通过（npm 不在 PATH，直接用 node 运行） |\n| `scripts.release:gate` | `node tools/release-evidence.mjs` | 脚本存在；实测输出 `ready: false` / `decision: \"NO-GO\"` 并 exit 1（这是证据门禁的业务判定，不是脚本缺失） |\n| `dsh.bundle.patch` | `./cordis.patch.yml` | 文件存在，补丁插入 `id: dsh-speculative`、`name: '@local/dsh-speculative'`，并带 25 个默认配置键 |\n| `dsh.client.platform` | `web` | 与 `ARCHITECTURE.md` 说明一致 |\n| `dsh.client.immediately` | `true` | 与文档一致 |\n| `dsh.client.inject` | `[\"@deepseek-ai/dsh-client-ui-conversation\"]` | 与文档一致；工作区无 `node_modules`，该依赖由 Host profile 提供，本地无法直接验证其可解析性 |\n\n## 可选改进建议\n\n- 本地开发包未标 `\"private\": true`，误执行发布时会推到 npm；`@local/*` 包建议加上。\n- `engines` 只有自定义的 `dsh`，没有声明 `node` 版本；当前用 Node v24.19.0 跑通，可补 `\"node\": \">=20\"` 之类约束。\n- 若外部消费方需要通过 `import '@local/dsh-speculative/package.json'` 读取版本，可补 `\"./package.json\": \"./package.json\"` 导出（当前 `index.js` 用 `fs` 读文件 URL，不受影响）。\n- `release:gate` 会重写 `research/release-evidence.json`（本次运行更新了 `generatedAt` 时间戳）；该文件在检查前就处于已修改状态，未做回滚。",
+        "usage": {
+          "inputTokens": 7368,
+          "outputTokens": 3335,
+          "totalTokens": 317775,
+          "cacheReadTokens": 307072,
+          "cacheWriteTokens": 0
+        },
+        "toolCalls": [
+          {
+            "name": "pwsh"
+          },
+          {
+            "name": "glob"
+          },
+          {
+            "name": "read"
+          },
+          {
+            "name": "read"
+          },
+          {
+            "name": "pwsh"
+          },
+          {
+            "name": "read"
+          },
+          {
+            "name": "pwsh"
+          },
+          {
+            "name": "pwsh"
+          },
+          {
+            "name": "pwsh"
+          },
+          {
+            "name": "pwsh"
+          },
+          {
+            "name": "pwsh"
+          }
+        ],
+        "toolResults": 11,
+        "error": null,
+        "eventCount": 53,
+        "stderrTail": ""
+      },
+      "baseline": {
+        "wallMs": 150217,
+        "exitCode": null,
+        "timedOut": true,
+        "completed": false,
+        "finalText": "",
+        "usage": {
+          "inputTokens": 78297,
+          "outputTokens": 10662,
+          "totalTokens": 1213439,
+          "cacheReadTokens": 1124480,
+          "cacheWriteTokens": 0
+        },
+        "toolCalls": [
+          {
+            "name": "glob"
+          },
+          {
+            "name": "read"
+          },
+          {
+            "name": "read"
+          },
+          {
+            "name": "pwsh"
+          },
+          {
+            "name": "glob"
+          },
+          {
+            "name": "glob"
+          },
+          {
+            "name": "read"
+          },
+          {
+            "name": "read"
+          },
+          {
+            "name": "read"
+          },
+          {
+            "name": "read"
+          },
+          {
+            "name": "grep"
+          },
+          {
+            "name": "read"
+          },
+          {
+            "name": "read"
+          },
+          {
+            "name": "read"
+          },
+          {
+            "name": "glob"
+          },
+          {
+            "name": "read"
+          },
+          {
+            "name": "pwsh"
+          },
+          {
+            "name": "grep"
+          },
+          {
+            "name": "read"
+          },
+          {
+            "name": "read"
+          },
+          {
+            "name": "grep"
+          },
+          {
+            "name": "pwsh"
+          },
+          {
+            "name": "pwsh"
+          },
+          {
+            "name": "pwsh"
+          },
+          {
+            "name": "read"
+          },
+          {
+            "name": "read"
+          },
+          {
+            "name": "read"
+          },
+          {
+            "name": "read"
+          },
+          {
+            "name": "pwsh"
+          },
+          {
+            "name": "grep"
+          },
+          {
+            "name": "pwsh"
+          },
+          {
+            "name": "read"
+          },
+          {
+            "name": "read"
+          },
+          {
+            "name": "pwsh"
+          },
+          {
+            "name": "grep"
+          },
+          {
+            "name": "read"
+          },
+          {
+            "name": "grep"
+          },
+          {
+            "name": "read"
+          }
+        ],
+        "toolResults": 38,
+        "error": null,
+        "eventCount": 127,
+        "stderrTail": ""
+      },
+      "identicalFinal": false,
+      "speedupBaselineOverTreatment": 2.2957376247459234
+    }
+  ],
+  "note": "Live one-shot DSH headless runs with real configured model; wall time includes process startup. Baseline disables dsh-speculative. No synthetic timing."
+}

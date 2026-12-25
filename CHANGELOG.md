@@ -17,6 +17,8 @@ This changelog covers the current 0.9.0-dev V0.9 UI/productization line and the 
 
 - First real live DSH headless + model paired pilot: restored shipped-headless credential store rows in `benchmarks/live/speclive.patch.yml`, added baseline overlay + `benchmarks/runner/live-paired.mjs`, recorded `benchmarks/reports/v1-live-pilot.json` for B01-001 (both arms completed; actual usage recorded; 0.998×; strict identicalFinal false). Pilot only—300-scenario live report and live browser evidence remain missing.
 
+- Live runner tool-call parsing fixed (`tool` field) and second pilot B02-013 attempted: treatment completed 65.4s/11 tools; baseline timed out at 150s after 38 tools (1.21M tokens). Shows high real-model variance; pilot `v1-live-pilot-b02-v2.json` is not speedup/release evidence.
+
 ## 0.8.0-dev — V0.8 adaptive/cost (unreleased)
 
 ### V0.8 completion in this version
