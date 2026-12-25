@@ -15,6 +15,8 @@ This changelog covers the current 0.9.0-dev V0.9 UI/productization line and the 
 
 - Machine-readable V1.0 release gate: `tools/release-evidence.mjs` + `npm run release:gate` + `test/release-evidence.test.mjs`; writes `research/release-evidence.json` and returns NO-GO unless final version, passing suite, 300 distinct live DSH+model scenarios with confidence intervals/cost, live browser verification, green cross-platform hosted CI and operator approval are all present. In-process/synthetic evidence rejected. Full suite **141 tests**; operator approval recorded in `research/operator-approval.json`; independent headless profile scaffold + overlay in `benchmarks/live/speclive.patch.yml` (live credential pending).
 
+- First real live DSH headless + model paired pilot: restored shipped-headless credential store rows in `benchmarks/live/speclive.patch.yml`, added baseline overlay + `benchmarks/runner/live-paired.mjs`, recorded `benchmarks/reports/v1-live-pilot.json` for B01-001 (both arms completed; actual usage recorded; 0.998×; strict identicalFinal false). Pilot only—300-scenario live report and live browser evidence remain missing.
+
 ## 0.8.0-dev — V0.8 adaptive/cost (unreleased)
 
 ### V0.8 completion in this version

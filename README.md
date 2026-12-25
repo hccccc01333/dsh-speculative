@@ -92,7 +92,7 @@ The full list (31 keys) and ranges live in `readConfig` in [`index.js`](index.js
 - Token/cost accounting only records usage the host actually reports. Missing usage is never estimated. Default prices are zero.
 - The in-process pilot proves correctness (identical outputs/zero extra native formal calls under fixtures) but is not a latency release gate: cold no-overlap traces were slower. Live DSH + model evidence is still required.
 - The dashboard settings prototype writes a plugin-local file only when `auditFile` is configured; it does not override DSH host settings.
-- Real desktop/browser click/copy/download verification and real live model experiments are **not done**. V1.0 cannot pass without them.
+- A first real live DSH headless + model paired pilot is recorded in `benchmarks/reports/v1-live-pilot.json` (B01-001 only; both arms completed, actual token usage recorded, ~0.998× wall-clock speedup, wording differs). It is a pilot, not the 300-scenario release evidence. Real desktop/browser click/copy/download verification is still **not done**. V1.0 cannot pass without them.
 
 ## Release gate
 

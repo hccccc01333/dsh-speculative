@@ -41,3 +41,11 @@ Until then this repository is a **development prototype**, version `0.9.0-dev` u
 ## Machine-readable gate
 
 Run `npm run release:gate` (or `node tools/release-evidence.mjs`). It writes [`research/release-evidence.json`](release-evidence.json) and currently reports **NO-GO**, missing: final `1.0.0` version, live DSH+model 300-scenario paired evidence, live browser verification. Passing checks: local tests **141/141**, hosted CI green, operator approval recorded (`operator-approval.json`). In-process and synthetic reports are rejected as live evidence. Independent headless profile `speclive` installed `@local/dsh-speculative`; overlay at `benchmarks/live/speclive.patch.yml`; real smoke test blocked only by missing `OPENDESIGN_GO_API_KEY` in CLI credentials.
+
+## First live paired pilot (2026-12-25, not release evidence)
+
+- Runner: `benchmarks/runner/live-paired.mjs`; independent profile `speclive` with credentials store enabled via overlay; real provider `opendesign-go` / `deepseek-v4.1-flash-eco-1214`.
+- Scenario B01-001 ran both arms: treatment (plugin on) completed in 26085 ms, baseline (plugin disabled) completed in 26038 ms; paired speedup 0.998x.
+- Actual reported usage: treatment 11468 input / 945 output / 94333 total / 81920 cache-read tokens; baseline 1199 input / 870 output / 94101 total / 92032 cache-read tokens. Both made 2 tool calls.
+- Final prose differed in wording, so strict identicalFinal=false; coverage is 1/300. This is genuine live DSH+model evidence but a single pilot, not V1 acceptance. Wall time includes ~15 s headless process startup; no claim of >=20% end-to-end improvement.
+- Report: [`benchmarks/reports/v1-live-pilot.json`](../benchmarks/reports/v1-live-pilot.json). The gate artifact `benchmarks/reports/v1-live-paired.json` remains absent.
