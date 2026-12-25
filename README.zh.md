@@ -56,6 +56,10 @@ DSH Speculative 把这些等待时间拿来做提前准备，**但绝不改变�
 
 前台调用会抢占后台预测。推测守卫在任何审批之前就拒绝 shell/write 等非只读工具。
 
+<p align="center">
+  <img src="showcase/workflow.svg" alt="DSH Speculative 工作流程：观察、预测需求、证据规划、提前准备、统一验证、复用或回退" width="100%">
+</p>
+
 ## 快速开始
 
 ### 从 GitHub 安装（推荐）
@@ -94,6 +98,22 @@ dsh plugin --profile my-profile remove '@local/dsh-speculative'
 ```
 
 卸载不会自动删除可选 `.state` 数据文件；需要时手动删除。更多问题看 [FAQ](docs/FAQ.md)。
+
+## 效果图
+
+<p align="center">
+  <img src="showcase/dsh-speculative-suggestions.png" alt="真实隔离 DSH 窗口：根据确认目标与文件生成下一步建议，并显示 Preparing 0/1 真实计划状态" width="760">
+</p>
+
+<p align="center"><sub>真实隔离 DSH 渲染：三条建议来自确认目标与命名文件，状态来自真实准备计划。</sub></p>
+
+<p align="center">
+  <img src="showcase/dsh-speculative-draft-filled.png" alt="点击建议后：精确文本填入 DSH 可编辑输入框，未自动发送" width="760">
+</p>
+
+<p align="center"><sub>真实鼠标点击第一条建议后：文本精确填入可编辑输入框，没有自动发送。</sub></p>
+
+更多素材说明：[showcase/README.md](showcase/README.md)。
 
 ## 主要能力
 

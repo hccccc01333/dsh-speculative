@@ -56,6 +56,10 @@ DSH Speculative turns that waiting into useful preparation **without changing th
 
 Foreground calls preempt background speculation. The speculation guard denies shell/write tools before any approval is considered.
 
+<p align="center">
+  <img src="showcase/workflow-en.svg" alt="DSH Speculative workflow: observe, predict, plan evidence, prepare, verify, reuse or fall back" width="100%">
+</p>
+
 ## Quick Start
 
 ### Install from GitHub (recommended)
@@ -94,6 +98,22 @@ dsh plugin --profile my-profile remove '@local/dsh-speculative'
 ```
 
 Uninstalling does not automatically delete optional `.state` data files; remove them manually if desired. See [FAQ](docs/FAQ.md) for troubleshooting.
+
+## Preview
+
+<p align="center">
+  <img src="showcase/dsh-speculative-suggestions.png" alt="Real isolated DSH window: context-aware next-step suggestions with Preparing 0/1 plan state" width="760">
+</p>
+
+<p align="center"><sub>Real isolated DSH render: three suggestions derived from the confirmed goal and named file; the pill state comes from the real preparation plan.</sub></p>
+
+<p align="center">
+  <img src="showcase/dsh-speculative-draft-filled.png" alt="After clicking a suggestion: exact text inserted into the editable DSH composer; not auto-sent" width="760">
+</p>
+
+<p align="center"><sub>After a real mouse click on the first suggestion: exact text is inserted into the editable composer; nothing is auto-sent.</sub></p>
+
+More captures/diagrams: [showcase/README.md](showcase/README.md).
 
 ## Main capabilities
 
