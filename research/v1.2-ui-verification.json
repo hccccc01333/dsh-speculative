@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 1,
+  "kind": "isolated-real-browser-ui-verification",
+  "verifiedAt": "2026-12-25T23:10:00+08:00",
+  "release": "1.2.0",
+  "environment": {
+    "dshHome": "project-local .state/dsh-verify-home (isolated from user's ~/.dsh; deleted after verification)",
+    "profile": "isolver (own copy of shipped web profile + local dsh-speculative 1.2.0 link)",
+    "browser": "separate headless Microsoft Edge with own temporary --user-data-dir and CDP port",
+    "network": "http://127.0.0.1 loopback only; no user desktop windows interacted with; no user conversations visible",
+    "cleanup": "verification server and browser processes stopped; isolated home, copied temporary credential, browser profile, screenshots and helper deleted"
+  },
+  "interactions": [
+    "Opened own isolated DSH Web UI; only '默认工作区' / new session visible (no user conversations).",
+    "Dismissed preview modal and enabled proactiveHints through the plugin's own settings endpoint on this isolated instance.",
+    "Typed a real prompt in DSH Lexical composer using CDP Input.insertText: '解释一下这个项目的报错原因，只说明思路即可，不要调用工具。'",
+    "Submitted with real CDP Enter key; answer completed; after idle 1.5s/cooldown, plugin displayed three dynamic next-step suggestions in composer dock.",
+    "Clicked the first suggestion button with real CDP mousePressed/mouseReleased events."
+  ],
+  "observed": {
+    "suggestionTexts": [
+      "检查“解释一下这个项目的报错原因，只说明思路即可，不要调用工具”对应的测试与验收方式 · Preparing 0/1",
+      "围绕“解释一下这个项目的报错原因，只说明思路即可，不要调用工具”整理修改或修复方案 · Preparing 0/1",
+      "查看相关文件与调用关系 · Context ready"
+    ],
+    "composerAfterClick": "检查“解释一下这个项目的报错原因，只说明思路即可，不要调用工具”对应的测试与验收方式",
+    "autoSent": false,
+    "transcriptUnchangedByClick": true,
+    "feedbackStats": {
+      "displayed": 3,
+      "clicked": 1,
+      "inserted": 1,
+      "submitted": 0,
+      "settled": 0
+    },
+    "readiness": "Suggestions showed Preparing 0/1 and Context ready from real plan task states; no prepared claim appeared for a task without stored evidence."
+  },
+  "visualReview": "At 1576x908 viewport: light theme rendered clearly; composer, status and suggestion pills did not overlap; draft fill placed the exact suggestion text in the editable composer with active send button; no automatic send occurred. Suggestion pills are compact 12px text near the composer dock; long goal-derived wording can be verbose (functional but could be shortened later). Dark theme not re-captured in this run.",
+  "screenshots": "Captured temporary local screenshots for inspection only and deleted them after review per operator instruction. No screenshots committed or retained."
+}
