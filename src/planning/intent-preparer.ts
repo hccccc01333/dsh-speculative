@@ -47,6 +47,48 @@ export interface PreparationPlan {
 const FILE_EXT = /\.(js|mjs|cjs|ts|tsx|jsx|json|md|markdown|txt|csv|tsv|yml|yaml|py|java|go|rs|toml|xml|html|css|pdf)$/i;
 const norm = (value: string): string => value.replace(/\\/g, '/').replace(/\/+/g, '/').replace(/^\.\//, '').toLowerCase();
 
+/** Extract bounded structural metadata only; never store raw file text in the evidence pool. */
+export function extractEvidenceMetadata(pathHint: string, result: any): Record<string, unknown> | null {
+  const lines = Array.isArray(result?.value?.lines) ? result.value.lines : [];
+  if (lines.length === 0) return null;
+  const textLines = lines.map((line: any) => ({ number: Number.isInteger(line?.number) ? line.number : 0, text: typeof line?.text === 'string' ? line.text : '' }));
+  const lower = pathHint.toLowerCase();
+  if (/\.(md|markdown|txt)$/.test(lower)) {
+    const headings = [];
+    for (const line of textLines) {
+      const match = /^(#{1,6})\s+(.+)$/.exec(line.text.trim());
+      if (match) headings.push({ level: match[1].length, text: match[2].trim().slice(0, 80), line: line.number });
+      if (headings.length >= 32) break;
+    }
+    if (/\.pdf$/.test(lower) || /\b(abstract|introduction|related work|method|experiment|results?|limitations?|conclusion)\b/i.test(textLines.map((l) => l.text).slice(0, 80).join(' '))) {
+      const sections = [];
+      const names = ['abstract', 'introduction', 'related work', 'method', 'experiment', 'results', 'limitations', 'conclusion'];
+      for (const line of textLines) {
+        const found = names.find((name) => new RegExp(`^\\s*(?:\\d+\\.?\\s*)?${name}\\b`, 'i').test(line.text));
+        if (found && !sections.some((s) => s.name === found)) sections.push({ name: found, line: line.number });
+        if (sections.length >= 8) break;
+      }
+      if (sections.length > 0) return { kind: 'paper-sections', sections, bounded: true };
+    }
+    return { kind: 'document-index', headings, headingCount: headings.length, bounded: true };
+  }
+  if (/\.(js|mjs|cjs|ts|tsx|jsx|py|java|go|rs)$/.test(lower)) {
+    const symbols = [];
+    for (const line of textLines) {
+      const match = /^\s*(?:export\s+)?(?:default\s+)?(?:async\s+)?(?:function|class|def|func)\s+([A-Za-z_$][\w$]*)/.exec(line.text);
+      if (match && !symbols.some((s) => s.name === match[1])) symbols.push({ name: match[1], line: line.number });
+      if (symbols.length >= 40) break;
+    }
+    return { kind: 'symbol-index', symbols, symbolCount: symbols.length, bounded: true };
+  }
+  if (/\.(csv|tsv)$/.test(lower)) {
+    const separator = lower.endsWith('.tsv') ? '\t' : ',';
+    const fields = textLines[0].text.split(separator).map((value) => value.trim().slice(0, 60)).filter(Boolean).slice(0, 40);
+    return { kind: 'table-schema', fields, fieldCount: fields.length, bounded: true };
+  }
+  return null;
+}
+
 /**
  * Converts predicted user needs into concrete read-only evidence requirements
  * and preparation tasks. Shared resources compile to one task used by several
@@ -59,7 +101,7 @@ export class IntentPreparationEngine {
   #plans = new Map<string, PreparationPlan>();
   #tasks = new Map<string, PreparationTask>();
   #maxPlansPerSession: number;
-  #counters = { plans: 0, tasks: 0, sharedTasks: 0, completed: 0, evidence: 0, expired: 0, cancelled: 0 };
+  #counters = { plans: 0, tasks: 0, sharedTasks: 0, completed: 0, evidence: 0, metadata: 0, expired: 0, cancelled: 0 };
 
   constructor({ now = () => Date.now(), pool, maxPlansPerSession = 3, maxEvidence = 512 }: { now?: () => number; pool?: EvidencePool; maxPlansPerSession?: number; maxEvidence?: number } = {}) {
     this.#now = now;
@@ -148,7 +190,8 @@ export class IntentPreparationEngine {
         this.#tasks.set(task.id, task);
         if (!createdTasks.includes(task)) createdTasks.push(task);
         const reqId = `${intentId}:file:${resourceKey}`;
-        requirements.push({ id: reqId, type: 'file', target: resourceKey, required: true, freshnessMs: 10 * 60 * 1000, possibleTools: ['read'], existingEvidenceIds: this.#pool.find(sessionId, resourceKey, 'file').map((item) => item.id), coverage: 0 });
+        const requirementType = topic === 'paper' && /\.(md|txt|pdf)$/.test(resourceKey) ? 'document-index-or-sections' : topic === 'data' && /\.(csv|tsv)$/.test(resourceKey) ? 'structured-metadata' : topic === 'docs' ? 'document-index' : 'file';
+        requirements.push({ id: reqId, type: requirementType, target: resourceKey, required: true, freshnessMs: 10 * 60 * 1000, possibleTools: ['read'], existingEvidenceIds: this.#pool.find(sessionId, resourceKey, 'file').map((item) => item.id), coverage: 0 });
       }
       if (requirements.length === 0) {
         requirements.push({ id: `${intentId}:context`, type: 'conversation-reference', target: 'confirmed-session-context', required: true, freshnessMs: 30 * 60 * 1000, possibleTools: [], existingEvidenceIds: [contextId], coverage: 1 });
@@ -186,7 +229,7 @@ export class IntentPreparationEngine {
   }
 
   /** Called when a bounded prefetch actually stored evidence. Matches resource hint against the returned absolute path. */
-  onEvidenceStored(sessionId: string, absolutePath: string, resultRef = 'stored', now = this.#now()): number {
+  onEvidenceStored(sessionId: string, absolutePath: string, resultRef = 'stored', now = this.#now(), result: any = null): number {
     const normalized = norm(absolutePath);
     let changed = 0;
     for (const task of this.#tasks.values()) {
@@ -194,7 +237,9 @@ export class IntentPreparationEngine {
       if (normalized.endsWith(task.pathHint) || normalized === task.pathHint) {
         task.status = 'ready';
         changed += 1;
-        const evidence: EvidenceItem = { id: `ev:${sessionId}:${task.pathHint}:${now}`, kind: 'file', sessionId, workspaceId: this.#plans.get([...this.#plans.values()].find((p) => p.sessionId === sessionId)?.id ?? '')?.workspaceId ?? '', resourceKey: task.pathHint!, version: resultRef, sourceTaskIds: [task.id], relatedIntentIds: [...task.relatedIntentIds], createdAt: now, expiresAt: now + 10 * 60 * 1000, resultRef, complete: true };
+        const metadata = result ? extractEvidenceMetadata(task.pathHint!, result) : null;
+        if (metadata) this.#counters.metadata += 1;
+        const evidence: EvidenceItem = { id: `ev:${sessionId}:${task.pathHint}:${now}`, kind: 'file', sessionId, workspaceId: this.#plans.get([...this.#plans.values()].find((p) => p.sessionId === sessionId)?.id ?? '')?.workspaceId ?? '', resourceKey: task.pathHint!, version: resultRef, sourceTaskIds: [task.id], relatedIntentIds: [...task.relatedIntentIds], createdAt: now, expiresAt: now + 10 * 60 * 1000, resultRef, complete: true, ...(metadata ? { metadata } : {}) };
         this.#pool.add(evidence);
         this.#counters.completed += 1; this.#counters.evidence += 1;
       }
@@ -221,6 +266,7 @@ export class IntentPreparationEngine {
   }
 
   evidenceStats() { return this.#pool.stats(); }
+  findEvidence(sessionId: string, resourceKey: string, kind?: EvidenceItem['kind']): EvidenceItem[] { return this.#pool.find(sessionId, norm(resourceKey), kind); }
   stats(now = this.#now()) {
     this.#expire();
     const statusCounts: Record<string, number> = {};

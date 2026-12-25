@@ -11,6 +11,7 @@ export interface EvidenceItem {
   readonly expiresAt: number;
   readonly resultRef: string;
   readonly complete: boolean;
+  readonly metadata?: Readonly<Record<string, unknown>>;
 }
 
 /** Bounded session-scoped evidence index. Stores references, never raw file contents. */
@@ -35,7 +36,7 @@ export class EvidencePool {
     this.#purge();
     while (this.#entries.size >= this.#maxEntries) { const oldest = this.#entries.keys().next().value; if (typeof oldest !== 'string') break; this.#entries.delete(oldest); this.#counters.evicted += 1; }
     this.#entries.delete(item.id);
-    this.#entries.set(item.id, { ...item, sourceTaskIds: [...item.sourceTaskIds], relatedIntentIds: [...item.relatedIntentIds] });
+    this.#entries.set(item.id, { ...item, sourceTaskIds: [...item.sourceTaskIds], relatedIntentIds: [...item.relatedIntentIds], ...(item.metadata ? { metadata: { ...item.metadata } } : {}) });
     this.#counters.added += 1;
     return true;
   }

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { IntentMemoryStore } from '../src/prediction/intent-memory.ts';
-import { IntentPreparationEngine } from '../src/planning/intent-preparer.ts';
+import { IntentPreparationEngine, extractEvidenceMetadata } from '../src/planning/intent-preparer.ts';
 
 test('dynamic suggestions include concrete task entities and goals instead of repeating fixed templates', () => {
   const memory = new IntentMemoryStore({ now: () => 1000 });
@@ -55,4 +55,29 @@ test('non-code intent still produces a ready context plan without speculative fi
     assert.equal(plan.status, 'ready');
     assert.ok(plan.requirements.every((req) => req.type === 'conversation-reference' && req.coverage === 1));
   }
+});
+
+test('prepared documents expose bounded structural metadata without storing raw content', () => {
+  const md = { isError: false, value: { lines: [{ number: 1, text: '# Guide' }, { number: 2, text: '## Install' }, { number: 3, text: 'raw body secret' }] } };
+  const meta = extractEvidenceMetadata('docs/guide.md', md);
+  assert.equal(meta.kind, 'document-index');
+  assert.equal(meta.headings.length, 2);
+  assert.equal(meta.headings[1].text, 'Install');
+  assert.equal(JSON.stringify(meta).includes('raw body'), false);
+  assert.deepEqual(extractEvidenceMetadata('src/a.ts', { isError: false, value: { lines: [{ number: 1, text: 'export async function runTask() {}' }, { number: 2, text: 'class CachePool {}' }] } }).symbols.map((s) => s.name), ['runTask', 'CachePool']);
+  assert.deepEqual(extractEvidenceMetadata('data/table.csv', { isError: false, value: { lines: [{ number: 1, text: 'date,region,sales' }] } }).fields, ['date', 'region', 'sales']);
+  const paper = extractEvidenceMetadata('paper.md', { isError: false, value: { lines: [{ number: 1, text: 'Abstract' }, { number: 2, text: '1 Introduction' }, { number: 3, text: 'Limitations' }] } });
+  assert.equal(paper.kind, 'paper-sections');
+  const memory = new IntentMemoryStore({ now: () => 1000 });
+  memory.observeUserText('docs', '帮我总结 docs/guide.md 的要点');
+  const engine = new IntentPreparationEngine({ now: () => 1000 });
+  const planned = engine.plan({ sessionId: 'docs', snapshot: memory.snapshot('docs'), predictions: memory.predict('docs') });
+  assert.equal(planned.tasks.length, 1);
+  assert.ok(planned.plans[0].requirements.some((req) => req.type === 'document-index'));
+  engine.markScheduled(planned.tasks.map((task) => task.id));
+  assert.equal(engine.onEvidenceStored('docs', 'D:/project/docs/guide.md', 'stored', 1001, md), 1);
+  const evidence = engine.findEvidence('docs', 'docs/guide.md');
+  assert.equal(evidence.length, 1);
+  assert.equal(evidence[0].metadata.kind, 'document-index');
+  assert.equal(engine.stats().metadata, 1);
 });

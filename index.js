@@ -823,7 +823,7 @@ export function apply(ctx, rawConfig) {
       adapter: readToolAdapter,
       onStored: async (payload) => {
         await stagePrefetchedResult(payload);
-        try { intentEngine.onEvidenceStored(payload.agent.id, payload.absolute, 'stored'); } catch { /* evidence tracking is best-effort */ }
+        try { intentEngine.onEvidenceStored(payload.agent.id, payload.absolute, 'stored', Date.now(), payload.result); } catch { /* evidence tracking is best-effort */ }
       },
       retainCompatibleJobs: config.retainCompatibleJobs !== false,
       smallFileBytes: 96 * 1024,
