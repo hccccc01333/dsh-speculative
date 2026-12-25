@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 1,
+  "kind": "hosted-ci-evidence",
+  "repository": "hccccc01333/dsh-speculative",
+  "runId": 51724719409,
+  "url": "https://github.com/hccccc01333/dsh-speculative/actions/runs/51724719409",
+  "headSha": "818bf77248a2f69fe5df30920323d1ba779ae143",
+  "conclusion": "success",
+  "observedAt": "2026-12-25T04:30:19.411Z",
+  "jobs": [
+    {
+      "id": 159899528070,
+      "name": "Node 24 on windows-latest",
+      "conclusion": "success",
+      "runnerName": "GitHub Actions 1000011858",
+      "startedAt": "2026-12-25T04:29:33Z",
+      "completedAt": "2026-12-25T04:29:57Z"
+    },
+    {
+      "id": 159899528439,
+      "name": "Node 24 on ubuntu-latest",
+      "conclusion": "success",
+      "runnerName": "GitHub Actions 1000011859",
+      "startedAt": "2026-12-25T04:29:36Z",
+      "completedAt": "2026-12-25T04:29:46Z"
+    }
+  ]
+}
