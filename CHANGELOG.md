@@ -39,6 +39,8 @@ This changelog covers the current 0.9.0-dev V0.9 UI/productization line and the 
 
 ## 1.1.0-dev — product interaction upgrade (in progress)
 
+- SWAN multi-segment reuse baseline: `combineVerifiedSegments` joins multiple already version-verified cached read fragments with overlap dedupe and exact requested-range completeness; missing gap falls back native and records missing segment; conflicting overlapping text drops involved entries and falls back. Shadow mode audits `region-shadow`; off never joins. Attribution reports one derived service/one hit. Test verifies gaps + joined 1..5 range without native call. Suite **154 tests**.
+
 - P0 config effectiveness: `regionReuse` now truly controls read range serving (`off` native only, `shadow` audits `region-shadow` but native, `verified` serves verified projected ranges). `nextIntentMode` controls local/shadow/off/model-fallback idle prediction. `extraModelCallsPerTurn` enforced inside prediction runtime per session revision; 0 removes model source before provider call. Tests cover modes.
 - Intent memory: new `src/prediction/intent-memory.ts` local recursive per-session memory (goal/topic/pending/completed/questions/entities/constraints/corrections/evidence refs/predicted intents); supports topic switch, corrections, compression, expiry, clear, feedback; 8 domains incl learning/docs/paper/fiction/data/product/coding/daily; max 3 candidates; no invented intent when context absent. Index observes drafts/tools, uses memory at idle, exposes `stats.nextIntent`. 4 new tests.
 - Version bumped dev `1.1.0-dev`; suite **153 tests**.

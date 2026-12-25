@@ -31,6 +31,42 @@ function pathKey(filePath) {
   return process.platform === 'win32' ? normalized.toLowerCase() : normalized;
 }
 
+/**
+ * SWAN-style multi-segment reconstruction. Every input entry has already been
+ * version-verified by the caller. Overlapping lines must agree; all requested
+ * line numbers must be present with no gap. Returns null on gap/conflict.
+ */
+function combineVerifiedSegments(entries, incoming) {
+  if (!Array.isArray(entries) || entries.length < 2 || !isReadArgs(incoming) || !Number.isInteger(incoming.limit)) return null;
+  let totalLines = null;
+  let pathValue = null;
+  const linesByNumber = new Map();
+  let conflict = false;
+  for (const entry of entries) {
+    const value = entry.value;
+    if (!isReadValue(value)) return null;
+    if (totalLines === null) { totalLines = value.totalLines; pathValue = value.path; }
+    else if (value.totalLines !== totalLines) return null;
+    for (const line of value.lines) {
+      const existing = linesByNumber.get(line.number);
+      if (existing && existing.text !== line.text) { conflict = true; return { conflict: true }; }
+      linesByNumber.set(line.number, line);
+    }
+  }
+  if (conflict || totalLines === null) return null;
+  const start = incoming.offset === undefined ? 1 : incoming.offset;
+  if (totalLines === 0) return null;
+  if (start > totalLines) return null;
+  const end = Math.min(totalLines, start + incoming.limit - 1);
+  const lines = [];
+  for (let number = start; number <= end; number += 1) {
+    const line = linesByNumber.get(number);
+    if (!line) return null;
+    lines.push(line);
+  }
+  return { value: { path: pathValue, offset: start, lines, totalLines }, used: entries };
+}
+
 export function createReuseService({
   store,
   maxFileBytes = 4194304,
@@ -127,6 +163,7 @@ export function createReuseService({
     const digests = new Map();
     const providerVersions = new Map();
     const identities = new Map();
+    const verifiedSegments = [];
     for (const entry of candidates) {
       if (!sameCanonicalPath(requested, entry.canonicalPath)) {
         store.drop(entry.id);
@@ -192,6 +229,7 @@ export function createReuseService({
 
       const projected = projectReadValue(entry.value, args);
       if (projected !== null) {
+        if (isReadValue(entry.value)) verifiedSegments.push(entry);
         if (regionReuse === 'off') continue;
         if (regionReuse === 'shadow') {
           audit({ event: 'region-shadow', tool: 'read', ...fileField, verifiedBy, offset: projected.offset, limit: args.limit });
@@ -215,6 +253,33 @@ export function createReuseService({
           }
         }
         return { isError: false, value: projected };
+      }
+      if (verified && isReadValue(entry.value)) verifiedSegments.push(entry);
+    }
+
+    if (verifiedSegments.length >= 2 && regionReuse !== 'off') {
+      const combined = combineVerifiedSegments(verifiedSegments, args);
+      if (combined?.conflict) {
+        for (const entry of verifiedSegments) store.drop(entry.id);
+        audit({ event: 'region-conflict', tool: 'read', ...fileField, segments: verifiedSegments.length });
+        store.noteMiss();
+        return null;
+      }
+      if (combined) {
+        if (regionReuse === 'shadow') {
+          audit({ event: 'region-shadow', tool: 'read', ...fileField, joined: true, segments: combined.used.length });
+        } else {
+          store.hit(combined.used[0].id, 'range');
+          audit({ event: 'hit', kind: 'range', tool: 'read', ...fileField, verifiedBy: 'multi-segment', offset: combined.value.offset, limit: args.limit, segments: combined.used.length });
+          if (!speculative && combined.used[0].source) {
+            try {
+              onHit(combined.used[0].source, agentId, typeof combined.used[0].nativeDurationMs === 'number' ? combined.used[0].nativeDurationMs : 0, exec.callId ?? exec.id ?? exec.__specCallId ?? null, 'derived');
+            } catch {
+              // Feedback errors must never change a tool call's outcome.
+            }
+          }
+          return { isError: false, value: combined.value };
+        }
       }
     }
 

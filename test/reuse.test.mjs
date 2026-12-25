@@ -301,3 +301,26 @@ test('regionReuse off/shadow/verified have distinct runtime behavior', async (t)
     if (mode === 'off') assert.equal(audit.some((e) => e.event === 'region-shadow' || (e.event === 'hit' && e.kind === 'range')), false);
   }
 });
+
+test('verified multi-segment reuse joins cached ranges, fills gaps only after native read', async (t) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'dsh-region-join-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const filePath = path.join(dir, 'join.txt');
+  const text = 'one\ntwo\nthree\nfour\nfive\nsix';
+  await writeFile(filePath, text);
+  const { instance, audit } = service('verified');
+  const next = reader(filePath, text);
+  await instance.handle(exec(filePath, { offset: 1, limit: 2 }), next.withArgs({ offset: 1, limit: 2 }));
+  await instance.handle(exec(filePath, { offset: 4, limit: 2 }), next.withArgs({ offset: 4, limit: 2 }));
+  assert.equal(next.calls(), 2);
+  // Gap at line 3: must fall back to native, which stores the missing segment.
+  const gap = await instance.handle(exec(filePath, { offset: 2, limit: 4 }), next.withArgs({ offset: 2, limit: 4 }));
+  assert.equal(next.calls(), 3);
+  assert.equal(gap.value.lines.map((l) => l.number).join(','), '2,3,4,5');
+  // Now the cached 1..2 and 4..5 pieces plus the new 3 fill 2..5 without native.
+  const joined = await instance.handle(exec(filePath, { offset: 1, limit: 5 }), next.withArgs({ offset: 1, limit: 5 }));
+  assert.equal(next.calls(), 3, 'complete multi-segment coverage must not call native again');
+  assert.equal(joined.value.lines.map((l) => l.text).join(','), 'one,two,three,four,five');
+  assert.equal(joined.value.totalLines, 6);
+  assert.ok(audit.some((e) => e.event === 'hit' && e.verifiedBy === 'multi-segment'));
+});
