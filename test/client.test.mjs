@@ -183,7 +183,7 @@ test('proactive hints stay session-scoped and report event lifecycle without pre
     ] },
     s2: { sessionId: 's2', revision: 3, predictions: [
       { id: 'c1', description: '检查 regionReuse 关闭后的回退行为', confidence: 0.79, source: ['coding'] },
-    ] },
+    ], plans: [{ id: 'plan-2', intentId: 'c1', status: 'ready', tasks: [{ id: 't1', status: 'ready' }, { id: 't2', status: 'ready' }] }] },
   };
   const events = [];
   const originalFetch = globalThis.fetch;
@@ -258,12 +258,14 @@ test('proactive hints stay session-scoped and report event lifecycle without pre
     const switched = await render(propsFor('s2', input, { setDraft: (text) => { drafted = text; } }));
     buttons = buttonsOf(switched);
     assert.equal(buttons.some((b) => b.children.includes('继续创作德雷尔与奥古斯特的决战')), false, 'session A suggestion must not leak into session B');
-    assert.ok(buttons.some((b) => b.children.includes('检查 regionReuse 关闭后的回退行为')));
+    const codeButton = buttons.find((b) => b.children.some((child) => typeof child === 'string' && child.includes('检查 regionReuse 关闭后的回退行为')));
+    assert.ok(codeButton);
+    assert.ok(codeButton.children.some((child) => typeof child === 'string' && child.includes('Prepared 2/2')), 'progress comes from real plan task states');
 
     events.length = 0;
     const noHostActions = await render(propsFor('s2', input, {}));
     buttons = buttonsOf(noHostActions);
-    buttons.find((b) => b.children.includes('检查 regionReuse 关闭后的回退行为')).props.onClick();
+    buttons.find((b) => b.children.some((child) => typeof child === 'string' && child.includes('检查 regionReuse 关闭后的回退行为'))).props.onClick();
     const before = drafted;
     assert.deepEqual(events.map((e) => e.event), ['clicked', 'failed'], 'host without setDraft must not report inserted/accepted');
     assert.equal(drafted, before);

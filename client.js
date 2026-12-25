@@ -205,7 +205,7 @@ window.__ModuleLoader__.load({
       const summary = summarizeStats(rawStats);
       const [dismissed, setDismissed] = React.useState(false);
       const sessionId = props && typeof props.sessionId === 'string' ? props.sessionId : '';
-      const [intentState, setIntentState] = React.useState({ sessionId: '', predictions: [], revision: -1 });
+      const [intentState, setIntentState] = React.useState({ sessionId: '', predictions: [], plans: [], revision: -1 });
       const insertionRef = React.useRef(null);
       let draftText = '';
       let inputPhase = 'plain';
@@ -218,11 +218,11 @@ window.__ModuleLoader__.load({
         draftText = '';
       }
       // Never read another session's state, even before the effect clears it.
-      const currentIntentState = intentState && intentState.sessionId === sessionId ? intentState : { sessionId, predictions: [], revision: -1 };
+      const currentIntentState = intentState && intentState.sessionId === sessionId ? intentState : { sessionId, predictions: [], plans: [], revision: -1 };
       const latest = Array.isArray(currentIntentState.predictions) ? currentIntentState.predictions : [];
       const recordedCount = rawStats && rawStats.nextIntent && rawStats.nextIntent.sessions && typeof rawStats.nextIntent.sessions.recorded === 'number' ? rawStats.nextIntent.sessions.recorded : 0;
       React.useEffect(() => {
-        setIntentState({ sessionId, predictions: [], revision: -1 });
+        setIntentState({ sessionId, predictions: [], plans: [], revision: -1 });
         insertionRef.current = null;
         if (!sessionId || typeof fetch !== 'function') return undefined;
         let active = true;
@@ -236,7 +236,7 @@ window.__ModuleLoader__.load({
               if (!current || current.sessionId !== sessionId) return current;
               const incomingRevision = Number.isInteger(data.revision) ? data.revision : -1;
               if (Number.isInteger(current.revision) && incomingRevision < current.revision) return current;
-              return { sessionId, predictions: Array.isArray(data.predictions) ? data.predictions : [], revision: incomingRevision, expiresAt: data.expiresAt };
+              return { sessionId, predictions: Array.isArray(data.predictions) ? data.predictions : [], plans: Array.isArray(data.plans) ? data.plans : [], revision: incomingRevision, expiresAt: data.expiresAt };
             });
           }).catch(() => {});
         return () => { active = false; if (controller) controller.abort(); };
@@ -276,10 +276,21 @@ window.__ModuleLoader__.load({
           'div',
           { key: 'suggestions', style: { display: 'inline-flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', pointerEvents: 'auto' } },
           React.createElement('span', { style: { fontSize: '12px', opacity: 0.75 } }, 'You might need next:'),
-          suggestions.map((item, index) => React.createElement('button', {
+          suggestions.map((item, index) => {
+            const plan = (Array.isArray(currentIntentState.plans) ? currentIntentState.plans : []).find((candidate) => candidate && candidate.intentId === item.id);
+            const planTasks = plan && Array.isArray(plan.tasks) ? plan.tasks : [];
+            const readyCount = planTasks.filter((task) => task && task.status === 'ready').length;
+            let progressLabel = '';
+            if (plan) {
+              if (planTasks.length > 0) {
+                if (readyCount === planTasks.length && plan.status === 'ready') progressLabel = `Prepared ${readyCount}/${planTasks.length}`;
+                else if (plan.status === 'preparing' || readyCount > 0) progressLabel = `Preparing ${readyCount}/${planTasks.length}`;
+              } else if (plan.status === 'ready') progressLabel = 'Context ready';
+            }
+            return React.createElement('button', {
             key: item.id || `suggestion-${index}`,
             type: 'button',
-            title: `Source: ${Array.isArray(item.source) ? item.source.join(', ') : 'local'}`,
+            title: `Source: ${Array.isArray(item.source) ? item.source.join(', ') : 'local'}${plan ? ` · plan ${plan.status}` : ''}`,
             onClick: () => {
               const intentId = String(item.id || '');
               postSuggestionEvent(sessionId, intentId, 'clicked');
@@ -300,7 +311,8 @@ window.__ModuleLoader__.load({
               }
             },
             style: { fontSize: '12px', padding: '2px 8px', borderRadius: '999px', border: `1px solid ${COLORS.border}`, background: COLORS.surface, color: COLORS.text, cursor: 'pointer' },
-          }, item.description)),
+          }, item.description + (progressLabel ? ` · ${progressLabel}` : ''));
+          }),
           React.createElement('button', {
             key: 'dismiss', type: 'button', title: 'Hide suggestions for now', 'aria-label': 'Dismiss suggestions',
             onClick: () => {

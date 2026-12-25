@@ -129,17 +129,18 @@ export class IntentPreparationEngine {
       const fileTargets: string[] = [];
       if (['coding', 'docs', 'paper', 'data'].includes(topic) && entities.length > 0) {
         // Primary files named by the confirmed task are the only automatically scheduled resources.
-        const unique = [...new Set(entities.map((value) => norm(value)))].slice(0, Math.min(2, budget));
+        const unique = [...new Map(entities.map((value) => [norm(value), value])).values()].slice(0, Math.min(2, budget));
         for (const target of unique) fileTargets.push(target);
       } else if (topic === 'coding') {
         // Project structure/config is a small stable entry when no specific file was named.
         if (/structure|结构|configuration|配置|dependencies|依赖|project|项目/i.test(`${type} ${intent.description ?? ''}`)) fileTargets.push('package.json');
       }
       const createdTasks: PreparationTask[] = [];
-      for (const resourceKey of fileTargets) {
+      for (const rawTarget of fileTargets) {
+        const resourceKey = norm(rawTarget);
         const existing = this.#tasks.get(this.#taskId(sessionId, resourceKey));
         const task: PreparationTask = existing && (existing.status === 'ready' || existing.status === 'pending') ? existing : {
-          id: this.#taskId(sessionId, resourceKey), capability: 'file.read', arguments: { path: resourceKey }, dependsOn: [], relatedIntentIds: [], resourceKey, pathHint: resourceKey,
+          id: this.#taskId(sessionId, resourceKey), capability: 'file.read', arguments: { path: rawTarget }, dependsOn: [], relatedIntentIds: [], resourceKey, pathHint: resourceKey,
           expectedBytes: resourceKey === 'package.json' ? 8192 : 65536, estimatedDurationMs: 25, priority: 4, cancellable: true, status: 'pending',
         };
         const list = task.relatedIntentIds as string[];

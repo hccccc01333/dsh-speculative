@@ -1538,14 +1538,19 @@ export function apply(ctx, rawConfig) {
             const url = new URL(request.url, 'http://localhost');
             const sessionId = url.searchParams.get('sessionId') ?? '';
             const instanceId = url.searchParams.get('instanceId');
-            const empty = { sessionId, predictions: [], revision: null, expiresAt: null };
+            const empty = { sessionId, predictions: [], plans: [], revision: null, expiresAt: null };
             if (!sessionId || sessionId.length > 160 || !activeSessionIds.has(sessionId)) {
               return new Response(JSON.stringify(empty), { status: 200, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
             }
             const revisionParam = url.searchParams.get('revision');
             const entry = sessionPredictions.query(sessionId, { instanceId: instanceId ?? null, turnId: url.searchParams.get('turnId') ?? null, revision: revisionParam !== null && revisionParam !== '' && Number.isInteger(Number(revisionParam)) ? Number(revisionParam) : null });
             if (!entry) return new Response(JSON.stringify(empty), { status: 200, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
-            return new Response(JSON.stringify({ sessionId: entry.sessionId, agentId: entry.agentId, workspaceId: entry.workspaceId, instanceId: entry.instanceId, turnId: entry.turnId, revision: entry.revision, createdAt: entry.createdAt, expiresAt: entry.expiresAt, predictions: entry.predictions }), {
+            const plans = intentEngine.plans(sessionId).map((plan) => ({
+              id: plan.id, intentId: plan.intentId, goal: plan.goal, status: plan.status, revision: plan.revision, expiresAt: plan.expiresAt,
+              requirements: plan.requirements.map((req) => ({ id: req.id, type: req.type, target: req.target, required: req.required, coverage: req.coverage, existingEvidenceIds: req.existingEvidenceIds })),
+              tasks: plan.tasks.map((task) => ({ id: task.id, capability: task.capability, arguments: task.arguments, status: task.status, relatedIntentIds: task.relatedIntentIds, utility: task.utility })),
+            }));
+            return new Response(JSON.stringify({ sessionId: entry.sessionId, agentId: entry.agentId, workspaceId: entry.workspaceId, instanceId: entry.instanceId, turnId: entry.turnId, revision: entry.revision, createdAt: entry.createdAt, expiresAt: entry.expiresAt, predictions: entry.predictions, plans }), {
               status: 200, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
             });
           },
