@@ -101,9 +101,10 @@ export class IntentMemoryStore {
   #maxSessions: number;
   #maxCandidates: number;
   #states = new Map<string, IntentMemory>();
+  #drafts = new Map<string, { text: string; updatedAt: number }>();
   #preferences = new Map<string, { accepted: number; rejected: number }>();
   #sequence = 0;
-  #counters = { updates: 0, predictions: 0, topicSwitches: 0, corrections: 0, accepted: 0, rejected: 0, expirations: 0 };
+  #counters = { updates: 0, predictions: 0, topicSwitches: 0, corrections: 0, accepted: 0, rejected: 0, expirations: 0, draftUpdates: 0, confirmedSubmissions: 0, cancelledDrafts: 0 };
 
   constructor({ now = () => Date.now(), ttlMs = 30 * 60 * 1000, maxSessions = 64, maxCandidates = 3 }: { now?: () => number; ttlMs?: number; maxSessions?: number; maxCandidates?: number } = {}) {
     this.#now = now;
@@ -174,6 +175,39 @@ export class IntentMemoryStore {
     return true;
   }
 
+  /** Temporary draft state only. Never mutates confirmed goal, corrections or learned preferences. */
+  observeDraft(sessionId: string, text: string): boolean {
+    if (typeof sessionId !== 'string' || sessionId.length === 0) return false;
+    if (typeof text !== 'string' || text.trim().length === 0) { this.cancelDraft(sessionId); return false; }
+    if (this.#drafts.size >= this.#maxSessions) { const oldest = this.#drafts.keys().next().value; if (typeof oldest === 'string') this.#drafts.delete(oldest); }
+    this.#drafts.delete(sessionId);
+    this.#drafts.set(sessionId, { text: text.trim().slice(0, 2000), updatedAt: this.#now() });
+    this.#counters.draftUpdates += 1;
+    return true;
+  }
+
+  cancelDraft(sessionId: string): boolean {
+    const existed = this.#drafts.delete(sessionId);
+    if (existed) this.#counters.cancelledDrafts += 1;
+    return existed;
+  }
+
+  draftText(sessionId: string): string | null { return this.#drafts.get(sessionId)?.text ?? null; }
+
+  /**
+   * Confirms an actual user submission. Only this method (or explicit
+   * observeUserText for tests/integrations with a real confirmed message)
+   * updates stable intent memory.
+   */
+  confirmSubmission(sessionId: string, text?: string): boolean {
+    const candidate = typeof text === 'string' && text.trim().length > 0 ? text : this.#drafts.get(sessionId)?.text ?? '';
+    this.#drafts.delete(sessionId);
+    if (candidate.trim().length === 0) return false;
+    const accepted = this.observeUserText(sessionId, candidate);
+    if (accepted) this.#counters.confirmedSubmissions += 1;
+    return accepted;
+  }
+
   observeTool(sessionId: string, toolName: string, ok: boolean, args?: Readonly<Record<string, unknown>>): boolean {
     if (typeof sessionId !== 'string' || sessionId.length === 0 || typeof toolName !== 'string' || toolName.length === 0) return false;
     const memory = this.#live(sessionId, true)!;
@@ -238,9 +272,9 @@ export class IntentMemoryStore {
     return { ...memory, completedTasks: [...memory.completedTasks], pendingTasks: [...memory.pendingTasks], unresolvedQuestions: [...memory.unresolvedQuestions], mentionedEntities: [...memory.mentionedEntities], userConstraints: [...memory.userConstraints], recentCorrections: [...memory.recentCorrections], evidenceRefs: [...memory.evidenceRefs], predictedIntents: memory.predictedIntents.map((x) => ({ ...x, source: [...x.source], requiredEvidence: [...x.requiredEvidence], possibleTools: [...x.possibleTools] })) };
   }
 
-  clear(sessionId: string): void { this.#states.delete(sessionId); }
-  clearAll(): void { this.#states.clear(); this.#preferences.clear(); }
+  clear(sessionId: string): void { this.#states.delete(sessionId); this.#drafts.delete(sessionId); }
+  clearAll(): void { this.#states.clear(); this.#drafts.clear(); this.#preferences.clear(); }
   clearLearning(): void { this.#preferences.clear(); }
   learnedPreferences(): Readonly<Record<string, { accepted: number; rejected: number }>> { return Object.fromEntries([...this.#preferences].map(([k, v]) => [k, { ...v }])); }
-  stats() { return { ...this.#counters, sessions: this.#states.size, learnedKeys: this.#preferences.size }; }
+  stats() { return { ...this.#counters, sessions: this.#states.size, drafts: this.#drafts.size, learnedKeys: this.#preferences.size }; }
 }

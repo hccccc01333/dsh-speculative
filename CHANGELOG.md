@@ -37,7 +37,9 @@ This changelog covers the current 0.9.0-dev V0.9 UI/productization line and the 
 
 - Created independent `specweb` web profile with plugin + `benchmarks/live/specweb.patch.yml`; launched local server, authenticated HTML GET 200 (51,726 bytes). Report `v1-specweb-startup.json`. Browser clicks still not verified (only user window available).
 
-## 1.1.0 — predictive interaction upgrade (2026-12-25)
+## 1.2.0-dev — from predicted needs to prepared work (in progress)
+
+- PR01 P0 fixes: session prediction store (`SessionPredictionStore`) binds predictions to session/instance/turn/revision with expiry and bounded eviction; global `/stats` exposes counts only; new session-scoped `GET /api/speculative/next-intents` validated against active session + context; client clears old state on session switch, fetches per-session, rejects out-of-order stale revisions. Draft intent is now temporary (`observeDraft/cancelDraft`); only `confirmSubmission` updates stable memory; `pendingDraftText` + submitting/sending phase detect real submit. Committed transaction read projection now honors `regionReuse` off/shadow/verified with exact vs range classification. Feedback lifecycle tracker settles once: clicked/inserted telemetry weight 0, actual submit +1, edited+submit +0.5, dismissed -0.8, failed/abandoned 0; client reports clicked/inserted/submitted/dismissed/abandoned/failed and never sends accepted when setDraft missing; natural typed prediction hit supported. 3 new tests; suite **161 tests**.
 
 - L4 related-file preparation baseline: `suggestRelatedReadPaths` heuristically maps code files to co-located `.test/.spec` and `test(s)/` locations; prefetch adds at most `maxRelated` (default 1) related read candidate, nonexistent paths filtered by realpath, related markers stored in record/audit. Test verifies existing src/app.test.js actually prefetched beside predicted src/app.js. Suite **158 tests**.
 

@@ -21,7 +21,7 @@ export async function evaluateReleaseEvidence({ root = process.cwd(), runTests =
   const checks = [], missing = [];
   const add = (id, ok, detail) => { checks.push({ id, ok: Boolean(ok), detail }); if (!ok) missing.push(id); };
 
-  add('final-version-1.1.0', pkg.version === '1.1.0', `version=${pkg.version}`);
+  add('final-version-1.2.0', pkg.version === '1.2.0', `version=${pkg.version}`);
   if (runTests) {
     const r = spawnSync(process.execPath, ['--test', 'test/*.test.mjs'], { cwd: root, encoding: 'utf8', timeout: 180000 });
     const out = `${r.stdout ?? ''}\n${r.stderr ?? ''}`;

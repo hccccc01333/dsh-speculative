@@ -111,7 +111,7 @@ test('status and dashboard components render aggregate stats with a stub React',
   };
 
   const status = registrations.find(({ options }) => options.id === 'dsh-speculative-status');
-  assert.equal(textOf(status.component()), 'Speculative · reuse 3 · prefetched 2');
+  assert.equal(textOf(status.component()), 'Speculative - reuse 3 - prefetched 2');
 
   const dashboard = registrations.find(({ options }) => options.id === 'dsh-speculative-dashboard');
   const text = textOf(dashboard.component());
@@ -174,33 +174,100 @@ test('continuous typing still sends the latest draft by the 900ms max wait', asy
   }
 });
 
-test('proactive hints render only when enabled, stay quiet while typing, and fill editable draft on click', () => {
-  const stats = {
-    nextIntent: { proactiveHints: true, latestPredictions: [[{ id: 'p1', description: '检查相关测试与验收方式', confidence: 0.8, source: ['current-input'] }, { id: 'p2', description: '低置信度建议', confidence: 0.3, source: ['current-input'] }]] },
-    reuse: { exactHits: 1, rangeHits: 0 },
+test('proactive hints stay session-scoped and report event lifecycle without premature acceptance', async () => {
+  const stats = { nextIntent: { proactiveHints: true }, reuse: { exactHits: 1, rangeHits: 0 } };
+  const sessions = {
+    s1: { sessionId: 's1', revision: 7, predictions: [
+      { id: 'n1', description: '继续创作德雷尔与奥古斯特的决战', confidence: 0.82, source: ['fiction'] },
+      { id: 'n2', description: '低置信度建议', confidence: 0.3, source: ['fiction'] },
+    ] },
+    s2: { sessionId: 's2', revision: 3, predictions: [
+      { id: 'c1', description: '检查 regionReuse 关闭后的回退行为', confidence: 0.79, source: ['coding'] },
+    ] },
   };
-  let stateCalls = 0;
-  let drafted = null;
-  const fakeReact = {
-    createElement(type, props, ...children) { return { type, props: props || {}, children: children.flat(Infinity) }; },
-    useState() { stateCalls += 1; return stateCalls === 1 ? [stats, () => {}] : [false, () => {}]; },
-    useEffect: () => {},
+  const events = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url, options = {}) => {
+    const target = String(url);
+    if (target === '/api/speculative/stats') return { ok: false };
+    if (target.startsWith('/api/speculative/next-intents')) {
+      const sid = new URL('http://x' + target).searchParams.get('sessionId');
+      return { ok: true, json: async () => sessions[sid] ?? { sessionId: sid, revision: null, predictions: [] } };
+    }
+    if (target === '/api/speculative/intent-feedback') {
+      events.push(JSON.parse(options.body));
+      return { ok: true, json: async () => ({ recorded: true }) };
+    }
+    return { ok: false };
   };
-  const mod = captured.factory(() => fakeReact);
-  const registrations = [];
-  mod.apply({ slots: { inject(name, cb) { return cb(); }, register(options, component) { registrations.push({ options, component }); return () => {}; } } });
-  const status = registrations.find(({ options }) => options.id === 'dsh-speculative-status');
-  const buttonsOf = (node) => !node ? [] : typeof node !== 'object' ? [] : node.type === 'button' ? [node] : (node.children || []).flatMap(buttonsOf);
-  stateCalls = 0;
-  const active = status.component({ useInput: (selector) => selector({ draft: '' }), inputActions: { setDraft: (text) => { drafted = text; } } });
-  const buttons = buttonsOf(active);
-  assert.ok(buttons.some((b) => b.children.includes('检查相关测试与验收方式')));
-  assert.equal(buttons.some((b) => b.children.includes('低置信度建议')), false);
-  assert.equal(buttons.some((b) => b.props['aria-label'] === '关闭建议'), true);
-  buttons.find((b) => b.children.includes('检查相关测试与验收方式')).props.onClick();
-  assert.equal(drafted, '检查相关测试与验收方式');
-  stateCalls = 0;
-  const whileTyping = status.component({ useInput: (selector) => selector({ draft: '用户正在输入' }), inputActions: { setDraft: () => { drafted = 'SHOULD_NOT_SET'; } } });
-  assert.deepEqual(buttonsOf(whileTyping), []);
-  assert.equal(drafted, '检查相关测试与验收方式');
+  try {
+    let slots = [];
+    let cursor = 0;
+    let pendingEffects = [];
+    let dirty = false;
+    const fakeReact = {
+      createElement(type, props, ...children) { return { type, props: props || {}, children: children.flat(Infinity) }; },
+      useState(initial) { const i = cursor++; if (!(i in slots)) slots[i] = typeof initial === 'function' ? initial() : initial; return [slots[i], (value) => { slots[i] = typeof value === 'function' ? value(slots[i]) : value; dirty = true; }]; },
+      useRef(initial) { const i = cursor++; if (!(i in slots)) slots[i] = { current: initial }; return slots[i]; },
+      useEffect(fn, deps) { const i = cursor++; const prev = slots[i]; const same = prev && deps && prev.deps && deps.length === prev.deps.length && deps.every((value, index) => Object.is(value, prev.deps[index])); if (!same) pendingEffects.push({ i, fn, deps, prevCleanup: prev && prev.cleanup }); },
+    };
+    const mod = captured.factory(() => fakeReact);
+    const registrations = [];
+    mod.apply({ slots: { inject(name, cb) { return cb(); }, register(options, component) { registrations.push({ options, component }); return () => {}; } } });
+    const status = registrations.find(({ options }) => options.id === 'dsh-speculative-status');
+    slots[0] = stats;
+    const flush = async () => { for (let i = 0; i < 8; i += 1) await Promise.resolve(); };
+    const render = async (props) => {
+      for (let attempt = 0; attempt < 6; attempt += 1) {
+        cursor = 0; pendingEffects = []; dirty = false;
+        const tree = status.component(props);
+        for (const pending of pendingEffects) {
+          if (pending.i === 1) { slots[1] = { deps: pending.deps, cleanup: undefined }; continue; }
+          if (typeof pending.prevCleanup === 'function') pending.prevCleanup();
+          const cleanup = pending.fn();
+          slots[pending.i] = { deps: pending.deps, cleanup };
+        }
+        await flush();
+        if (!dirty) return tree;
+      }
+      throw new Error('render did not settle');
+    };
+    const buttonsOf = (node) => !node ? [] : typeof node !== 'object' ? [] : node.type === 'button' ? [node] : (node.children || []).flatMap(buttonsOf);
+    const propsFor = (sessionId, inputState, inputActions) => ({ sessionId, useInput: (selector) => selector(inputState), inputActions });
+    let drafted = null;
+    const input = { draft: '', phase: 'plain' };
+    let active = await render(propsFor('s1', input, { setDraft: (text) => { drafted = text; } }));
+    let buttons = buttonsOf(active);
+    assert.ok(buttons.some((b) => b.children.includes('继续创作德雷尔与奥古斯特的决战')));
+    assert.equal(buttons.some((b) => b.children.includes('低置信度建议')), false);
+    assert.equal(buttons.some((b) => b.props['aria-label'] === 'Dismiss suggestions'), true);
+    buttons.find((b) => b.children.includes('继续创作德雷尔与奥古斯特的决战')).props.onClick();
+    assert.equal(drafted, '继续创作德雷尔与奥古斯特的决战');
+    assert.deepEqual(events.map((e) => e.event), ['displayed', 'clicked', 'inserted']);
+    assert.equal(events.some((e) => e.outcome === 'accepted'), false, 'click/insert must not submit accepted outcome');
+
+    input.draft = drafted;
+    await render(propsFor('s1', input, { setDraft: () => { drafted = 'SHOULD_NOT_SET'; } }));
+    input.draft = `${drafted}，请写得更克制`;
+    await render(propsFor('s1', input, {}));
+    input.phase = 'submitting';
+    await render(propsFor('s1', input, {}));
+    assert.deepEqual(events.map((e) => e.event), ['displayed', 'clicked', 'inserted', 'edited', 'submitted']);
+
+    input.phase = 'plain'; input.draft = '';
+    const switched = await render(propsFor('s2', input, { setDraft: (text) => { drafted = text; } }));
+    buttons = buttonsOf(switched);
+    assert.equal(buttons.some((b) => b.children.includes('继续创作德雷尔与奥古斯特的决战')), false, 'session A suggestion must not leak into session B');
+    assert.ok(buttons.some((b) => b.children.includes('检查 regionReuse 关闭后的回退行为')));
+
+    events.length = 0;
+    const noHostActions = await render(propsFor('s2', input, {}));
+    buttons = buttonsOf(noHostActions);
+    buttons.find((b) => b.children.includes('检查 regionReuse 关闭后的回退行为')).props.onClick();
+    const before = drafted;
+    assert.deepEqual(events.map((e) => e.event), ['clicked', 'failed'], 'host without setDraft must not report inserted/accepted');
+    assert.equal(drafted, before);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });

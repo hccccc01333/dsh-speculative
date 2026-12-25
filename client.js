@@ -188,63 +188,128 @@ window.__ModuleLoader__.load({
       return Number.isInteger(value) ? String(value) : value.toFixed(3);
     }
 
+    function postSuggestionEvent(sessionId, intentId, event) {
+      if (typeof fetch !== 'function' || typeof sessionId !== 'string' || !sessionId || typeof intentId !== 'string' || !intentId) return;
+      try {
+        fetch('/api/speculative/intent-feedback', {
+          method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ sessionId, intentId, event }),
+        }).catch(() => {});
+      } catch {
+        // Feedback telemetry must never interfere with the composer.
+      }
+    }
+
     function SpeculativeStatus(props) {
       const rawStats = useStatsPoll();
       const summary = summarizeStats(rawStats);
       const [dismissed, setDismissed] = React.useState(false);
+      const sessionId = props && typeof props.sessionId === 'string' ? props.sessionId : '';
+      const [intentState, setIntentState] = React.useState({ sessionId: '', predictions: [], revision: -1 });
+      const insertionRef = React.useRef(null);
       let draftText = '';
+      let inputPhase = 'plain';
       try {
-        if (props && typeof props.useInput === 'function') draftText = props.useInput((state) => state.draft) || '';
+        if (props && typeof props.useInput === 'function') {
+          draftText = props.useInput((state) => state.draft) || '';
+          inputPhase = props.useInput((state) => state.phase) || 'plain';
+        }
       } catch {
         draftText = '';
       }
-      const nextIntent = rawStats && typeof rawStats.nextIntent === 'object' && rawStats.nextIntent !== null ? rawStats.nextIntent : {};
-      const predictionLists = Array.isArray(nextIntent.latestPredictions) ? nextIntent.latestPredictions : [];
-      const latest = predictionLists.length > 0 && Array.isArray(predictionLists[predictionLists.length - 1]) ? predictionLists[predictionLists.length - 1] : [];
-      const suggestions = nextIntent.proactiveHints === true && !dismissed && String(draftText || '').trim().length === 0
+      // Never read another session's state, even before the effect clears it.
+      const currentIntentState = intentState && intentState.sessionId === sessionId ? intentState : { sessionId, predictions: [], revision: -1 };
+      const latest = Array.isArray(currentIntentState.predictions) ? currentIntentState.predictions : [];
+      const recordedCount = rawStats && rawStats.nextIntent && rawStats.nextIntent.sessions && typeof rawStats.nextIntent.sessions.recorded === 'number' ? rawStats.nextIntent.sessions.recorded : 0;
+      React.useEffect(() => {
+        setIntentState({ sessionId, predictions: [], revision: -1 });
+        insertionRef.current = null;
+        if (!sessionId || typeof fetch !== 'function') return undefined;
+        let active = true;
+        const controller = typeof AbortController === 'function' ? new AbortController() : null;
+        const url = `/api/speculative/next-intents?sessionId=${encodeURIComponent(sessionId)}`;
+        fetch(url, { credentials: 'same-origin', headers: { accept: 'application/json' }, ...(controller ? { signal: controller.signal } : {}) })
+          .then((response) => (response && response.ok ? response.json() : null))
+          .then((data) => {
+            if (!active || !data || data.sessionId !== sessionId) return;
+            setIntentState((current) => {
+              if (!current || current.sessionId !== sessionId) return current;
+              const incomingRevision = Number.isInteger(data.revision) ? data.revision : -1;
+              if (Number.isInteger(current.revision) && incomingRevision < current.revision) return current;
+              return { sessionId, predictions: Array.isArray(data.predictions) ? data.predictions : [], revision: incomingRevision, expiresAt: data.expiresAt };
+            });
+          }).catch(() => {});
+        return () => { active = false; if (controller) controller.abort(); };
+      }, [sessionId, recordedCount]);
+      React.useEffect(() => {
+        const pending = insertionRef.current;
+        if (!pending || pending.sessionId !== sessionId) return;
+        const trimmed = String(draftText || '').trim();
+        if (inputPhase === 'submitting' || inputPhase === 'sending') {
+          postSuggestionEvent(sessionId, pending.intentId, 'submitted');
+          insertionRef.current = null;
+        } else if (trimmed.length === 0) {
+          postSuggestionEvent(sessionId, pending.intentId, 'abandoned');
+          insertionRef.current = null;
+        } else if (trimmed !== pending.text && !pending.edited) {
+          pending.edited = true;
+          postSuggestionEvent(sessionId, pending.intentId, 'edited');
+        }
+      }, [sessionId, draftText, inputPhase]);
+      const suggestions = rawStats && rawStats.nextIntent && rawStats.nextIntent.proactiveHints === true && !dismissed && String(draftText || '').trim().length === 0
         ? latest.filter((item) => item && typeof item.description === 'string' && Number(item.confidence) >= 0.6).slice(0, 3)
         : [];
+      React.useEffect(() => {
+        for (const item of suggestions) postSuggestionEvent(sessionId, String(item.id || ''), 'displayed');
+      }, [sessionId, suggestions.map((item) => item.id).join('|')]);
       if (!summary && suggestions.length === 0) return null;
       const children = [];
       if (summary) {
         children.push(React.createElement(
           'span',
-          {
-            key: 'status',
-            role: 'status',
-            'aria-live': 'polite',
-            'aria-atomic': 'true',
-            style: { color: 'inherit', opacity: 0.65, fontSize: '12px', lineHeight: 1.4, userSelect: 'none', whiteSpace: 'nowrap' },
-          },
-          `Speculative · reuse ${summary.hits} · prefetched ${summary.prefetched}` + (summary.ready > 0 ? ` · prepared ${summary.ready}` : ''),
+          { key: 'status', role: 'status', 'aria-live': 'polite', 'aria-atomic': 'true', style: { color: 'inherit', opacity: 0.65, fontSize: '12px', lineHeight: 1.4, userSelect: 'none', whiteSpace: 'nowrap' } },
+          `Speculative - reuse ${summary.hits} - prefetched ${summary.prefetched}` + (summary.ready > 0 ? ` - prepared ${summary.ready}` : ''),
         ));
       }
       if (suggestions.length > 0) {
         children.push(React.createElement(
           'div',
           { key: 'suggestions', style: { display: 'inline-flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', pointerEvents: 'auto' } },
-          React.createElement('span', { style: { fontSize: '12px', opacity: 0.75 } }, '你可能还想继续：'),
+          React.createElement('span', { style: { fontSize: '12px', opacity: 0.75 } }, 'You might need next:'),
           suggestions.map((item, index) => React.createElement('button', {
             key: item.id || `suggestion-${index}`,
             type: 'button',
-            title: `来源：${Array.isArray(item.source) ? item.source.join(', ') : 'local'}`,
+            title: `Source: ${Array.isArray(item.source) ? item.source.join(', ') : 'local'}`,
             onClick: () => {
+              const intentId = String(item.id || '');
+              postSuggestionEvent(sessionId, intentId, 'clicked');
+              let inserted = false;
               try {
-                if (props && props.inputActions && typeof props.inputActions.setDraft === 'function') props.inputActions.setDraft(item.description);
-                if (props && typeof props.sessionId === 'string' && item.id) {
-                  fetch('/api/speculative/intent-feedback', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ sessionId: props.sessionId, intentId: item.id, outcome: 'accepted' }) }).catch(() => {});
+                if (props && props.inputActions && typeof props.inputActions.setDraft === 'function') {
+                  props.inputActions.setDraft(item.description);
+                  inserted = true;
                 }
               } catch {
-                // Draft insertion must never interfere with the composer.
+                inserted = false;
+              }
+              if (inserted) {
+                postSuggestionEvent(sessionId, intentId, 'inserted');
+                insertionRef.current = { sessionId, intentId, text: item.description, edited: false };
+              } else {
+                postSuggestionEvent(sessionId, intentId, 'failed');
               }
             },
             style: { fontSize: '12px', padding: '2px 8px', borderRadius: '999px', border: `1px solid ${COLORS.border}`, background: COLORS.surface, color: COLORS.text, cursor: 'pointer' },
           }, item.description)),
           React.createElement('button', {
-            key: 'dismiss', type: 'button', title: '暂时不显示建议', 'aria-label': '关闭建议',
-            onClick: () => setDismissed(true),
+            key: 'dismiss', type: 'button', title: 'Hide suggestions for now', 'aria-label': 'Dismiss suggestions',
+            onClick: () => {
+              if (suggestions[0]) postSuggestionEvent(sessionId, String(suggestions[0].id || ''), 'dismissed');
+              insertionRef.current = null;
+              setDismissed(true);
+            },
             style: { fontSize: '12px', border: 'none', background: 'transparent', color: COLORS.muted, cursor: 'pointer' },
-          }, '×'),
+          }, 'x'),
         ));
       }
       return React.createElement('div', { role: 'group', style: { display: 'inline-flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', pointerEvents: 'none' } }, ...children);
@@ -682,16 +747,15 @@ window.__ModuleLoader__.load({
       });
       if (taskRows.length === 0) taskRows.push(['—', '—', 'No tasks prepared yet', '—', '—']);
       const nextIntent = objectOf(stats.nextIntent);
-      const intentLists = Array.isArray(nextIntent.latestPredictions) ? nextIntent.latestPredictions : [];
-      const latestIntents = intentLists.length > 0 && Array.isArray(intentLists[intentLists.length - 1]) ? intentLists[intentLists.length - 1] : [];
       const idleInfo = objectOf(stats.idlePreparation);
       const predictionStatus = countOf(idleInfo.busy) > 0 ? 'Preparing' : countOf(idleInfo.queued) > 0 ? 'Queued' : 'Predicted';
-      const currentPredictionRows = latestIntents.map((item) => {
-        const intent = objectOf(item);
-        const sources = Array.isArray(intent.source) ? intent.source.join(', ') : 'local';
-        return [String(intent.description ?? ''), sources, `${Math.round((Number(intent.confidence) || 0) * 100)}% · ${predictionStatus}`];
-      });
-      if (currentPredictionRows.length === 0) currentPredictionRows.push(['No next-step prediction yet', '—', `Mode ${String(nextIntent.mode ?? 'off')}`]);
+      const intentSessions = objectOf(nextIntent.sessions);
+      const intentFeedback = objectOf(nextIntent.feedback);
+      const currentPredictionRows = [
+        ['Active prediction sessions', `${countOf(intentSessions.sessions)} session(s)`, `Mode ${String(nextIntent.mode ?? 'off')}`],
+        ['Recorded predictions', countOf(intentSessions.recorded), predictionStatus],
+        ['Suggestion events', `clicked ${countOf(intentFeedback.clicked)} · inserted ${countOf(intentFeedback.inserted)}`, `submitted ${countOf(intentFeedback.submitted)} · settled ${countOf(intentFeedback.settled)}`],
+      ];
       const learned = objectOf(nextIntent.learnedPreferences);
       const privacyRows = Object.entries(learned).map(([key, value]) => {
         const entry = objectOf(value);
@@ -706,7 +770,7 @@ window.__ModuleLoader__.load({
         React.createElement('h2', { style: { margin: 0, fontSize: '15px', fontWeight: 600 } }, 'Work overview'),
         React.createElement('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '12px' } }, cards),
         React.createElement('h2', { style: { margin: 0, fontSize: '15px', fontWeight: 600 } }, 'Current predictions'),
-        tableBlock('Next-step predictions', ['Prepared content', 'Reason', 'Status'], currentPredictionRows, 'next-intents'),
+        tableBlock('Next-step predictions (aggregate)', ['Metric', 'Value', 'Status'], currentPredictionRows, 'next-intents'),
         React.createElement('h2', { style: { margin: 0, fontSize: '15px', fontWeight: 600 } }, 'Personalization settings'),
         React.createElement(SettingsPrototype, { key: 'settings-prototype', settings: objectOf(stats.settings), savedSettings: objectOf(stats.dashboardSettings) }),
         React.createElement('h2', { style: { margin: 0, fontSize: '15px', fontWeight: 600 } }, 'Privacy & learning'),

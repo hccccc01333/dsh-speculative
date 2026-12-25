@@ -28,6 +28,8 @@ import { createToolInteractionObserver } from './src/interaction/tool-observer.t
 import { createInteractionLifecycleObservers } from './src/interaction/lifecycle-observer.ts';
 import { createIdlePreparer } from './src/interaction/idle-preparer.ts';
 import { IntentMemoryStore } from './src/prediction/intent-memory.ts';
+import { SessionPredictionStore } from './src/prediction/session-predictions.ts';
+import { SuggestionFeedbackTracker } from './src/interaction/suggestion-feedback.ts';
 import { createModelStreamObserver } from './src/interaction/model-observer.ts';
 import { createPredictionRuntime } from './src/prediction/runtime.ts';
 import { TrajectoryPredictor, SharedTrajectoryGraph } from './src/prediction/trajectory-predictor.ts';
@@ -165,7 +167,11 @@ export function apply(ctx, rawConfig) {
   });
   const planningRuntime = createPlanningRuntime({ maxSessions: config.maxDraftSessions });
   const intentMemory = new IntentMemoryStore({ maxSessions: config.maxDraftSessions });
-  const recentIntentPredictions = new Map();
+  const sessionPredictions = new SessionPredictionStore({ maxSessions: config.maxDraftSessions });
+  const suggestionFeedback = new SuggestionFeedbackTracker();
+  const activeSessionIds = new Set();
+  const pendingDraftText = new Map();
+  const lastConfirmedDraft = new Map();
   ctx.effect(() => () => planningRuntime.close());
   const transactions = new TransactionManager({ maxTransactions: config.maxDraftSessions * 2 });
   const searchReuse = createSearchReuseCache({ ttlMs: 3000, maxEntries: 64 });
@@ -316,6 +322,7 @@ export function apply(ctx, rawConfig) {
       bus: interactionBus,
       revisions: interactionRevisions,
       onToolStarted: (sessionId, toolName, args, callId) => {
+        if (typeof sessionId === 'string' && sessionId.length > 0) activeSessionIds.add(sessionId);
         planningRuntime?.toolStarted?.(sessionId, toolName);
         predictionRuntime?.beginFormalCall?.(sessionId, callId, toolName, args);
         if (args && trajectoryPredictor && typeof trajectoryPredictor.observeTool === 'function') {
@@ -664,9 +671,15 @@ export function apply(ctx, rawConfig) {
         };
         const projected = projectReadValue(value, incoming);
         if (projected === null) continue;
+        const exactCommitted = incoming.offset === value.offset && Array.isArray(value.lines) && projected.lines.length === value.lines.length;
+        if (!exactCommitted && config.regionReuse === 'off') continue;
+        if (!exactCommitted && config.regionReuse === 'shadow') {
+          audit({ event: 'region-shadow', tool: 'read', source: 'committed', target: sha256Text(requested).slice(0, 12) });
+          continue;
+        }
         committedHits.read += 1;
-        noteFormalService(exec, 'derived');
-        audit({ event: 'committed-read-hit', target: sha256Text(requested).slice(0, 12) });
+        noteFormalService(exec, exactCommitted ? 'exact' : 'derived');
+        audit({ event: 'committed-read-hit', target: sha256Text(requested).slice(0, 12), kind: exactCommitted ? 'exact' : 'range' });
         return { isError: false, value: projected };
       }
       return next();
@@ -901,7 +914,14 @@ export function apply(ctx, rawConfig) {
               if (currentDraft && (currentDraft.phase !== 'plain' || (currentDraft.text ?? '').trim().length > 0)) return;
               const revision = interactionRevisions.get(sessionId)?.revision ?? 0;
               const predictedIntents = intentMemory.predict(sessionId);
-              if (predictedIntents.length > 0) recentIntentPredictions.set(sessionId, { at: Date.now(), predictions: predictedIntents });
+              if (predictedIntents.length > 0) {
+                activeSessionIds.add(sessionId);
+                const created = Date.now();
+                sessionPredictions.record({
+                  sessionId, agentId: sessionId, workspaceId: '', instanceId: 'idle-prepare', turnId: String(revision), revision,
+                  predictions: predictedIntents, createdAt: created, expiresAt: Math.min(...predictedIntents.map((item) => item.expiresAt), created + 15 * 60 * 1000),
+                });
+              }
               const recent = typeof trajectoryPredictor?.predict === 'function' ? (trajectoryPredictor.recentTools?.(sessionId) ?? []) : [];
               const predicted = recent.length > 0
                 ? await trajectoryPredictor.predict({ sessionId, revision, text: '', recentTools: recent }, AbortSignal.timeout(config.prefetchTimeoutMs))
@@ -1177,11 +1197,43 @@ export function apply(ctx, rawConfig) {
           // Interaction observation must never alter draft or prefetch behavior.
         }
         try {
-          if (snapshot.phase === 'plain' && typeof snapshot.text === 'string' && snapshot.text.trim().length >= 4) {
-            intentMemory.observeUserText(snapshot.sessionId, snapshot.text);
+          if (typeof snapshot.sessionId === 'string' && snapshot.sessionId.length > 0) {
+            activeSessionIds.add(snapshot.sessionId);
+            while (activeSessionIds.size > 256) { const oldest = activeSessionIds.values().next().value; if (typeof oldest === 'string') activeSessionIds.delete(oldest); else break; }
+          }
+          const rawPhase = snapshot.rawPhase ?? '';
+          if (snapshot.phase === 'plain' && typeof snapshot.text === 'string') {
+            if (snapshot.text.trim().length > 0) {
+              pendingDraftText.set(snapshot.sessionId, snapshot.text);
+              intentMemory.observeDraft(snapshot.sessionId, snapshot.text);
+            } else {
+              pendingDraftText.delete(snapshot.sessionId);
+              intentMemory.cancelDraft(snapshot.sessionId);
+            }
+          } else if (rawPhase === 'submitting' || rawPhase === 'sending') {
+            const pendingText = pendingDraftText.get(snapshot.sessionId) ?? intentMemory.draftText(snapshot.sessionId);
+            const prior = lastConfirmedDraft.get(snapshot.sessionId);
+            if (pendingText && pendingText.trim().length >= 4 && (!prior || prior.revision !== snapshot.revision || prior.text !== pendingText)) {
+              intentMemory.confirmSubmission(snapshot.sessionId, pendingText);
+              lastConfirmedDraft.set(snapshot.sessionId, { revision: snapshot.revision, text: pendingText });
+              pendingDraftText.delete(snapshot.sessionId);
+              // Natural-language hit: user typed a predicted need without clicking a suggestion.
+              try {
+                const entry = sessionPredictions.query(snapshot.sessionId);
+                const trimmed = pendingText.trim();
+                for (const predicted of entry?.predictions ?? []) {
+                  const item = predicted;
+                  if (item && typeof item.description === 'string' && trimmed.length >= 4 && (trimmed === item.description || trimmed.includes(item.description))) {
+                    const hit = suggestionFeedback.naturalHit(snapshot.sessionId, String(item.id ?? ''));
+                    if (hit.recorded && hit.weight > 0) intentMemory.feedback(snapshot.sessionId, String(item.id), 'accepted');
+                    break;
+                  }
+                }
+              } catch { /* natural-hit telemetry is best-effort */ }
+            }
           }
         } catch {
-          // Local intent memory must never alter draft behavior.
+          // Draft and confirmed intent observation must never alter draft behavior.
         }
         if (predictionRuntime && snapshot.phase === 'plain' && snapshot.text.trim().length > 0) {
           predictionRuntime.predict({
@@ -1453,7 +1505,8 @@ export function apply(ctx, rawConfig) {
         proactiveHints: config.proactiveHints,
         learning: intentMemory.stats(),
         learnedPreferences: intentMemory.learnedPreferences(),
-        latestPredictions: [...recentIntentPredictions.values()].slice(-8).map((entry) => entry.predictions),
+        sessions: sessionPredictions.stats(),
+        feedback: suggestionFeedback.stats(),
       },
       dashboardSettings: { ...dashboardSettings },
       planning: planningRuntime.stats(),
@@ -1467,6 +1520,29 @@ export function apply(ctx, rawConfig) {
       gitReuse: gitService ? gitService.stats() : null,
       gitPrefetch: gitPrefetcher ? gitPrefetcher.stats() : null
     });
+    ctx.effect(
+      () =>
+        connection.fetch.register({
+          path: '/api/speculative/next-intents',
+          methods: ['GET'],
+          fetch: async (request) => {
+            const url = new URL(request.url, 'http://localhost');
+            const sessionId = url.searchParams.get('sessionId') ?? '';
+            const instanceId = url.searchParams.get('instanceId');
+            const empty = { sessionId, predictions: [], revision: null, expiresAt: null };
+            if (!sessionId || sessionId.length > 160 || !activeSessionIds.has(sessionId)) {
+              return new Response(JSON.stringify(empty), { status: 200, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
+            }
+            const revisionParam = url.searchParams.get('revision');
+            const entry = sessionPredictions.query(sessionId, { instanceId: instanceId ?? null, turnId: url.searchParams.get('turnId') ?? null, revision: revisionParam !== null && revisionParam !== '' && Number.isInteger(Number(revisionParam)) ? Number(revisionParam) : null });
+            if (!entry) return new Response(JSON.stringify(empty), { status: 200, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
+            return new Response(JSON.stringify({ sessionId: entry.sessionId, agentId: entry.agentId, workspaceId: entry.workspaceId, instanceId: entry.instanceId, turnId: entry.turnId, revision: entry.revision, createdAt: entry.createdAt, expiresAt: entry.expiresAt, predictions: entry.predictions }), {
+              status: 200, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
+            });
+          },
+        }),
+      'dsh-speculative:next-intents-route',
+    );
     ctx.effect(
       () =>
         connection.fetch.register({
@@ -1552,7 +1628,8 @@ export function apply(ctx, rawConfig) {
           requestBody: 'buffered',
           fetch: async () => {
             intentMemory.clearLearning();
-            recentIntentPredictions.clear();
+            sessionPredictions.clearAll();
+            suggestionFeedback.clearAll();
             return new Response(JSON.stringify({ cleared: true, learning: intentMemory.stats() }), {
               status: 200,
               headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
@@ -1570,11 +1647,15 @@ export function apply(ctx, rawConfig) {
           fetch: async (request) => {
             let payload = null;
             try { payload = await request.json(); } catch { payload = null; }
-            const valid = payload && typeof payload.sessionId === 'string' && payload.sessionId.length > 0 && payload.sessionId.length <= 128
+            const legacyEvent = payload?.outcome === 'accepted' ? 'submitted' : payload?.outcome === 'rejected' ? 'dismissed' : null;
+            const event = payload?.event ?? legacyEvent;
+            const valid = payload && typeof payload.sessionId === 'string' && payload.sessionId.length > 0 && payload.sessionId.length <= 160
               && typeof payload.intentId === 'string' && payload.intentId.length > 0 && payload.intentId.length <= 160
-              && (payload.outcome === 'accepted' || payload.outcome === 'rejected');
-            const recorded = valid ? intentMemory.feedback(payload.sessionId, payload.intentId, payload.outcome) : false;
-            return new Response(JSON.stringify({ recorded }), {
+              && typeof event === 'string' && ['displayed', 'clicked', 'inserted', 'edited', 'submitted', 'dismissed', 'abandoned', 'failed'].includes(event);
+            const result = valid ? suggestionFeedback.record({ sessionId: payload.sessionId, intentId: payload.intentId, event, natural: payload.natural === true }) : { recorded: false, weight: 0, settled: false };
+            let applied = true;
+            if (result.recorded && result.weight !== 0) applied = intentMemory.feedback(payload.sessionId, payload.intentId, result.weight > 0 ? 'accepted' : 'rejected');
+            return new Response(JSON.stringify({ recorded: Boolean(result.recorded && applied), weight: result.weight, settled: result.settled ?? false }), {
               status: valid ? 200 : 400,
               headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
             });
@@ -1588,7 +1669,11 @@ export function apply(ctx, rawConfig) {
     handleFailure('session-switched', agent.id);
     costAccountant.clearSession(agent.id);
     intentMemory.clear(agent.id);
-    recentIntentPredictions.delete(agent.id);
+    sessionPredictions.clear(agent.id);
+    suggestionFeedback.clearSession(agent.id);
+    activeSessionIds.delete(agent.id);
+    pendingDraftText.delete(agent.id);
+    lastConfirmedDraft.delete(agent.id);
     drafts?.clear(agent.id);
     history.delete(agent.id);
     sequence.delete(agent.id);
