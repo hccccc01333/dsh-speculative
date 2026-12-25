@@ -221,6 +221,7 @@ window.__ModuleLoader__.load({
       const currentIntentState = intentState && intentState.sessionId === sessionId ? intentState : { sessionId, predictions: [], plans: [], revision: -1 };
       const latest = Array.isArray(currentIntentState.predictions) ? currentIntentState.predictions : [];
       const recordedCount = rawStats && rawStats.nextIntent && rawStats.nextIntent.sessions && typeof rawStats.nextIntent.sessions.recorded === 'number' ? rawStats.nextIntent.sessions.recorded : 0;
+      React.useEffect(() => { setDismissed(false); }, [sessionId]);
       React.useEffect(() => {
         setIntentState({ sessionId, predictions: [], plans: [], revision: -1 });
         insertionRef.current = null;
@@ -767,6 +768,8 @@ window.__ModuleLoader__.load({
         ['Active prediction sessions', `${countOf(intentSessions.sessions)} session(s)`, `Mode ${String(nextIntent.mode ?? 'off')}`],
         ['Recorded predictions', countOf(intentSessions.recorded), predictionStatus],
         ['Suggestion events', `clicked ${countOf(intentFeedback.clicked)} · inserted ${countOf(intentFeedback.inserted)}`, `submitted ${countOf(intentFeedback.submitted)} · settled ${countOf(intentFeedback.settled)}`],
+        ['Preparation plans', `active ${countOf(objectOf(objectOf(stats.intentPreparation).statusCounts).preparing)} preparing · ${countOf(objectOf(stats.intentPreparation).activePlans)} active`, `tasks ${countOf(objectOf(stats.intentPreparation).tasks)} · shared ${countOf(objectOf(stats.intentPreparation).sharedTasks)}`],
+        ['Prepared evidence', `completed ${countOf(objectOf(stats.intentPreparation).completed)} · metadata ${countOf(objectOf(stats.intentPreparation).metadata)}`, `stored refs ${countOf(objectOf(objectOf(objectOf(stats.intentPreparation).evidence)).entries)}`],
       ];
       const learned = objectOf(nextIntent.learnedPreferences);
       const privacyRows = Object.entries(learned).map(([key, value]) => {

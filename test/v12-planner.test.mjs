@@ -81,3 +81,18 @@ test('prepared documents expose bounded structural metadata without storing raw 
   assert.equal(evidence[0].metadata.kind, 'document-index');
   assert.equal(engine.stats().metadata, 1);
 });
+
+test('cancelTask cancels only an active preparation task and later evidence cannot revive it', () => {
+  const memory = new IntentMemoryStore({ now: () => 2000 });
+  memory.observeUserText('s3', '帮我检查 src/a.js 的测试');
+  const engine = new IntentPreparationEngine({ now: () => 2000 });
+  const planned = engine.plan({ sessionId: 's3', snapshot: memory.snapshot('s3'), predictions: memory.predict('s3'), taskBudget: 1 });
+  assert.equal(planned.tasks.length, 1);
+  const taskId = planned.tasks[0].id;
+  engine.markScheduled([taskId]);
+  assert.equal(engine.cancelTask(taskId), true);
+  assert.equal(engine.cancelTask(taskId), false, 'already cancelled task cannot be cancelled twice');
+  assert.equal(engine.plans('s3')[0].status, 'cancelled');
+  assert.equal(engine.onEvidenceStored('s3', 'D:/project/src/a.js', 'late'), 0);
+  assert.equal(engine.findEvidence('s3', 'src/a.js').length, 0);
+});

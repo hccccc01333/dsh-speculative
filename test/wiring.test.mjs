@@ -92,7 +92,7 @@ test('plugin wires reuse, draft route and read-only prefetch together', async (t
   assert.equal(pre[0].options?.prepend, true);
   assert.equal(approval?.length, 1);
   assert.equal(approval[0].options?.prepend, true);
-  assert.equal(routes.length, 7);
+  assert.equal(routes.length, 8);
   const draftRoute = routes.find((route) => route.path === '/api/speculative/draft');
   const statsRoute = routes.find((route) => route.path === '/api/speculative/stats');
   const diagnosticsRoute = routes.find((route) => route.path === '/api/speculative/diagnostics');
@@ -100,6 +100,7 @@ test('plugin wires reuse, draft route and read-only prefetch together', async (t
   const privacyClearRoute = routes.find((route) => route.path === '/api/speculative/privacy/clear');
   const feedbackRoute = routes.find((route) => route.path === '/api/speculative/intent-feedback');
   const nextIntentsRoute = routes.find((route) => route.path === '/api/speculative/next-intents');
+  const cancelPrepareRoute = routes.find((route) => route.path === '/api/speculative/prepare/cancel');
   assert.ok(draftRoute);
   assert.ok(statsRoute);
   assert.ok(diagnosticsRoute);
@@ -107,6 +108,8 @@ test('plugin wires reuse, draft route and read-only prefetch together', async (t
   assert.ok(privacyClearRoute);
   assert.ok(feedbackRoute);
   assert.ok(nextIntentsRoute);
+  assert.ok(cancelPrepareRoute);
+  assert.deepEqual(cancelPrepareRoute.methods, ['POST']);
   assert.deepEqual(nextIntentsRoute.methods, ['GET']);
   assert.deepEqual(privacyClearRoute.methods, ['POST']);
   assert.deepEqual(settingsRoute.methods, ['GET', 'POST']);
@@ -207,6 +210,9 @@ test('plugin wires reuse, draft route and read-only prefetch together', async (t
   assert.equal(unknownFeedback.recorded, false);
   const emptySessionIntents = await (await nextIntentsRoute.fetch(new Request('http://localhost/api/speculative/next-intents?sessionId=unknown'))).json();
   assert.deepEqual(emptySessionIntents.predictions, []);
+  assert.deepEqual(emptySessionIntents.plans, []);
+  const invalidCancel = await cancelPrepareRoute.fetch(new Request('http://localhost/api/speculative/prepare/cancel', { method: 'POST', body: JSON.stringify({ sessionId: 'unknown', taskId: 'prep:other:x' }) }));
+  assert.equal(invalidCancel.status, 400);
 
   const streamListeners = listeners.get('agent/assistant-stream');
   assert.ok(streamListeners?.length >= 2);

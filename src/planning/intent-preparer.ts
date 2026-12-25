@@ -145,7 +145,8 @@ export class IntentPreparationEngine {
       if (ready > 0) anyReady = true;
     }
     for (const task of plan.tasks) { if (task.status === 'preparing') anyPreparing = true; if (task.status === 'failed' || task.status === 'expired') anyFailed = true; if (task.status === 'ready') anyReady = true; }
-    plan.status = allReady ? 'ready' : anyPreparing ? 'preparing' : anyFailed && !anyReady ? 'failed' : anyReady ? 'partial' : 'pending';
+    if (plan.tasks.length > 0 && plan.tasks.every((task) => task.status === 'cancelled')) plan.status = 'cancelled';
+    else plan.status = allReady ? 'ready' : anyPreparing ? 'preparing' : anyFailed && !anyReady ? 'failed' : anyReady ? 'partial' : 'pending';
   }
 
   plan(input: { sessionId: string; workspaceId?: string; revision?: number; snapshot: any; predictions: readonly any[]; taskBudget?: number }): { plans: PreparationPlan[]; tasks: PreparationTask[]; sharedCount: number } {
@@ -226,6 +227,15 @@ export class IntentPreparationEngine {
   markScheduled(taskIds: readonly string[]): void {
     for (const task of this.#tasks.values()) if (taskIds.includes(task.id) && task.status === 'pending') task.status = 'preparing';
     for (const plan of this.#plans.values()) if (plan.tasks.some((task) => taskIds.includes(task.id))) this.#refresh(plan);
+  }
+
+  cancelTask(taskId: string): boolean {
+    const task = this.#tasks.get(taskId);
+    if (!task || !['pending', 'preparing'].includes(task.status)) return false;
+    task.status = 'cancelled';
+    this.#counters.cancelled += 1;
+    for (const plan of this.#plans.values()) if (plan.tasks.some((item) => item.id === taskId)) this.#refresh(plan);
+    return true;
   }
 
   /** Called when a bounded prefetch actually stored evidence. Matches resource hint against the returned absolute path. */

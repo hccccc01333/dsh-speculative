@@ -39,6 +39,8 @@ This changelog covers the current 0.9.0-dev V0.9 UI/productization line and the 
 
 ## 1.2.0-dev — from predicted needs to prepared work (in progress)
 
+- Dashboard/UX hardening: Current predictions aggregate now shows preparation plans/tasks/shared count/completed evidence/metadata/refs; suggestions dismissal resets on session switch so one conversation cannot silently hide another; new validated `POST /api/speculative/prepare/cancel` cancels one active preparation task by session-scoped id; canceled/expired tasks cannot be revived by late evidence. Client test harness covers session switch; 1 new test; suite **166 tests**.
+
 - Evidence preparation metadata: `extractEvidenceMetadata` derives bounded document heading index, paper section index, code symbol index, or CSV/TSV field schema from stored read results without keeping raw content; EvidencePool stores these as metadata references; planner requirement types distinguish document-index/structured-metadata; `findEvidence` exposes summaries only for tests/API. Test verifies bounded metadata and absence of raw body. Suite **165 tests**.
 
 - Session plan progress: `/api/speculative/next-intents` now returns only the validated session's preparation plans (requirements coverage + task statuses); composer suggestion buttons append real `Prepared n/n`, `Preparing n/n`, or `Context ready` labels only from stored backend evidence. Path case preserved for planned read arguments while resource keys remain normalized for matching. Client tests cover Prepared 2/2 label. Suite 164.

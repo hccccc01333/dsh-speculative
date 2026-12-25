@@ -16,7 +16,7 @@
 
 <p align="center">
   <a href="https://github.com/hccccc01333/dsh-speculative/releases/tag/v1.1.0-product"><img alt="GitHub Release" src="https://img.shields.io/github/v/release/hccccc01333/dsh-speculative?style=flat-square&amp;logo=github&amp;logoColor=white&amp;color=2f6fed"></a>
-  <img alt="Tests" src="https://img.shields.io/badge/tests-165%20passed-2eaa72?style=flat-square&amp;logo=githubactions&amp;logoColor=white">
+  <img alt="Tests" src="https://img.shields.io/badge/tests-166%20passed-2eaa72?style=flat-square&amp;logo=githubactions&amp;logoColor=white">
   <img alt="DSH" src="https://img.shields.io/badge/DSH-0.3.0--rc.2%2B-2f6fed?style=flat-square">
   <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/github/license/hccccc01333/dsh-speculative?style=flat-square&amp;logo=opensourceinitiative&amp;logoColor=white&amp;color=2eaa72"></a>
 </p>
@@ -154,7 +154,7 @@ Read the full [Privacy Notice](docs/PRIVACY.md).
 
 ## Verification
 
-- **158 / 165 tests pass** with `node --test "test/*.test.mjs"`.
+- **158 / 166 tests pass** with `node --test "test/*.test.mjs"`.
 - Product release gate: `node tools/release-evidence.mjs` → **GO** for `1.1.0`, missing `[]`.
 - Hosted CI green on Node 22/24 × Windows/Ubuntu for release commit `354de24` (run `51782709489`).
 - Clean profile `specinstall11` installed `1.1.0` from GitHub and composed `dsh-speculative enabled: true`.

@@ -1655,6 +1655,24 @@ export function apply(ctx, rawConfig) {
     ctx.effect(
       () =>
         connection.fetch.register({
+          path: '/api/speculative/prepare/cancel',
+          methods: ['POST'],
+          requestBody: 'buffered',
+          fetch: async (request) => {
+            let payload = null;
+            try { payload = await request.json(); } catch { payload = null; }
+            const sessionId = typeof payload?.sessionId === 'string' ? payload.sessionId : '';
+            const taskId = typeof payload?.taskId === 'string' ? payload.taskId : '';
+            const valid = sessionId.length > 0 && sessionId.length <= 160 && taskId.length > 0 && taskId.length <= 320 && taskId.startsWith(`prep:${sessionId}:`) && activeSessionIds.has(sessionId);
+            const canceled = valid ? intentEngine.cancelTask(taskId) : false;
+            return new Response(JSON.stringify({ canceled }), { status: valid ? 200 : 400, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
+          },
+        }),
+      'dsh-speculative:prepare-cancel-route',
+    );
+    ctx.effect(
+      () =>
+        connection.fetch.register({
           path: '/api/speculative/intent-feedback',
           methods: ['POST'],
           requestBody: 'buffered',
