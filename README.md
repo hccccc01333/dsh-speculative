@@ -32,20 +32,34 @@ Foreground tool calls preempt background speculation. Predicted results never be
 
 ## Install / use
 
-This is a local DSH bundle. The current desktop profile links it directly:
+Install from the public GitHub repository into any DSH profile:
+
+```powershell
+# Optional: independent profile for testing
+dsh --profile my-profile --from-default-profile sdk
+dsh plugin --profile my-profile add github:hccccc01333/dsh-speculative
+dsh --profile my-profile --dump-config   # should list dsh-speculative enabled: true
+```
+
+For the Desktop app, add it through the DSH plugin manager using the same package, or run `dsh plugin --profile desktop add github:hccccc01333/dsh-speculative`.
+
+Disable with a profile overlay:
 
 ```yaml
-# profile package.json
-"@local/dsh-speculative": "link:D:/Projects/dsh-speculative"
+- id: dsh-speculative
+  config:
+    enabled: false
 ```
 
-and lists it in `dsh.profile.bundles`:
+Uninstall:
 
-```json
-"@local/dsh-speculative"
+```powershell
+dsh plugin --profile my-profile remove '@local/dsh-speculative'
 ```
 
-After changing plugin code, re-enable or reload it in the DSH plugin manager. Typical development commands:
+Developer link mode is optional: in a local profile `package.json` use `"@local/dsh-speculative": "link:<absolute repo path>"` and list it in `dsh.profile.bundles`. Reload the plugin after code changes.
+
+More help: [FAQ](docs/FAQ.md) · [Privacy](docs/PRIVACY.md). Typical development commands:
 
 ```powershell
 node --test "test/*.test.mjs"        # 155 tests
@@ -68,6 +82,14 @@ All settings are optional; defaults are conservative. The main switches:
 | `streamPrefetchEnabled` | `true` | Model-stream read prefetch + read-only tool previews |
 | `searchReuseEnabled` | `false` | Opt-in exact single-pattern committed grep reuse (TTL 3 s, max 64) |
 | `sequenceEnabled` | `true` | Tool n-gram / trajectory prediction |
+| `retainCompatibleJobs` | `true` | Keep identical in-flight read prefetch across draft revisions |
+| `regionReuse` | `verified` | Range reuse: `off` / `shadow` / `verified` |
+| `nextIntentMode` | `local` | Local next-intent prediction: `off` / `shadow` / `local` / `model` (model falls back when extra calls disabled) |
+| `idlePrepare` | `true` | Low-cost local preparation after 1.5s stable idle |
+| `proactiveHints` | `false` | Composer-dock suggestions; click fills editable draft only |
+| `extraModelCallsPerTurn` | `0` | Hard per-turn extra model predictor budget |
+| `networkPrediction` | `false` | Predictive network requests disabled |
+| `persistentLearning` | `false` | Persist prediction history/counters; session intent memory stays in-memory |
 | `maxPrefetch` / `prefetchTimeoutMs` | `2` / `3000` | Background concurrency and per-job timeout |
 | `searchReuseTtlMs` | `3000` | TTL for exact grep reuse |
 | `tokenInputPricePerMillion` / `tokenOutputPricePerMillion` | `0` | USD prices used by `CostAccountant`; 0 leaves cost at 0 |

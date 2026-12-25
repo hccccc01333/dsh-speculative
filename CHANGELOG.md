@@ -39,6 +39,8 @@ This changelog covers the current 0.9.0-dev V0.9 UI/productization line and the 
 
 ## 1.1.0-dev — product interaction upgrade (in progress)
 
+- Formal delivery docs: README install rewritten to ordinary `dsh plugin --profile <name> add github:hccccc01333/dsh-speculative` (no personal dev path), disable overlay, uninstall, FAQ and PRIVACY docs. Real clean profile `specinstall` installed from GitHub as 1.1.0-dev and composed enabled:true; evidence `research/v1.1-install-evidence.json`. Screenshots still pending real desktop capture.
+
 - Proactive hints product entry: when `proactiveHints` enabled from plugin settings, composer.dock status renders up to 3 high-confidence next-intent suggestions (>=0.6), hides while draft has text or on dismiss, button click calls DSH `inputActions.setDraft(description)` to fill editable draft only (never auto-send). Settings prototype adds Proactive hints checkbox persisted plugin-local and applied to config; privacy clear route `POST /api/speculative/privacy/clear` clears learned preferences and latest predictions; Dashboard adds Clear learned preferences button. Tests cover suggestion render/draft-fill/typing silence and settings/route. Suite **155 tests**.
 
 - SWAN multi-segment reuse baseline: `combineVerifiedSegments` joins multiple already version-verified cached read fragments with overlap dedupe and exact requested-range completeness; missing gap falls back native and records missing segment; conflicting overlapping text drops involved entries and falls back. Shadow mode audits `region-shadow`; off never joins. Attribution reports one derived service/one hit. Test verifies gaps + joined 1..5 range without native call. Suite **154 tests**.
