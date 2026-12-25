@@ -19,6 +19,8 @@ This changelog covers the current 0.9.0-dev V0.9 UI/productization line and the 
 
 - Live runner tool-call parsing fixed (`tool` field) and second pilot B02-013 attempted: treatment completed 65.4s/11 tools; baseline timed out at 150s after 38 tools (1.21M tokens). Shows high real-model variance; pilot `v1-live-pilot-b02-v2.json` is not speedup/release evidence.
 
+- Live runner hardening: per-arm `--max-tokens` budget (default 400000) enforced while streaming step usage, kills runaway processes with budgetExceeded; optional `--input-price`/`--output-price` compute actual costUsd from reported usage; identicalFinal requires both arms completed.
+
 ## 0.8.0-dev — V0.8 adaptive/cost (unreleased)
 
 ### V0.8 completion in this version

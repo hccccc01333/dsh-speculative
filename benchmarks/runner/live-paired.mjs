@@ -13,6 +13,9 @@ const treatment = path.resolve(opt('treatment', 'benchmarks/live/speclive.patch.
 const baseline = path.resolve(opt('baseline', 'benchmarks/live/speclive-baseline.patch.yml'));
 const limit = Math.max(1, Math.min(300, Number(opt('limit', '300')) || 300));
 const timeoutMs = Math.max(10000, Number(opt('timeout-ms', '180000')) || 180000);
+const maxTokens = Math.max(0, Number(opt('max-tokens', '400000')) || 400000);
+const inputPrice = Math.max(0, Number(opt('input-price', '0')) || 0);
+const outputPrice = Math.max(0, Number(opt('output-price', '0')) || 0);
 const reportPath = path.resolve(opt('report', 'benchmarks/reports/v1-live-paired.json'));
 const suiteFilter = opt('suites', '').split(',').map((s) => s.trim()).filter(Boolean);
 const idFilter = opt('ids', '').split(',').map((s) => s.trim()).filter(Boolean);
@@ -43,28 +46,48 @@ function runArm(patchPath, input) {
   return new Promise((resolve) => {
     const started = Date.now();
     const child = spawn(process.execPath, [DSH_BIN, '--profile', profile, '--patch', patchPath, '--approval-policy', 'never', '--json', input], { cwd: ROOT, windowsHide: true });
-    let stdout = '', stderr = '', timedOut = false;
+    let buffer = '', stderr = '', timedOut = false, budgetExceeded = false;
+    const events = [];
+    const usage = { inputTokens: 0, outputTokens: 0, totalTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
+    let final = null, textParts = [], toolCalls = [], toolResults = 0, error = null;
+    const consumeLine = (line) => {
+      if (!line.trim()) return;
+      let ev;
+      try { ev = JSON.parse(line); } catch { return; }
+      events.push(ev);
+      if (ev.type === 'status' && ev.phase === 'step_end' && ev.usage) {
+        for (const key of Object.keys(usage)) usage[key] += Number(ev.usage[key]) || 0;
+        if (maxTokens > 0 && usage.totalTokens > maxTokens && !budgetExceeded) {
+          budgetExceeded = true;
+          error = { message: `token budget exceeded: ${usage.totalTokens} > ${maxTokens}` };
+          try { child.kill(); } catch { /* already gone */ }
+        }
+      }
+      if (ev.type === 'final') final = ev;
+      if (ev.type === 'text' && typeof ev.text === 'string') textParts.push(ev.text);
+      if (ev.type === 'tool_call') toolCalls.push({ name: ev.tool ?? ev.name ?? ev.toolName ?? null });
+      if (ev.type === 'tool_result') toolResults += 1;
+      if (ev.type === 'error') error = { message: String(ev.message ?? ev.code ?? 'error').slice(0, 300) };
+    };
     const timer = setTimeout(() => { timedOut = true; try { child.kill(); } catch {} }, timeoutMs);
-    child.stdout.on('data', (chunk) => { stdout += chunk.toString('utf8'); });
+    child.stdout.on('data', (chunk) => {
+      buffer += chunk.toString('utf8');
+      let index;
+      while ((index = buffer.indexOf('\n')) >= 0) {
+        const line = buffer.slice(0, index);
+        buffer = buffer.slice(index + 1);
+        consumeLine(line);
+      }
+    });
     child.stderr.on('data', (chunk) => { stderr += chunk.toString('utf8'); });
     child.on('close', (code) => {
       clearTimeout(timer);
       const wallMs = Date.now() - started;
-      const events = [];
-      for (const line of stdout.split(/\r?\n/)) { if (!line.trim()) continue; try { events.push(JSON.parse(line)); } catch { /* ignore malformed stream line */ } }
-      const usage = { inputTokens: 0, outputTokens: 0, totalTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
-      let final = null, textParts = [], toolCalls = [], toolResults = 0, error = null;
-      for (const ev of events) {
-        if (ev.type === 'status' && ev.phase === 'step_end' && ev.usage) for (const key of Object.keys(usage)) usage[key] += Number(ev.usage[key]) || 0;
-        if (ev.type === 'final') final = ev;
-        if (ev.type === 'text' && typeof ev.text === 'string') textParts.push(ev.text);
-        if (ev.type === 'tool_call') toolCalls.push({ name: ev.tool ?? ev.name ?? ev.toolName ?? null });
-        if (ev.type === 'tool_result') toolResults += 1;
-        if (ev.type === 'error') error = { message: String(ev.message ?? ev.code ?? 'error').slice(0, 300) };
-      }
-      resolve({ wallMs, exitCode: code, timedOut, completed: code === 0 && final?.reason?.kind === 'completed', finalText: final?.text ?? textParts.join(''), usage, toolCalls, toolResults, error, eventCount: events.length, stderrTail: stderr.slice(-500) });
+      if (buffer.trim()) consumeLine(buffer);
+      const costUsd = (usage.inputTokens * inputPrice + usage.outputTokens * outputPrice) / 1_000_000;
+      resolve({ wallMs, exitCode: code, timedOut, budgetExceeded, costUsd, completed: code === 0 && !budgetExceeded && final?.reason?.kind === 'completed', finalText: final?.text ?? textParts.join(''), usage, toolCalls, toolResults, error, eventCount: events.length, stderrTail: stderr.slice(-500) });
     });
-    child.on('error', (err) => { clearTimeout(timer); resolve({ wallMs: Date.now() - started, exitCode: null, timedOut, completed: false, finalText: '', usage: { inputTokens: 0, outputTokens: 0, totalTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 }, toolCalls: [], toolResults: 0, error: { message: String(err.message ?? err).slice(0, 300) }, eventCount: 0, stderrTail: '' }); });
+    child.on('error', (err) => { clearTimeout(timer); resolve({ wallMs: Date.now() - started, exitCode: null, timedOut, budgetExceeded, costUsd: 0, completed: false, finalText: '', usage, toolCalls: [], toolResults: 0, error: { message: String(err.message ?? err).slice(0, 300) }, eventCount: events.length, stderrTail: '' }); });
   });
 }
 
@@ -87,7 +110,8 @@ for (const scenario of scenarios) {
     console.log(JSON.stringify({ event: 'live-run', id: scenario.id, arm, wallMs: results[arm].wallMs, completed: results[arm].completed, tokens: results[arm].usage.totalTokens, tools: results[arm].toolCalls.length }));
   }
   const row = { id: scenario.id, suite: scenario.suite, input: scenario.input, order, treatment: results.treatment, baseline: results.baseline,
-    identicalFinal: results.treatment.finalText === results.baseline.finalText, speedupBaselineOverTreatment: results.baseline.wallMs / Math.max(1, results.treatment.wallMs) };
+    identicalFinal: results.treatment.completed && results.baseline.completed && results.treatment.finalText === results.baseline.finalText,
+    speedupBaselineOverTreatment: results.baseline.wallMs / Math.max(1, results.treatment.wallMs) };
   scenariosOut.push(row); done.set(scenario.id, row);
   const interim = buildReport(scenariosOut);
   mkdirSync(path.dirname(reportPath), { recursive: true });
@@ -98,18 +122,18 @@ function buildReport(rows) {
   const treatmentRows = rows.filter((r) => r.treatment.completed), baselineRows = rows.filter((r) => r.baseline.completed);
   const speedups = rows.map((r) => r.speedupBaselineOverTreatment).filter((v) => Number.isFinite(v));
   const tMs = rows.map((r) => r.treatment.wallMs), bMs = rows.map((r) => r.baseline.wallMs);
-  const sumUsage = (arm) => rows.reduce((acc, r) => { for (const k of Object.keys(acc)) acc[k] += Number(r[arm].usage?.[k]) || 0; return acc; }, { inputTokens: 0, outputTokens: 0, totalTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 });
+  const sumUsage = (arm) => rows.reduce((acc, r) => { for (const k of ['inputTokens', 'outputTokens', 'totalTokens', 'cacheReadTokens', 'cacheWriteTokens']) acc[k] += Number(r[arm].usage?.[k]) || 0; acc.costUsd += Number(r[arm].costUsd) || 0; return acc; }, { inputTokens: 0, outputTokens: 0, totalTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, costUsd: 0 });
   const suites = [...new Set(rows.map((r) => r.suite))].sort();
   const coveredSuites = suites;
   return {
     schemaVersion: 1, kind: 'v1-live-paired', transport: 'live-dsh-model', synthetic: false,
     generatedAt: new Date().toISOString(), generator: 'benchmarks/runner/live-paired.mjs',
-    runConfig: { profile, treatment, baseline, timeoutMs, suffix: promptSuffix, dshCli: DSH_BIN },
+    runConfig: { profile, treatment, baseline, timeoutMs, maxTokens, inputPricePerMillion: inputPrice, outputPricePerMillion: outputPrice, suffix: promptSuffix, dshCli: DSH_BIN },
     coverage: { scenariosRun: rows.length, distinctScenarios: new Set(rows.map((r) => r.id)).size, coveredSuites, totalTarget: 300 },
     success: {
       treatmentCompleted: treatmentRows.length, baselineCompleted: baselineRows.length, total: rows.length,
       allCompleted: rows.length > 0 && treatmentRows.length === rows.length && baselineRows.length === rows.length,
-      allTasksIdentical: rows.length > 0 && rows.every((r) => r.identicalFinal),
+      allTasksIdentical: rows.length > 0 && rows.every((r) => r.treatment.completed && r.baseline.completed && r.identicalFinal),
       identicalCount: rows.filter((r) => r.identicalFinal).length,
     },
     latency: {
@@ -118,7 +142,7 @@ function buildReport(rows) {
     },
     primaryMedianSpeedup: median(speedups) ?? 0,
     confidenceIntervals: { pairedSpeedupMedian: bootstrapMedianCI(speedups) },
-    tokenCost: { treatment: sumUsage('treatment'), baseline: sumUsage('baseline'), pricing: 'not configured in DSH events; token counts are actual reported usage, costUsd not claimed' },
+    tokenCost: { treatment: sumUsage('treatment'), baseline: sumUsage('baseline'), pricing: `provider prices optional CLI flags input-price=${inputPrice} output-price=${outputPrice} USD per million; token counts always actual reported usage, costUsd=0 when prices unset` },
     scenarios: rows,
     note: 'Live one-shot DSH headless runs with real configured model; wall time includes process startup. Baseline disables dsh-speculative. No synthetic timing.',
   };
