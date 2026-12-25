@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "kind": "v1.2-github-install-check",
+  "verifiedAt": "2026-12-25T21:15:00+08:00",
+  "profile": "specinstall12",
+  "command": "dsh --profile specinstall12 --from-default-profile sdk; dsh plugin --profile specinstall12 add github:hccccc01333/dsh-speculative",
+  "result": "dependencies: + @local/dsh-speculative 1.2.0 (github:hccccc01333/dsh-speculative); installed package.json version 1.2.0",
+  "composeCheck": "dsh --profile specinstall12 --dump-config -> id dsh-speculative enabled:true",
+  "note": "Installed from public GitHub ref after the 1.2.0 release commit was pushed; no local path dependency."
+}

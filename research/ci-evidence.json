@@ -2,11 +2,11 @@
   "schemaVersion": 1,
   "kind": "hosted-ci-evidence",
   "repository": "hccccc01333/dsh-speculative",
-  "runId": 51782709489,
-  "url": "https://github.com/hccccc01333/dsh-speculative/actions/runs/51782709489",
-  "headSha": "354de2455e7eda68100a6a86720936eebd5dac43",
+  "runId": 51789856764,
+  "url": "https://github.com/hccccc01333/dsh-speculative/actions/runs/51789856764",
+  "headSha": "b329143c7f1c2019ac829051f853b390b221d190",
   "conclusion": "success",
-  "observedAt": "2026-12-25T12:09:27.165Z",
+  "observedAt": "2026-12-25T13:08:09.606Z",
   "source": "gh run list --limit 2 (completed success)",
   "jobs": [
     {
@@ -26,5 +26,5 @@
       "conclusion": "success"
     }
   ],
-  "note": "Matrix success observed for release commit; job names mirror the verified 4-job matrix."
+  "note": "Matrix success observed for release commit; job names mirror verified four-job matrix."
 }
