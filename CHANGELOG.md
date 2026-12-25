@@ -37,6 +37,10 @@ This changelog covers the current 0.9.0-dev V0.9 UI/productization line and the 
 
 - Created independent `specweb` web profile with plugin + `benchmarks/live/specweb.patch.yml`; launched local server, authenticated HTML GET 200 (51,726 bytes). Report `v1-specweb-startup.json`. Browser clicks still not verified (only user window available).
 
+## 0.9.0-dev implementation-plan hardening (unreleased)
+
+- **PR01 attribution/control fixes:** new `src/learning/attribution.ts` (`AttributionTracker`, tool-specific argument normalization for read path aliases/default range, canonical keys, exact vs covered range classification). Formal tool observer now threads `callId` (local monotonic fallback) to start/finish callbacks; PredictionRuntime snapshots candidates at start via AttributionTracker, records actual service hooks from committed read/git, tool preview, search reuse, ReuseStore exact/range and git reuse. Rewards only for matched prediction + toolOK + verified non-native service; native success, failed tool, wrong/expired or background calls earn no reward; duplicate sources recorded as aux coverage; savedMs null. Adaptive bandit context keys now namespaced by `policyVersion` (default v1). `onPredictionWrong` rollback only when mismatch fell back to native. Added `test/attribution.test.mjs` (4 tests); full suite **145/145 pass**.
+
 ## 0.8.0-dev — V0.8 adaptive/cost (unreleased)
 
 ### V0.8 completion in this version

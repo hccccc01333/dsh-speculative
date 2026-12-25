@@ -156,6 +156,11 @@ export function apply(ctx, rawConfig) {
   const toolPreviews = createToolPreviewCache({ ttlMs: 3000, maxEntries: 64 });
   const specbox = new SpecBox({ maxEntries: 64, maxCost: 64, defaultTtlMs: 5000 });
   const committedHits = { read: 0, git: 0 };
+  const noteFormalService = (exec, service) => {
+    const agentId = exec?.agent?.id;
+    const callId = typeof exec?.callId === 'string' ? exec.callId : typeof exec?.id === 'string' ? exec.id : exec?.__specCallId;
+    if (typeof agentId === 'string' && typeof callId === 'string') predictionRuntime?.noteService?.(agentId, callId, service);
+  };
   let dropPrefetchedCache = null;
   const lastPlainRevision = new Map();
   const rollbackStats = {};
@@ -294,17 +299,18 @@ export function apply(ctx, rawConfig) {
     createToolInteractionObserver({
       bus: interactionBus,
       revisions: interactionRevisions,
-      onToolStarted: (sessionId, toolName, args) => {
+      onToolStarted: (sessionId, toolName, args, callId) => {
         planningRuntime?.toolStarted?.(sessionId, toolName);
+        predictionRuntime?.beginFormalCall?.(sessionId, callId, toolName, args);
         if (args && trajectoryPredictor && typeof trajectoryPredictor.observeTool === 'function') {
           trajectoryPredictor.observeTool(sessionId, toolName, args);
         } else {
           trajectoryPredictor?.observe(sessionId, toolName);
         }
       },
-      onToolFinished: (sessionId, toolName, ok) => {
+      onToolFinished: (sessionId, toolName, ok, callId) => {
         planningRuntime?.toolFinished?.(sessionId, toolName, ok);
-        predictionRuntime?.recordOutcome(sessionId, toolName, ok);
+        predictionRuntime?.finishFormalCall?.(sessionId, callId, toolName, ok);
       }
     })
   );
@@ -449,8 +455,9 @@ export function apply(ctx, rawConfig) {
   }
   const feedback = new FeedbackStore();
   const performanceStats = { trackedSavedMs: 0, trackedSavedHits: 0 };
-  const trackHit = (source, sessionId, savedMs = 0) => {
+  const trackHit = (source, sessionId, savedMs = 0, callId = null, service = 'exact') => {
     feedback.noteHit(source, sessionId);
+    if (typeof callId === 'string') predictionRuntime?.noteService?.(sessionId, callId, service);
     if (typeof savedMs === 'number' && savedMs > 0) {
       performanceStats.trackedSavedMs += savedMs;
       performanceStats.trackedSavedHits += 1;
@@ -511,7 +518,7 @@ export function apply(ctx, rawConfig) {
     onRead: (agentId, filePath) => {
       history.record(agentId, filePath);
     },
-    onHit: (source, sessionId, savedMs) => trackHit(source, sessionId, savedMs),
+    onHit: (source, sessionId, savedMs, callId, service) => trackHit(source, sessionId, savedMs, callId, service ?? 'exact'),
     onStore: (source, sessionId) => feedback.noteStore(source, sessionId),
     onStale: (sessionId) => handleFailure('file-modified', sessionId)
   });
@@ -570,6 +577,7 @@ export function apply(ctx, rawConfig) {
     }
     const hit = toolPreviews.lookup(exec.agent?.id, toolName, args);
     if (!hit) return next();
+    noteFormalService(exec, 'exact');
     audit({ event: 'stream-preview-hit', tool: toolName, target: sha256Text(JSON.stringify(args ?? {})).slice(0, 12) });
     return hit;
   });
@@ -622,6 +630,7 @@ export function apply(ctx, rawConfig) {
         const projected = projectReadValue(value, incoming);
         if (projected === null) continue;
         committedHits.read += 1;
+        noteFormalService(exec, 'derived');
         audit({ event: 'committed-read-hit', target: sha256Text(requested).slice(0, 12) });
         return { isError: false, value: projected };
       }
@@ -643,6 +652,7 @@ export function apply(ctx, rawConfig) {
         try { fresh = (await gitHead(planned.workdir, exec.signal)) === meta.head; } catch { fresh = false; }
         if (!fresh || !item.value || typeof item.value !== 'object') continue;
         committedHits.git += 1;
+        noteFormalService(exec, 'exact');
         audit({ event: 'committed-git-hit', target: sha256Text(planned.workdir).slice(0, 12) });
         return { isError: false, value: item.value };
       }
@@ -662,8 +672,9 @@ export function apply(ctx, rawConfig) {
         return next();
       }
     }
-    const hit = searchReuse.lookup(exec.agent?.id, args);
-    if (!hit) return next();
+      const hit = searchReuse.lookup(exec.agent?.id, args);
+      if (!hit) return next();
+      noteFormalService(exec, 'exact');
     audit({ event: 'search-hit', target: sha256Text(String(args.pattern ?? '')).slice(0, 12) });
     return hit;
   });
@@ -682,7 +693,7 @@ export function apply(ctx, rawConfig) {
       audit,
       workingDirectory,
       maxValueChars: config.maxValueChars,
-      onHit: (source, sessionId, savedMs) => trackHit(source, sessionId, savedMs),
+      onHit: (source, sessionId, savedMs, callId, service) => trackHit(source, sessionId, savedMs, callId, service ?? 'exact'),
       onStore: (source, sessionId) => feedback.noteStore(source, sessionId),
       onStale: (sessionId) => handleFailure('file-modified', sessionId)
     });

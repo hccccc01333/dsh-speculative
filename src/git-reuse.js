@@ -69,7 +69,7 @@ export function createGitReuseService({
           audit({ event: 'command-hit', plan: planned.plan.key, target });
           if (!speculation.getStore()) {
             try {
-        onHit('git', agentId, typeof entry.nativeDurationMs === 'number' ? entry.nativeDurationMs : 0);
+        onHit('git', agentId, typeof entry.nativeDurationMs === 'number' ? entry.nativeDurationMs : 0, exec.callId ?? exec.id ?? exec.__specCallId ?? null, 'exact');
             } catch {
               // Feedback errors must never change a tool call's outcome.
             }

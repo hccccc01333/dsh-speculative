@@ -181,7 +181,7 @@ export function createReuseService({
         audit({ event: 'hit', kind: 'exact', tool: 'read', ...fileField, verifiedBy });
         if (!speculative && entry.source) {
           try {
-          onHit(entry.source, agentId, typeof entry.nativeDurationMs === 'number' ? entry.nativeDurationMs : 0);
+          onHit(entry.source, agentId, typeof entry.nativeDurationMs === 'number' ? entry.nativeDurationMs : 0, exec.callId ?? exec.id ?? exec.__specCallId ?? null, 'exact');
           } catch {
             // Feedback errors must never change a tool call's outcome.
           }
@@ -203,7 +203,7 @@ export function createReuseService({
         });
         if (!speculative && entry.source) {
           try {
-          onHit(entry.source, agentId, typeof entry.nativeDurationMs === 'number' ? entry.nativeDurationMs : 0);
+          onHit(entry.source, agentId, typeof entry.nativeDurationMs === 'number' ? entry.nativeDurationMs : 0, exec.callId ?? exec.id ?? exec.__specCallId ?? null, 'derived');
           } catch {
             // Feedback errors must never change a tool call's outcome.
           }

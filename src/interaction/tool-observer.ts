@@ -5,8 +5,8 @@ import type { InteractionRevisionManager } from './revision-manager.ts';
 export interface ToolObserverOptions {
   readonly bus: InteractionEventBus;
   readonly revisions: InteractionRevisionManager;
-  readonly onToolStarted?: (sessionId: string, toolName: string, args?: Readonly<Record<string, unknown>>) => void;
-  readonly onToolFinished?: (sessionId: string, toolName: string, ok: boolean) => void;
+  readonly onToolStarted?: (sessionId: string, toolName: string, args: Readonly<Record<string, unknown>> | undefined, callId: string) => void;
+  readonly onToolFinished?: (sessionId: string, toolName: string, ok: boolean, callId: string) => void;
 }
 
 /**
@@ -20,18 +20,23 @@ export function createToolInteractionObserver(
   const { bus, revisions } = options;
   const onToolStarted = typeof options.onToolStarted === 'function' ? options.onToolStarted : null;
   const onToolFinished = typeof options.onToolFinished === 'function' ? options.onToolFinished : null;
+  let localSequence = 0;
   return async function observeTool(exec: any, next: () => Promise<any>): Promise<any> {
     const agentId = exec?.agent?.id;
     if (typeof agentId !== 'string' || agentId.length === 0 || speculation.getStore()) {
       return next();
     }
     const tool = typeof exec.name === 'string' && exec.name.length > 0 ? exec.name : 'unknown';
-    const callId =
+    const hostCallId =
       typeof exec.callId === 'string'
         ? exec.callId
         : typeof exec.id === 'string'
           ? exec.id
           : null;
+    const callId = hostCallId ?? `local-${++localSequence}`;
+    if (hostCallId === null) {
+      try { exec.__specCallId = callId; } catch { /* frozen exec: local id still passed via callbacks */ }
+    }
     const revision = revisions.get(agentId)?.revision ?? 0;
     const emit = (type: 'tool.started' | 'tool.finished', payload: Record<string, unknown>): void => {
       try {
@@ -53,7 +58,7 @@ export function createToolInteractionObserver(
         const args = exec?.arguments && typeof exec.arguments === 'object' && !Array.isArray(exec.arguments)
           ? exec.arguments as Readonly<Record<string, unknown>>
           : undefined;
-        onToolStarted(agentId, tool, args);
+        onToolStarted(agentId, tool, args, callId);
       } catch {
         // Start observers must never change a formal tool call.
       }
@@ -64,7 +69,7 @@ export function createToolInteractionObserver(
       emit('tool.finished', { tool, callId, ok });
       if (onToolFinished) {
         try {
-          onToolFinished(agentId, tool, ok);
+          onToolFinished(agentId, tool, ok, callId);
         } catch {
           // Outcome observers must never change a formal tool result.
         }
@@ -79,7 +84,7 @@ export function createToolInteractionObserver(
       });
       if (onToolFinished) {
         try {
-          onToolFinished(agentId, tool, false);
+          onToolFinished(agentId, tool, false, callId);
         } catch {
           // Outcome observers must never mask the original tool error.
         }

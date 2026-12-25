@@ -24,6 +24,7 @@ export interface AdaptiveControllerOptions {
   readonly lowRewardThreshold?: number;
   readonly failureWindow?: number;
   readonly cooldownUses?: number;
+  readonly policyVersion?: string;
 }
 
 export interface AdaptiveControllerStats {
@@ -61,6 +62,7 @@ export class AdaptiveController {
   #lowThreshold: number;
   #failureWindow: number;
   #cooldownUses: number;
+  #policyVersion: string;
   #sessions = new Map<string, SessionState>();
   #maxSessions = 128;
   #counters = { selections: 0, downgrades: 0, budgetRejected: 0, rewards: 0 };
@@ -80,7 +82,9 @@ export class AdaptiveController {
     this.#failureWindow = Number.isInteger(window) && window > 0 ? window : 3;
     const cooldown = options.cooldownUses ?? 3;
     this.#cooldownUses = Number.isInteger(cooldown) && cooldown > 0 ? cooldown : 3;
+    this.#policyVersion = typeof options.policyVersion === 'string' && options.policyVersion.length > 0 ? options.policyVersion : 'v1';
   }
+  #banditKey(contextKey: string): string { return `${this.#policyVersion}\u0000${contextKey}`; }
 
   #state(sessionId: string): SessionState {
     let state = this.#sessions.get(sessionId);
@@ -110,14 +114,15 @@ export class AdaptiveController {
     if (state.conservativeLeft > 0) {
       state.conservativeLeft -= 1;
       state.arm = 'A1';
-      state.contextKey = key;
+      state.contextKey = this.#banditKey(key);
       this.#counters.downgrades += 1;
       return { allowed: true, arm: 'A1', predictors: ['rule'], contextKey: key, reason: 'downgraded-conservative' };
     }
-    const arm = this.#bandit.select(key, this.#arms);
+    const banditKey = this.#banditKey(key);
+    const arm = this.#bandit.select(banditKey, this.#arms);
     const predictors = armPredictors(arm);
     state.arm = arm;
-    state.contextKey = key;
+    state.contextKey = banditKey;
     if (predictors.length === 0) {
       return { allowed: true, arm: 'A0', predictors: [], contextKey: key };
     }
@@ -193,7 +198,7 @@ export class AdaptiveController {
   }
 
   armStats(contextKey: string): ReturnType<ContextualBandit['stats']> {
-    return this.#bandit.stats(contextKey);
+    return this.#bandit.stats(this.#banditKey(contextKey));
   }
 }
 

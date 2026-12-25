@@ -25,6 +25,7 @@ Foreground tool calls preempt background speculation. Predicted results never be
 - **Planning & scheduling:** bounded task graphs, one shared scheduler for foreground/background work, budgets, and cooperative preemption.
 - **Transactions:** staged results are committed only when final intent, revision, authorization and capabilities match. `committedResults` is consumed directly for read and git.log with fresh version/HEAD checks.
 - **Caches:** read/git result reuse, opt-in exact grep reuse (`searchReuseEnabled`, off by default), short-lived stream preview cache, and budgeted `SpecBox` prewarm.
+- **Attribution:** formal callId snapshots candidates at start; tool argument normalization and exact/range coverage classification; only a successful call actually served from verified evidence earns reward; same-source duplicates are auxiliary coverage, native/tool-failure/wrong/expired never rewarded; savedMs stays null until paired evidence.
 - **Rollback:** every failure class maps to explicit cache/staging cleanup and native fallback.
 - **Adaptive control:** UCB1 across strategy arms A0–A5, token/cost accounting from provided usage only, configurable prices, hard budgets, and an injectable model-assisted A4 adapter.
 - **Dashboard & diagnostics:** aggregate stats, recent scheduler duration chart, sanitized task lifecycle details, prototype settings persistence, and redacted diagnostics export.
@@ -47,7 +48,7 @@ and lists it in `dsh.profile.bundles`:
 After changing plugin code, re-enable or reload it in the DSH plugin manager. Typical development commands:
 
 ```powershell
-node --test "test/*.test.mjs"        # 141 tests
+node --test "test/*.test.mjs"        # 145 tests
 node tools/release-evidence.mjs      # machine-readable V1 gate -> research/release-evidence.json
 node benchmarks/runner/adaptive-longrun.mjs
 node benchmarks/runner/paired.mjs
