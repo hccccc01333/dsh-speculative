@@ -374,3 +374,36 @@ test('adapter-backed read prefetch executes independent targets in parallel', as
   assert.equal(prefetcher.stats().stored, 2);
   assert.deepEqual(stored.map((item) => item.args.file_path).sort(), [first, second].sort());
 });
+
+test('formal read can wait for an in-flight matching prefetch and cancels cleanly on mismatch/timeout', async (t) => {
+  const dir = await makeTemp(path.join(os.tmpdir(), 'dsh-inflight-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const filePath = path.join(dir, 'inflight.txt');
+  await writeFile(filePath, 'a\nb');
+  let release;
+  let calls = 0;
+  const tools = {
+    get: () => definition,
+    getAll: () => [definition],
+    async execute({ calls: batch }) {
+      calls += batch.length;
+      await new Promise((resolve) => { release = resolve; });
+      return { results: batch.map((call) => ({ callId: call.id, result: { isError: false, value: readValue(filePath) } })), additionalContexts: [], concluded: false };
+    },
+  };
+  const prefetcher = createPrefetcher({
+    tools,
+    getAgent: () => ({ id: 's1' }),
+    workingDirectory: { ensure: async () => dir },
+    recordResult: async () => true,
+    maxPerDraft: 1,
+    timeoutMs: 1000,
+  });
+  prefetcher.schedule({ sessionId: 's1', revision: 1, instanceId: 'tab' }, [{ id: 'file.read', capability: 'file.read', arguments: { path: 'inflight.txt' } }]);
+  await waitFor(() => calls === 1);
+  assert.equal(await prefetcher.waitFor('s1', path.join(dir, 'other.txt'), 'other.txt', 10), false, 'different resource must not wait/share');
+  const waiting = prefetcher.waitFor('s1', filePath, 'inflight.txt', 500);
+  setTimeout(() => release?.(), 20);
+  assert.equal(await waiting, true, 'matching in-flight task resolves completed');
+  assert.equal(await prefetcher.waitFor('s1', filePath, 'inflight.txt', 20), false, 'finished task is no longer in flight');
+});

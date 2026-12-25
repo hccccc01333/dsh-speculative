@@ -109,6 +109,7 @@ export function readConfig(raw) {
     prefetchEnabled: config.prefetchEnabled !== false,
     maxPrefetch: integer(config.maxPrefetch, 2, 1, 8),
     prefetchTimeoutMs: integer(config.prefetchTimeoutMs, 3000, 200, 60000),
+    inFlightWaitMs: integer(config.inFlightWaitMs, 25, 0, 200),
     historyEnabled: config.historyEnabled !== false,
     historyLimit: integer(config.historyLimit, 2, 1, 8),
     historyPerSession: integer(config.historyPerSession, 16, 1, 256),
@@ -711,6 +712,23 @@ export function apply(ctx, rawConfig) {
     return hit;
   });
   ctx.on('tools/execute', createScheduledToolExecutor({ scheduler: prefetchScheduler, priority: 'foreground' }));
+  ctx.on('tools/execute', async (exec, next) => {
+    if (!exec || speculation.getStore() || exec.host !== undefined) return next();
+    if (exec.name !== 'read' || exec.definition?.name !== 'read' || config.inFlightWaitMs <= 0) return next();
+    let args = exec.arguments;
+    if (typeof args === 'string') {
+      try { args = JSON.parse(args); } catch { return next(); }
+    }
+    if (!isReadArgs(args) || typeof args.file_path !== 'string' || typeof exec.agent?.id !== 'string') return next();
+    if (!prefetcher || typeof resolvePath !== 'function') return next();
+    try {
+      const absolute = await resolvePath(exec.agent, exec.signal, args.file_path);
+      await prefetcher.waitFor(exec.agent.id, absolute, args.file_path, config.inFlightWaitMs);
+    } catch {
+      // Waiting for in-flight work is opportunistic; native path remains available.
+    }
+    return next();
+  });
   ctx.on('tools/execute', (exec, next) => service.handle(exec, next));
 
   let gitService = null;
@@ -1373,7 +1391,8 @@ export function apply(ctx, rawConfig) {
         maxCandidates: config.maxCandidates,
         prefetchEnabled: config.prefetchEnabled,
         maxPrefetch: config.maxPrefetch,
-        prefetchTimeoutMs: config.prefetchTimeoutMs,
+      prefetchTimeoutMs: config.prefetchTimeoutMs,
+      inFlightWaitMs: config.inFlightWaitMs,
         streamPrefetchEnabled: config.streamPrefetchEnabled,
         gitPrefetchEnabled: config.gitPrefetchEnabled,
         historyEnabled: config.historyEnabled,

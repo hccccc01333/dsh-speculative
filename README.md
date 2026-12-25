@@ -62,7 +62,7 @@ Developer link mode is optional: in a local profile `package.json` use `"@local/
 More help: [FAQ](docs/FAQ.md) · [Privacy](docs/PRIVACY.md). Typical development commands:
 
 ```powershell
-node --test "test/*.test.mjs"        # 155 tests
+node --test "test/*.test.mjs"        # 156 tests
 node tools/release-evidence.mjs      # machine-readable V1 gate -> research/release-evidence.json
 node benchmarks/runner/adaptive-longrun.mjs
 node benchmarks/runner/paired.mjs
@@ -91,6 +91,7 @@ All settings are optional; defaults are conservative. The main switches:
 | `networkPrediction` | `false` | Predictive network requests disabled |
 | `persistentLearning` | `false` | Persist prediction history/counters; session intent memory stays in-memory |
 | `maxPrefetch` / `prefetchTimeoutMs` | `2` / `3000` | Background concurrency and per-job timeout |
+| `inFlightWaitMs` | `25` | Formal read may briefly wait for a matching in-flight prefetch (0 disables; caps at 200ms) |
 | `searchReuseTtlMs` | `3000` | TTL for exact grep reuse |
 | `tokenInputPricePerMillion` / `tokenOutputPricePerMillion` | `0` | USD prices used by `CostAccountant`; 0 leaves cost at 0 |
 | `maxSessionTokens` / `maxSessionCostUsd` | `500000` / `5` | Hard per-session budgets; exceeding forces prediction off for a cooldown |
@@ -103,7 +104,7 @@ The full list (31 keys) and ranges live in `readConfig` in [`index.js`](index.js
 - `index.js` – Host plugin composition, routes, tool wrappers, stream/draft observers, accounting.
 - `client.js` – DSH client extension: composer status and Plugins dashboard.
 - `src/interaction`, `src/prediction`, `src/planning`, `src/execution`, `src/learning`, `src/verification` – core runtime.
-- `test/` – Node test suite (155 tests, no external dependencies).
+- `test/` – Node test suite (156 tests, no external dependencies).
 - `benchmarks/` – scenario library, runners, reports and the live `speclive` overlay.
 - `docs/` – architecture, detailed behavior, roadmap, version ladder.
 - `research/` – readiness audits, release gate evidence and decisions.

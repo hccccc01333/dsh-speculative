@@ -97,12 +97,17 @@ export function createPrefetcher({
 
   function finish(jobKey, controller) {
     const current = active.get(jobKey);
-    if (current && current.controller === controller) active.delete(jobKey);
+    if (current && current.controller === controller) {
+      current.completed = true;
+      current.resolveDone?.();
+      active.delete(jobKey);
+    }
   }
 
   function cancel(jobKey) {
     const current = active.get(jobKey);
     if (!current) return;
+    current.resolveDone?.();
     active.delete(jobKey);
     current.controller.abort();
   }
@@ -151,7 +156,9 @@ export function createPrefetcher({
     if (!agent) return;
 
     const controller = new AbortController();
-    active.set(jobKey, { controller, revision: snapshot.revision, instanceId: snapshot.instanceId });
+    let resolveDone;
+    const done = new Promise((resolve) => { resolveDone = resolve; });
+    active.set(jobKey, { controller, revision: snapshot.revision, instanceId: snapshot.instanceId, sessionId, targets: [], requestedPaths: targets.map((candidate) => path.normalize(candidate.arguments.path)), completed: false, done, resolveDone });
     counters.scheduled += 1;
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(timeoutMs)]);
     signal.addEventListener(
@@ -159,6 +166,7 @@ export function createPrefetcher({
       () => {
         const current = active.get(jobKey);
         if (current && current.controller === controller) active.delete(jobKey);
+        current?.resolveDone?.();
       },
       { once: true },
     );
@@ -225,6 +233,8 @@ export function createPrefetcher({
       }
     }
     readable = verified;
+    const activeState = active.get(jobKey);
+    if (activeState && activeState.controller === controller) activeState.targets = readable.map((item) => item.absolute);
     if (readable.length === 0) {
       report({ event: 'prefetch', outcome: 'filtered', reason: 'outside-workspace' });
       finish(jobKey, controller);
@@ -363,9 +373,36 @@ export function createPrefetcher({
     finish(jobKey, controller);
   }
 
+  async function waitFor(sessionId, absolutePath, rawPath = null, waitMs = 25) {
+    if (!Number.isFinite(waitMs) || waitMs <= 0) return false;
+    const norm = (value) => {
+      if (typeof value !== 'string' || value.length === 0) return null;
+      const n = path.normalize(value);
+      return process.platform === 'win32' ? n.toLowerCase() : n;
+    };
+    const absKey = norm(absolutePath);
+    const rawKey = norm(rawPath);
+    const matches = [...active.values()].filter((state) => state.sessionId === sessionId && (
+      (Array.isArray(state.targets) && state.targets.some((value) => norm(value) === absKey)) ||
+      (rawKey !== null && Array.isArray(state.requestedPaths) && state.requestedPaths.some((value) => norm(value) === rawKey)) ||
+      (absKey !== null && Array.isArray(state.requestedPaths) && state.requestedPaths.some((value) => norm(value) === absKey))
+    ));
+    if (matches.length === 0) return false;
+    const waiter = Promise.all(matches.map((state) => state.done.then(() => state.completed === true)));
+    let timer;
+    const timeout = new Promise((resolve) => { timer = setTimeout(() => resolve([false]), waitMs); });
+    try {
+      const results = await Promise.race([waiter, timeout]);
+      return Array.isArray(results) && results.some(Boolean);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   return {
     schedule,
     cancel,
+    waitFor,
     size: () => active.size,
     stats: () => ({ ...counters, active: active.size }),
   };

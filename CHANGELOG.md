@@ -39,6 +39,8 @@ This changelog covers the current 0.9.0-dev V0.9 UI/productization line and the 
 
 ## 1.1.0-dev — product interaction upgrade (in progress)
 
+- Heartbeat in-flight sharing baseline: prefetcher active state tracks targets/session and exposes `waitFor(sessionId, absolute, raw, waitMs)`; formal read wrapper resolves path and waits at most `inFlightWaitMs` (default 25ms, configurable 0–200) for a matching in-flight prefetch. Matching completed task then serves via normal ReuseStore validation; mismatch/timeout falls back native. Unit test covers matching wait resolved true and mismatch/timeout false. Suite **156 tests**.
+
 - Three-pane preset modes now apply at runtime: conservative lowers prefetch concurrency to 1 and disables idle preparation; balanced sets concurrency 2 + idle on; aggressive raises concurrency to 4 + idle on and UI toggles proactive hints. Persisted dashboard mode is applied on load; AsyncScheduler gains `setMaxConcurrent`; idle callback now dynamically checks live config flags. Wiring tests assert aggressive POST reflects maxPrefetch4/idle/hints/mode in stats. Suite 155.
 
 - Dashboard four-area productization (baseline): Work overview cards; Current predictions table from nextIntent.latestPredictions with source/confidence/status; Personalization settings; Privacy & learning table showing learned intent accept/reject counts, extra model tokens, persistence/network state, Clear learned preferences. Existing technical tables regrouped under Technical details. Suggestion click now POSTs `/api/speculative/intent-feedback` accepted outcome; new validated feedback route records local preference. Wiring tests cover invalid/unknown feedback. Suite **155 tests**. Mode presets still visual/preferences only until runtime mapping is wired.
