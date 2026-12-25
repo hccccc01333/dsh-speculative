@@ -4,6 +4,7 @@ import { sha256Text } from './hash.js';
 import { fileDigest as defaultFileDigest } from './version.js';
 import { speculation } from './prefetch.js';
 import { stat as fsStat } from 'node:fs/promises';
+import { performance } from 'node:perf_hooks';
 
 export function definitionFingerprint(definition) {
   return sha256Text(
@@ -180,7 +181,7 @@ export function createReuseService({
         audit({ event: 'hit', kind: 'exact', tool: 'read', ...fileField, verifiedBy });
         if (!speculative && entry.source) {
           try {
-            onHit(entry.source, agentId);
+          onHit(entry.source, agentId, typeof entry.nativeDurationMs === 'number' ? entry.nativeDurationMs : 0);
           } catch {
             // Feedback errors must never change a tool call's outcome.
           }
@@ -202,7 +203,7 @@ export function createReuseService({
         });
         if (!speculative && entry.source) {
           try {
-            onHit(entry.source, agentId);
+          onHit(entry.source, agentId, typeof entry.nativeDurationMs === 'number' ? entry.nativeDurationMs : 0);
           } catch {
             // Feedback errors must never change a tool call's outcome.
           }
@@ -221,9 +222,10 @@ export function createReuseService({
     schemaId,
     agentId,
     result,
-    auditStore = true,
-    source = null,
-    guard = null,
+  auditStore = true,
+  source = null,
+  guard = null,
+  nativeDurationMs = null,
   ) {
     if (!result || result.isError !== false) return false;
     if (result.concludesTurn === true) return false;
@@ -275,10 +277,11 @@ export function createReuseService({
       schemaId,
       argsCanonical: canonicalArgs(args),
       canonicalPath: value.path,
-      version,
-      fsVersion: storedFsVersion,
-      identity,
-      value,
+    version,
+    fsVersion: storedFsVersion,
+    identity,
+    value,
+    ...(typeof nativeDurationMs === 'number' && nativeDurationMs >= 0 ? { nativeDurationMs } : {}),
       source
     });
     if (auditStore) {
@@ -339,12 +342,14 @@ export function createReuseService({
       if (exec.signal?.aborted) return next();
     }
 
+    const nativeStartedAt = performance.now();
     const result = await next();
+    const nativeDurationMs = Math.max(0, performance.now() - nativeStartedAt);
     try {
-      await remember(exec, normalizedArgs, schemaId, agentId, result, !speculative, null, {
-        beforeVersion,
-        beforeStat,
-      });
+    await remember(exec, normalizedArgs, schemaId, agentId, result, !speculative, null, {
+      beforeVersion,
+      beforeStat,
+    }, nativeDurationMs);
     } catch {
       // Cache population must never change a tool call's outcome.
     }

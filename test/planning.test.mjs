@@ -124,3 +124,26 @@ test('planning runtime isolates sessions, ignores stale revisions, aggregates an
   assert.equal(stats.tasks, 0);
   runtime.close();
 });
+
+test('planning runtime links formal tool lifecycle and exposes only sanitized task details', () => {
+  const runtime = createPlanningRuntime();
+  const prepared = runtime.prepare('s1', 1, [candidate('read', { file_path: 'secret-path.txt' })]);
+  assert.ok(prepared);
+  assert.equal(runtime.toolStarted('s1', 'read'), 1);
+  let details = runtime.details();
+  assert.equal(details.length, 1);
+  assert.equal(details[0].toolName, 'read');
+  assert.equal(details[0].status, 'running');
+  assert.equal(Object.hasOwn(details[0], 'args'), false);
+  assert.equal(JSON.stringify(details).includes('secret-path.txt'), false);
+  assert.equal(runtime.toolFinished('s1', 'read', true), 1);
+  details = runtime.details();
+  assert.equal(details[0].status, 'done');
+  assert.equal(runtime.toolStarted('s1', 'read'), 0);
+  assert.ok(runtime.prepare('s1', 2, [candidate('read', { file_path: 'secret-two.txt' })]));
+  assert.equal(runtime.toolStarted('s1', 'read'), 1);
+  assert.equal(runtime.toolFinished('s1', 'read', false), 1);
+  details = runtime.details();
+  assert.equal(details.find((item) => item.revision === 2).status, 'failed');
+  runtime.close();
+});

@@ -14,7 +14,7 @@ This acceptance covers V0.0 only. It does not claim completion of the new plan's
 - Install anchor: `D:\deepseekharness\resources\app\dsh\node_modules\@deepseek-ai\dsh`.
 - Profile: `desktop`.
 - Repository baseline: `D:\Projects\dsh-speculative`, commit `138b94e`, local tag `v1.0.0`, package `@local/dsh-speculative@1.0.0`.
-- Existing suite: 138 tests passing on Node v24.19.0 after V0.1 interaction, V0.2/V0.7 prediction (semantic+trajectory registered, engine candidates drive prefetch), V0.3 planning, V0.4 adapter/scheduler/formal-priority/git-scheduler/V0.4 demo, V0.5 transaction/final-intent/rollback, V0.6 event/parallel-read-prefetch, V0.8 adaptive controller wired, V0.9 diagnostics recorder and 300-scenario catalog foundations.
+- Existing suite: 139 tests passing on Node v24.19.0 after V0.1 interaction, V0.2/V0.7 prediction (semantic+trajectory registered, engine candidates drive prefetch), V0.3 planning, V0.4 adapter/scheduler/formal-priority/git-scheduler/V0.4 demo, V0.5 transaction/final-intent/rollback, V0.6 event/parallel-read-prefetch, V0.8 adaptive controller wired, V0.9 diagnostics recorder and 300-scenario catalog foundations.
 - Live audit evidence: `.state/reuse-audit.jsonl` (gitignored). Snapshot counts: 2546 events before POC-05, remained 2564 after the disable-read wait (in-flight activity had settled), and reached 2568 after re-enable and a real read.
 
 ## Gate checklist

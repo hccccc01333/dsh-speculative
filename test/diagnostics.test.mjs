@@ -4,13 +4,13 @@ import { buildDiagnostics, DiagnosticsRecorder } from '../src/diagnostics.ts';
 
 test('diagnostics snapshot strips raw paths/drafts/session ids and keeps aggregate stats', () => {
   const input = {
-    pluginVersion: '0.8.0-dev',
+    pluginVersion: '0.9.0-dev',
     generatedAt: Date.UTC(2026, 11, 24, 7, 0, 0),
     nodeVersion: 'v24.19.0',
     platform: 'win32',
     arch: 'x64',
     stats: {
-      version: '0.8.0-dev',
+      version: '0.9.0-dev',
       features: { draftEnabled: true, prefetchEnabled: true },
       reuse: { entries: 1, hits: 2 },
       nested: { file: 'C:\\secret\\a.txt', text: 'private draft text', sessionId: 'secret-session', safe: 7 },
@@ -20,7 +20,7 @@ test('diagnostics snapshot strips raw paths/drafts/session ids and keeps aggrega
   const diagnostics = buildDiagnostics(input);
   assert.equal(diagnostics.schemaVersion, 1);
   assert.equal(diagnostics.generatedAt, '2026-12-24T07:00:00.000Z');
-  assert.deepEqual(diagnostics.plugin, { name: '@local/dsh-speculative', version: '0.8.0-dev' });
+  assert.deepEqual(diagnostics.plugin, { name: '@local/dsh-speculative', version: '0.9.0-dev' });
   assert.deepEqual(diagnostics.runtime, { nodeVersion: 'v24.19.0', platform: 'win32', arch: 'x64', dshVersion: 'not-collected' });
   assert.deepEqual(diagnostics.features, { draftEnabled: true, prefetchEnabled: true });
   assert.deepEqual(diagnostics.stats.reuse, { entries: 1, hits: 2 });
@@ -63,7 +63,7 @@ test('diagnostics recorder keeps a bounded redacted event/error trace', () => {
   assert.equal(snapshot.totalErrors, 2);
   const diagnostics = buildDiagnostics({
     stats: {},
-    pluginVersion: '0.8.0-dev',
+    pluginVersion: '0.9.0-dev',
     events: snapshot.events,
     errors: snapshot.errors,
   });

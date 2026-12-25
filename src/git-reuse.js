@@ -4,6 +4,7 @@ import path from 'node:path';
 import { gitHead as defaultGitHead, isInside, planPwshGitLog } from './git-log.js';
 import { sha256Text } from './hash.js';
 import { speculation } from './prefetch.js';
+import { performance } from 'node:perf_hooks';
 
 function pathKey(filePath) {
   const normalized = path.normalize(filePath);
@@ -67,7 +68,7 @@ export function createGitReuseService({
           audit({ event: 'command-hit', plan: planned.plan.key, target });
           if (!speculation.getStore()) {
             try {
-              onHit('git', agentId);
+        onHit('git', agentId, typeof entry.nativeDurationMs === 'number' ? entry.nativeDurationMs : 0);
             } catch {
               // Feedback errors must never change a tool call's outcome.
             }
@@ -86,7 +87,9 @@ export function createGitReuseService({
       // Cache errors must never change a tool call's outcome.
     }
 
+    const nativeStartedAt = performance.now();
     const result = await next();
+    const nativeDurationMs = Math.max(0, performance.now() - nativeStartedAt);
     try {
       if (
         result &&
@@ -122,6 +125,7 @@ export function createGitReuseService({
               canonicalPath: planned.workdir,
               version: after,
               value,
+              nativeDurationMs,
             });
             audit({ event: 'command-store', plan: planned.plan.key, target });
             try {

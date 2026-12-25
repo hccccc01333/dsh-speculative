@@ -33,6 +33,8 @@ export interface SchedulerStats {
   readonly queued: number;
   readonly activeCost: number;
   readonly recent: readonly SchedulerRecentJob[];
+  readonly totalDurationMs: number;
+  readonly durationTotals: Readonly<Record<'completed' | 'failed' | 'timed-out' | 'cancelled' | 'preempted', number>>;
 }
 
 interface QueuedEntry {
@@ -81,6 +83,9 @@ export class AsyncScheduler {
   #idleWaiters: Array<() => void> = [];
   #recent: SchedulerRecentJob[] = [];
   #historyLimit: number;
+  #durationTotals: Record<'completed' | 'failed' | 'timed-out' | 'cancelled' | 'preempted', number> = {
+    completed: 0, failed: 0, 'timed-out': 0, cancelled: 0, preempted: 0,
+  };
   #counters = { submitted: 0, completed: 0, failed: 0, cancelled: 0, timedOut: 0, preempted: 0 };
 
   constructor(options: AsyncSchedulerOptions = {}) {
@@ -213,10 +218,12 @@ export class AsyncScheduler {
         : active.preempting
           ? 'preempted'
           : error !== null ? 'failed' : 'completed';
+    const durationMs = Math.max(0, Date.now() - active.startedAt);
+    this.#durationTotals[outcome] += durationMs;
     this.#recent.push(Object.freeze({
       sequence: active.sequence,
       priority: active.priority,
-      durationMs: Math.max(0, Date.now() - active.startedAt),
+      durationMs,
       outcome,
     }));
     while (this.#recent.length > this.#historyLimit) this.#recent.shift();
@@ -291,6 +298,8 @@ export class AsyncScheduler {
       queued: this.#queue.length,
       activeCost: this.#activeCost(),
       recent: [...this.#recent],
+      totalDurationMs: Object.values(this.#durationTotals).reduce((sum, value) => sum + value, 0),
+      durationTotals: { ...this.#durationTotals },
     };
   }
 }

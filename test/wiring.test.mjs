@@ -92,13 +92,16 @@ test('plugin wires reuse, draft route and read-only prefetch together', async (t
   assert.equal(pre[0].options?.prepend, true);
   assert.equal(approval?.length, 1);
   assert.equal(approval[0].options?.prepend, true);
-  assert.equal(routes.length, 3);
+  assert.equal(routes.length, 4);
   const draftRoute = routes.find((route) => route.path === '/api/speculative/draft');
   const statsRoute = routes.find((route) => route.path === '/api/speculative/stats');
   const diagnosticsRoute = routes.find((route) => route.path === '/api/speculative/diagnostics');
+  const settingsRoute = routes.find((route) => route.path === '/api/speculative/settings');
   assert.ok(draftRoute);
   assert.ok(statsRoute);
   assert.ok(diagnosticsRoute);
+  assert.ok(settingsRoute);
+  assert.deepEqual(settingsRoute.methods, ['GET', 'POST']);
   assert.deepEqual(draftRoute.methods, ['POST']);
   assert.deepEqual(statsRoute.methods, ['GET']);
   assert.deepEqual(diagnosticsRoute.methods, ['GET']);
@@ -167,6 +170,20 @@ test('plugin wires reuse, draft route and read-only prefetch together', async (t
   assert.equal(stats.settings.adaptiveBudget.maxDepth, 3);
   assert.equal(typeof stats.settings.prefetchTimeoutMs, 'number');
   assert.deepEqual(stats.settings.mcpReadOnlyTools, ['mcp.docs.search']);
+  assert.equal(stats.settings.maxSessionTokens, 500000);
+  assert.equal(stats.settings.tokenInputPricePerMillion, 0);
+  const initialSettings = await (await settingsRoute.fetch(new Request('http://localhost/api/speculative/settings'))).json();
+  assert.equal(initialSettings.settings.mode, 'balanced');
+  assert.equal(initialSettings.persisted, false);
+  const savedSettings = await (await settingsRoute.fetch(new Request('http://localhost/api/speculative/settings', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ mode: 'aggressive', backgroundConcurrency: 99, allowNetworkPrediction: true, localLearning: false, ignored: 'x' }),
+  }))).json();
+  assert.equal(savedSettings.settings.mode, 'aggressive');
+  assert.equal(savedSettings.settings.backgroundConcurrency, 8);
+  assert.equal(savedSettings.settings.allowNetworkPrediction, true);
+  assert.equal(savedSettings.settings.localLearning, false);
+  assert.equal(Object.hasOwn(savedSettings.settings, 'ignored'), false);
 
   const streamListeners = listeners.get('agent/assistant-stream');
   assert.ok(streamListeners?.length >= 2);

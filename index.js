@@ -1,4 +1,4 @@
-import { appendFile, mkdir } from 'node:fs/promises';
+import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ReuseStore } from './src/store.js';
@@ -295,6 +295,7 @@ export function apply(ctx, rawConfig) {
       bus: interactionBus,
       revisions: interactionRevisions,
       onToolStarted: (sessionId, toolName, args) => {
+        planningRuntime?.toolStarted?.(sessionId, toolName);
         if (args && trajectoryPredictor && typeof trajectoryPredictor.observeTool === 'function') {
           trajectoryPredictor.observeTool(sessionId, toolName, args);
         } else {
@@ -302,6 +303,7 @@ export function apply(ctx, rawConfig) {
         }
       },
       onToolFinished: (sessionId, toolName, ok) => {
+        planningRuntime?.toolFinished?.(sessionId, toolName, ok);
         predictionRuntime?.recordOutcome(sessionId, toolName, ok);
       }
     })
@@ -396,6 +398,26 @@ export function apply(ctx, rawConfig) {
     outputPricePerMillion: config.tokenOutputPricePerMillion,
     maxSessions: config.maxDraftSessions,
   });
+  const dashboardSettingsPath = config.auditFile.length > 0 ? path.resolve(pluginDir, '.state', 'dashboard-settings.json') : null;
+  let dashboardSettings = { mode: 'balanced', backgroundConcurrency: 2, allowNetworkPrediction: false, allowExtraModelPrediction: false, localLearning: true };
+  const sanitizeDashboardSettings = (value) => {
+    const source = value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+    const mode = ['conservative', 'balanced', 'aggressive'].includes(source.mode) ? source.mode : 'balanced';
+    const conc = Number.isInteger(source.backgroundConcurrency) ? Math.max(1, Math.min(8, source.backgroundConcurrency)) : 2;
+    return {
+      mode,
+      backgroundConcurrency: conc,
+      allowNetworkPrediction: source.allowNetworkPrediction === true,
+      allowExtraModelPrediction: source.allowExtraModelPrediction === true,
+      localLearning: source.localLearning !== false,
+    };
+  };
+  let dashboardSettingsLoaded = Promise.resolve();
+  if (dashboardSettingsPath) {
+    dashboardSettingsLoaded = readFile(dashboardSettingsPath, 'utf8')
+      .then((text) => { dashboardSettings = sanitizeDashboardSettings(JSON.parse(text)); })
+      .catch(() => {});
+  }
   ctx.on('agent/assistant-stream', ({ agent, frame }) => {
     if (!agent?.id || frame?.type !== 'end') return;
     const usage = usageFromFrame(frame);
@@ -424,6 +446,14 @@ export function apply(ctx, rawConfig) {
     predictionRuntime = null;
   }
   const feedback = new FeedbackStore();
+  const performanceStats = { trackedSavedMs: 0, trackedSavedHits: 0 };
+  const trackHit = (source, sessionId, savedMs = 0) => {
+    feedback.noteHit(source, sessionId);
+    if (typeof savedMs === 'number' && savedMs > 0) {
+      performanceStats.trackedSavedMs += savedMs;
+      performanceStats.trackedSavedHits += 1;
+    }
+  };
   let sequencePrefetcher = null;
   let streamPrefetcher = null;
   let gitPrefetcher = null;
@@ -479,7 +509,7 @@ export function apply(ctx, rawConfig) {
     onRead: (agentId, filePath) => {
       history.record(agentId, filePath);
     },
-    onHit: (source, sessionId) => feedback.noteHit(source, sessionId),
+    onHit: (source, sessionId, savedMs) => trackHit(source, sessionId, savedMs),
     onStore: (source, sessionId) => feedback.noteStore(source, sessionId),
     onStale: (sessionId) => handleFailure('file-modified', sessionId)
   });
@@ -650,7 +680,7 @@ export function apply(ctx, rawConfig) {
       audit,
       workingDirectory,
       maxValueChars: config.maxValueChars,
-      onHit: (source, sessionId) => feedback.noteHit(source, sessionId),
+      onHit: (source, sessionId, savedMs) => trackHit(source, sessionId, savedMs),
       onStore: (source, sessionId) => feedback.noteStore(source, sessionId),
       onStale: (sessionId) => handleFailure('file-modified', sessionId)
     });
@@ -1269,7 +1299,13 @@ export function apply(ctx, rawConfig) {
       prediction: predictionRuntime ? predictionRuntime.stats() : null,
       trajectoryShared: sharedTrajectoryGraph.stats(),
       cost: costAccountant.snapshot(),
+      performance: {
+        ...performanceStats,
+        schedulerTotalDurationMs: typeof prefetchScheduler?.stats === 'function' ? prefetchScheduler.stats().totalDurationMs : 0,
+      },
+      dashboardSettings: { ...dashboardSettings },
       planning: planningRuntime.stats(),
+      planningDetails: planningRuntime.details(),
       scheduler: prefetchScheduler ? prefetchScheduler.stats() : null,
       transactions: transactions.stats(),
       feedback: feedback.stats(),
@@ -1285,14 +1321,16 @@ export function apply(ctx, rawConfig) {
           path: '/api/speculative/stats',
           methods: ['GET'],
           requestBody: 'buffered',
-          fetch: async () =>
-            new Response(JSON.stringify(stats()), {
+          fetch: async () => {
+            await dashboardSettingsLoaded;
+            return new Response(JSON.stringify(stats()), {
               status: 200,
               headers: {
                 'content-type': 'application/json; charset=utf-8',
                 'cache-control': 'no-store'
               }
-            })
+            });
+          }
         }),
       'dsh-speculative:stats-route'
     );
@@ -1317,6 +1355,40 @@ export function apply(ctx, rawConfig) {
             })
         }),
       'dsh-speculative:diagnostics-route'
+    );
+  }
+
+  if (connection?.fetch?.register) {
+    ctx.effect(
+      () =>
+        connection.fetch.register({
+          path: '/api/speculative/settings',
+          methods: ['GET', 'POST'],
+          requestBody: 'buffered',
+          fetch: async (request) => {
+            await dashboardSettingsLoaded;
+            if (request.method === 'POST') {
+              let payload = null;
+              try { payload = await request.json(); } catch { payload = null; }
+              if (payload && typeof payload === 'object' && !Array.isArray(payload)) {
+                dashboardSettings = sanitizeDashboardSettings({ ...dashboardSettings, ...payload });
+                if (dashboardSettingsPath) {
+                  try {
+                    await mkdir(path.dirname(dashboardSettingsPath), { recursive: true });
+                    await writeFile(dashboardSettingsPath, `${JSON.stringify(dashboardSettings, null, 2)}\n`, 'utf8');
+                  } catch {
+                    // Persistence failure keeps validated in-memory settings.
+                  }
+                }
+              }
+            }
+            return new Response(JSON.stringify({ settings: dashboardSettings, persisted: Boolean(dashboardSettingsPath) }), {
+              status: 200,
+              headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
+            });
+          },
+        }),
+      'dsh-speculative:settings-route',
     );
   }
 

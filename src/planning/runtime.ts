@@ -12,6 +12,20 @@ export interface PlanningRuntimeOptions {
 
 export interface PlanningRuntime {
   prepare(sessionId: string, revision: number, candidates: readonly PredictionCandidate[]): PlanPrepareResult | null;
+  toolStarted(sessionId: string, toolName: string): number;
+  toolFinished(sessionId: string, toolName: string, ok: boolean): number;
+  details(): ReadonlyArray<{
+    readonly id: string;
+    readonly revision: number;
+    readonly toolName: string;
+    readonly status: TaskStatus;
+    readonly dependencies: readonly string[];
+    readonly confidence: number;
+    readonly riskLevel: number;
+    readonly estimatedLatencyMs: number;
+    readonly estimatedCost: number;
+    readonly requiredSlots: readonly string[];
+  }>;
   clearSession(sessionId: string): void;
   stats(): Readonly<{
     sessions: number;
@@ -60,6 +74,57 @@ export function createPlanningRuntime(options: PlanningRuntimeOptions = {}): Pla
 
     clearSession(sessionId: string): void {
       coordinators.delete(sessionId);
+    },
+
+    toolStarted(sessionId: string, toolName: string): number {
+      const coordinator = coordinators.get(sessionId);
+      if (!coordinator || typeof toolName !== 'string' || toolName.length === 0) return 0;
+      const task = coordinator.graph().all().find((node) => node.toolName === toolName && (node.status === 'ready' || node.status === 'planned'));
+      if (!task) return 0;
+      try {
+        const graph = coordinator.graph();
+        if (task.status === 'planned') graph.transition(task.id, 'ready');
+        graph.transition(task.id, 'running');
+        return 1;
+      } catch {
+        return 0;
+      }
+    },
+
+    toolFinished(sessionId: string, toolName: string, ok: boolean): number {
+      const coordinator = coordinators.get(sessionId);
+      if (!coordinator || typeof toolName !== 'string' || toolName.length === 0) return 0;
+      const task = coordinator.graph().all().find((node) => node.toolName === toolName && node.status === 'running');
+      if (!task) return 0;
+      try {
+        coordinator.graph().transition(task.id, ok === true ? 'done' : 'failed');
+        return 1;
+      } catch {
+        return 0;
+      }
+    },
+
+    details() {
+      const out: Array<{ id: string; revision: number; toolName: string; status: TaskStatus; dependencies: readonly string[]; confidence: number; riskLevel: number; estimatedLatencyMs: number; estimatedCost: number; requiredSlots: readonly string[] }> = [];
+      // Return bounded aggregate task rows (hashed id, tool/status only; no args/paths/session ids).
+      for (const coordinator of coordinators.values()) {
+        for (const node of coordinator.graph().all()) {
+          if (out.length >= 64) break;
+          out.push({
+            id: node.id,
+            revision: node.revision,
+            toolName: node.toolName,
+            status: node.status,
+            dependencies: [...node.dependencies],
+            confidence: node.confidence,
+            riskLevel: node.riskLevel,
+            estimatedLatencyMs: node.estimatedLatencyMs,
+            estimatedCost: node.estimatedCost,
+            requiredSlots: [...node.requiredSlots],
+          });
+        }
+      }
+      return out;
     },
 
     stats() {

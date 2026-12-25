@@ -1,6 +1,17 @@
 # Changelog
 
-This changelog covers the current 0.8.0-dev V0.8 adaptive/cost line and the earlier 0.1.0-dev–0.7.0-dev development baselines plus the 0.2.0 preview/prototype history.
+This changelog covers the current 0.9.0-dev V0.9 UI/productization line and the earlier 0.1.0-dev–0.8.0-dev development baselines plus the 0.2.0 preview/prototype history.
+
+## 0.9.0-dev — V0.9 UI/productization (unreleased)
+
+### V0.9 completion in this version
+
+- AsyncScheduler.stats() cumulative totalDurationMs + per-outcome durationTotals; index stats.performance.schedulerTotalDurationMs/trackedSavedMs/trackedSavedHits. Read/git reuse measure native call duration for formal-native stored entries (nativeDurationMs) and add on hit; prefetched entries excluded → conservative tracked saved ms, not total speedup.
+- Dashboard: cumulative cards Tracked saved ms / Scheduler work ms; Recent scheduler duration chart (ms, latest 8) horizontal bar chart; sanitized Task details table (latest 12).
+- PlanningRuntime.details() bounded 64 sanitized task rows (id/tool/status/rev/deps/estimates/slots, no args/paths/session ids); toolStarted/toolFinished link formal lifecycle ready/planned→running→done/failed; index observer calls them; stats.planningDetails; planning test verifies lifecycle and no secret path.
+- GET/POST /api/speculative/settings: allowlist mode/concurrency1..8/booleans, unknown keys dropped/clamped, returns settings + persisted flag; writes plugin .state/dashboard-settings.json when auditFile configured else memory. Dashboard Settings prototype initializes saved values and Save button calls POST. Wiring test validates GET/POST; file-backed path not separately exercised.
+- Honest limit: live desktop/browser click/copy/download and long real-session diagnostics export NOT performed; CUA capabilities checked only (Windows background window; systemInput false, browser false), the user's active DSH conversation was not driven. File-backed settings persistence not exercised in configured isolated test. Recorded as V1.0 release-gate evidence.
+- Tests: added planning lifecycle/detail test; fixed v04 polling race (wait nativeGreps>=1, staged>=3, scheduler idle); full suite **139/139 pass**. Package bumped **0.8.0-dev → 0.9.0-dev**; V1.0 remains NO-GO/unreleased. No dev tags.
 
 ## 0.8.0-dev — V0.8 adaptive/cost (unreleased)
 

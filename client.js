@@ -318,11 +318,12 @@ window.__ModuleLoader__.load({
     }
 
     function SettingsPrototype(props) {
-      const [mode, setMode] = React.useState('balanced');
-      const [concurrency, setConcurrency] = React.useState(2);
-      const [network, setNetwork] = React.useState(false);
-      const [extraModel, setExtraModel] = React.useState(false);
-      const [localLearning, setLocalLearning] = React.useState(true);
+      const saved = props && props.savedSettings && typeof props.savedSettings === 'object' ? props.savedSettings : {};
+      const [mode, setMode] = React.useState(saved.mode || 'balanced');
+      const [concurrency, setConcurrency] = React.useState(saved.backgroundConcurrency || 2);
+      const [network, setNetwork] = React.useState(saved.allowNetworkPrediction === true);
+      const [extraModel, setExtraModel] = React.useState(saved.allowExtraModelPrediction === true);
+      const [localLearning, setLocalLearning] = React.useState(saved.localLearning !== false);
       const [status, setStatus] = React.useState('');
       const current = props && typeof props.settings === 'object' && props.settings !== null ? props.settings : {};
       const config = {
@@ -345,6 +346,24 @@ window.__ModuleLoader__.load({
           }
         } catch {
           setStatus('Copy unavailable');
+        }
+      };
+      const save = () => {
+        try {
+          fetch('/api/speculative/settings', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({
+              mode,
+              backgroundConcurrency: concurrency,
+              allowNetworkPrediction: network,
+              allowExtraModelPrediction: extraModel,
+              localLearning,
+            }),
+          }).then((response) => response.json()).then((result) => setStatus(result.persisted ? 'Saved to dashboard settings' : 'Saved in memory'))
+            .catch(() => setStatus('Save unavailable'));
+        } catch {
+          setStatus('Save unavailable');
         }
       };
       const option = (label, active, onClick, key) =>
@@ -399,6 +418,7 @@ window.__ModuleLoader__.load({
         ),
         React.createElement('pre', { style: { margin: 0, padding: '10px', overflow: 'auto', border: `1px solid ${COLORS.border}`, borderRadius: '6px', fontSize: '11px', background: COLORS.surface } }, json),
         React.createElement('div', { style: { display: 'flex', gap: '8px', alignItems: 'center' } },
+          React.createElement('button', { type: 'button', onClick: save, style: { padding: '4px 10px', borderRadius: '6px', border: `1px solid ${COLORS.accent}`, background: COLORS.surface, color: COLORS.text, cursor: 'pointer', fontSize: '12px' } }, 'Save prototype settings'),
           React.createElement('button', { type: 'button', onClick: copy, style: { padding: '4px 10px', borderRadius: '6px', border: `1px solid ${COLORS.border}`, background: COLORS.surface, color: COLORS.text, cursor: 'pointer', fontSize: '12px' } }, 'Copy JSON'),
           React.createElement('span', { style: { color: COLORS.muted, fontSize: '12px' } }, status),
         ),
@@ -468,6 +488,8 @@ window.__ModuleLoader__.load({
         metricCard('Prefetched results', prefetched, 'prefetched'),
         metricCard('Stale drops', staleDrops, 'stale'),
         metricCard('Active jobs', activeJobs, 'active'),
+        metricCard('Tracked saved ms', numberText(objectOf(stats.performance).trackedSavedMs), 'saved'),
+        metricCard('Scheduler work ms', numberText(objectOf(stats.scheduler).totalDurationMs), 'work'),
       ];
 
       const reuseHeaders = ['Cache', 'Entries', 'Lookups', 'Exact hits', 'Range hits', 'Misses', 'Stores', 'Stale drops'];
@@ -559,6 +581,39 @@ window.__ModuleLoader__.load({
         ];
       });
       if (recentRows.length === 0) recentRows.push(['—', '—', '—', 'No completed jobs yet']);
+      const maxRecentDuration = Math.max(1, ...recentJobs.map((job) => Number(objectOf(job).durationMs) || 0));
+      const durationChart = React.createElement(
+        'div',
+        { 'aria-label': 'Recent scheduler duration chart', style: { border: `1px solid ${COLORS.border}`, borderRadius: '8px', padding: '12px', display: 'flex', flexDirection: 'column', gap: '4px' } },
+        React.createElement('h3', { style: { margin: 0, fontSize: '14px', fontWeight: 600 } }, 'Recent scheduler duration chart (ms, latest 8)'),
+        ...(recentJobs.length === 0
+          ? [React.createElement('div', { key: 'empty', style: { color: COLORS.muted, fontSize: '12px' } }, 'No duration samples yet')]
+          : recentJobs.map((job, index) => {
+              const entry = objectOf(job);
+              const duration = Number(entry.durationMs) || 0;
+              const width = Math.max(2, Math.min(100, Math.round((duration / maxRecentDuration) * 100)));
+              return React.createElement(
+                'div',
+                { key: `bar-${index}`, style: { display: 'flex', alignItems: 'center', gap: '8px', fontSize: '11px' } },
+                React.createElement('span', { style: { width: '92px', color: COLORS.muted } }, `#${countOf(entry.sequence)} ${String(entry.priority ?? '')}`),
+                React.createElement('div', { style: { flex: 1, background: COLORS.surface, borderRadius: '3px', overflow: 'hidden' } },
+                  React.createElement('div', { style: { width: `${width}%`, height: '10px', background: COLORS.accent } })),
+                React.createElement('span', { style: { width: '118px', textAlign: 'right' } }, `${numberText(duration)} ms · ${String(entry.outcome ?? '')}`),
+              );
+            })),
+      );
+      const taskDetails = Array.isArray(stats.planningDetails) ? stats.planningDetails.slice(-12).reverse() : [];
+      const taskRows = taskDetails.map((task) => {
+        const entry = objectOf(task);
+        return [
+          String(entry.id ?? '').slice(0, 16),
+          String(entry.toolName ?? ''),
+          String(entry.status ?? ''),
+          String(countOf(entry.revision)),
+          numberText(entry.estimatedLatencyMs),
+        ];
+      });
+      if (taskRows.length === 0) taskRows.push(['—', '—', 'No tasks prepared yet', '—', '—']);
 
       return React.createElement(
         'section',
@@ -571,7 +626,9 @@ window.__ModuleLoader__.load({
         tableBlock('Prediction & adaptive control', ['Metric', 'Value'], predictionRows, 'prediction'),
         tableBlock('Planning, scheduler & transactions', ['Metric', 'Value'], runtimeRows, 'runtime'),
         tableBlock('Recent scheduler jobs', ['Seq', 'Priority', 'Duration', 'Outcome'], recentRows, 'recent-jobs'),
-        React.createElement(SettingsPrototype, { key: 'settings-prototype', settings: objectOf(stats.settings) }),
+        durationChart,
+        tableBlock('Task details (sanitized)', ['Task', 'Tool', 'Status', 'Rev', 'Est. ms'], taskRows, 'task-details'),
+        React.createElement(SettingsPrototype, { key: 'settings-prototype', settings: objectOf(stats.settings), savedSettings: objectOf(stats.dashboardSettings) }),
         React.createElement(
           'div',
           { style: { display: 'flex', flexDirection: 'column', gap: '8px', color: COLORS.muted, fontSize: '12px' } },

@@ -245,7 +245,7 @@ test('V0.4 demo: unsent draft prefetches a read through the scheduler; formal re
   let thirdStats;
   while (Date.now() - thirdStarted < 2000) {
     thirdStats = await (await statsRoute.fetch(new Request('http://localhost/api/speculative/stats'))).json();
-    if (nativeGreps >= 1 && thirdStats.scheduler.active === 0 && thirdStats.scheduler.queued === 0) break;
+    if (nativeGreps >= 1 && thirdStats.transactions.staged >= 3 && thirdStats.scheduler.active === 0 && thirdStats.scheduler.queued === 0) break;
     await sleep(10);
   }
   assert.equal(nativeGreps, 1, 'grep candidate should execute exactly once under speculation');
