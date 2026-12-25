@@ -111,7 +111,7 @@ test('status and dashboard components render aggregate stats with a stub React',
   };
 
   const status = registrations.find(({ options }) => options.id === 'dsh-speculative-status');
-  assert.equal(textOf(status.component()), 'Speculative - reuse 3 - prefetched 2');
+  assert.equal(textOf(status.component()), ' Speculative · Reused 3 results');
 
   const dashboard = registrations.find(({ options }) => options.id === 'dsh-speculative-dashboard');
   const text = textOf(dashboard.component());
@@ -233,15 +233,17 @@ test('proactive hints stay session-scoped and report event lifecycle without pre
       throw new Error('render did not settle');
     };
     const buttonsOf = (node) => !node ? [] : typeof node !== 'object' ? [] : node.type === 'button' ? [node] : (node.children || []).flatMap(buttonsOf);
+    const textOf = (node) => !node ? '' : typeof node !== 'object' ? String(node) : Array.isArray(node) ? node.map(textOf).join(' ') : (node.type === 'button' || node.type === 'span' || node.type === 'section' || node.type === 'div' ? textOf(node.children || []) : '');
     const propsFor = (sessionId, inputState, inputActions) => ({ sessionId, useInput: (selector) => selector(inputState), inputActions });
     let drafted = null;
     const input = { draft: '', phase: 'plain' };
     let active = await render(propsFor('s1', input, { setDraft: (text) => { drafted = text; } }));
     let buttons = buttonsOf(active);
-    assert.ok(buttons.some((b) => b.children.includes('继续创作德雷尔与奥古斯特的决战')));
-    assert.equal(buttons.some((b) => b.children.includes('低置信度建议')), false);
+    assert.ok(textOf(active).includes('Next steps'), 'redesigned suggestion card has a clear heading');
+    assert.ok(buttons.some((b) => textOf(b).includes('继续创作德雷尔与奥古斯特的决战')));
+    assert.equal(buttons.some((b) => textOf(b).includes('低置信度建议')), false);
     assert.equal(buttons.some((b) => b.props['aria-label'] === 'Dismiss suggestions'), true);
-    buttons.find((b) => b.children.includes('继续创作德雷尔与奥古斯特的决战')).props.onClick();
+    buttons.find((b) => textOf(b).includes('继续创作德雷尔与奥古斯特的决战')).props.onClick();
     assert.equal(drafted, '继续创作德雷尔与奥古斯特的决战');
     assert.deepEqual(events.map((e) => e.event), ['displayed', 'clicked', 'inserted']);
     assert.equal(events.some((e) => e.outcome === 'accepted'), false, 'click/insert must not submit accepted outcome');
@@ -257,15 +259,15 @@ test('proactive hints stay session-scoped and report event lifecycle without pre
     input.phase = 'plain'; input.draft = '';
     const switched = await render(propsFor('s2', input, { setDraft: (text) => { drafted = text; } }));
     buttons = buttonsOf(switched);
-    assert.equal(buttons.some((b) => b.children.includes('继续创作德雷尔与奥古斯特的决战')), false, 'session A suggestion must not leak into session B');
-    const codeButton = buttons.find((b) => b.children.some((child) => typeof child === 'string' && child.includes('检查 regionReuse 关闭后的回退行为')));
+    assert.equal(buttons.some((b) => textOf(b).includes('继续创作德雷尔与奥古斯特的决战')), false, 'session A suggestion must not leak into session B');
+    const codeButton = buttons.find((b) => textOf(b).includes('检查 regionReuse 关闭后的回退行为'));
     assert.ok(codeButton);
-    assert.ok(codeButton.children.some((child) => typeof child === 'string' && child.includes('Prepared 2/2')), 'progress comes from real plan task states');
+    assert.ok(textOf(codeButton).includes('Prepared 2/2'), 'progress comes from real plan task states');
 
     events.length = 0;
     const noHostActions = await render(propsFor('s2', input, {}));
     buttons = buttonsOf(noHostActions);
-    buttons.find((b) => b.children.some((child) => typeof child === 'string' && child.includes('检查 regionReuse 关闭后的回退行为'))).props.onClick();
+    buttons.find((b) => textOf(b).includes('检查 regionReuse 关闭后的回退行为')).props.onClick();
     const before = drafted;
     assert.deepEqual(events.map((e) => e.event), ['clicked', 'failed'], 'host without setDraft must not report inserted/accepted');
     assert.equal(drafted, before);

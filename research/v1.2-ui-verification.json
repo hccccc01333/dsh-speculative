@@ -19,11 +19,11 @@
   ],
   "observed": {
     "suggestionTexts": [
-      "检查“解释一下这个项目的报错原因，只说明思路即可，不要调用工具”对应的测试与验收方式 · Preparing 0/1",
-      "围绕“解释一下这个项目的报错原因，只说明思路即可，不要调用工具”整理修改或修复方案 · Preparing 0/1",
-      "查看相关文件与调用关系 · Context ready"
+      "检查 prefetch.js 的相关测试与边界行为 · Preparing 0/1",
+      "整理 prefetch.js 的修改或修复方案 · Preparing 0/1",
+      "查看 prefetch.js 的相关文件与调用关系 · Preparing 0/1"
     ],
-    "composerAfterClick": "检查“解释一下这个项目的报错原因，只说明思路即可，不要调用工具”对应的测试与验收方式",
+    "composerAfterClick": "检查 prefetch.js 的相关测试与边界行为",
     "autoSent": false,
     "transcriptUnchangedByClick": true,
     "feedbackStats": {
@@ -35,6 +35,7 @@
     },
     "readiness": "Suggestions showed Preparing 0/1 and Context ready from real plan task states; no prepared claim appeared for a task without stored evidence."
   },
-  "visualReview": "At 1576x908 viewport: light theme rendered clearly; composer, status and suggestion pills did not overlap; draft fill placed the exact suggestion text in the editable composer with active send button; no automatic send occurred. Suggestion pills are compact 12px text near the composer dock; long goal-derived wording can be verbose (functional but could be shortened later). Dark theme not re-captured in this run.",
-  "screenshots": "Captured temporary local screenshots for inspection only and deleted them after review per operator instruction. No screenshots committed or retained."
+  "visualReview": "Redesigned light-theme card reviewed in isolated own DSH at 1576x908: themed rounded suggestion panel with ✦ Next steps header and dismiss control; three short two-line suggestion chips (title + real progress state); compact status pill \"Speculative · Prepared 1 resource\" hides noise when counters are zero; composer remains unobscured, filled draft is clearly readable and not auto-sent. Dark theme not re-captured.",
+  "screenshots": "Sanitized center-column crops are retained as public README showcase assets; raw full-window captures were deleted after cropping per operator instruction.",
+  "redesignVerifiedAt": "2026-12-25T23:50:00+08:00"
 }

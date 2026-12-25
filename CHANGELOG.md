@@ -39,6 +39,8 @@ This changelog covers the current 0.9.0-dev V0.9 UI/productization line and the 
 
 ## 1.2.0 — from predicted needs to prepared work (2026-12-25)
 
+- UI polish after real visual feedback: composer-dock suggestions are now a compact themed card (`✦ Next steps`) with a clear header, close affordance, stacked title/progress chips and responsive wrapping instead of dense inline text. Status is a subtle pill that hides when all counters are zero; zero-noise labels show only meaningful `Reused n` / `Prepared n resource(s)` / `Preparing resources`. File-scoped proposal wording shortened to `整理 prefetch.js 的修改或修复方案`. Re-captured sanitized showcase screenshots from isolated DSH.
+
 - Dashboard/UX hardening: Current predictions aggregate now shows preparation plans/tasks/shared count/completed evidence/metadata/refs; suggestions dismissal resets on session switch so one conversation cannot silently hide another; new validated `POST /api/speculative/prepare/cancel` cancels one active preparation task by session-scoped id; canceled/expired tasks cannot be revived by late evidence. Client test harness covers session switch; 1 new test; suite **166 tests**.
 
 - Evidence preparation metadata: `extractEvidenceMetadata` derives bounded document heading index, paper section index, code symbol index, or CSV/TSV field schema from stored read results without keeping raw content; EvidencePool stores these as metadata references; planner requirement types distinguish document-index/structured-metadata; `findEvidence` exposes summaries only for tests/API. Test verifies bounded metadata and absence of raw body. Suite **165 tests**.

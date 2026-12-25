@@ -263,69 +263,93 @@ window.__ModuleLoader__.load({
       React.useEffect(() => {
         for (const item of suggestions) postSuggestionEvent(sessionId, String(item.id || ''), 'displayed');
       }, [sessionId, suggestions.map((item) => item.id).join('|')]);
-      if (!summary && suggestions.length === 0) return null;
-      const children = [];
+      const statusParts = [];
       if (summary) {
+        if (summary.hits > 0) statusParts.push(`Reused ${summary.hits} result${summary.hits === 1 ? '' : 's'}`);
+        if (summary.ready > 0) statusParts.push(`Prepared ${summary.ready} resource${summary.ready === 1 ? '' : 's'}`);
+        else if (summary.prefetched > 0 && summary.hits === 0) statusParts.push('Preparing resources');
+      }
+      if (statusParts.length === 0 && suggestions.length === 0) return null;
+      const children = [];
+      if (statusParts.length > 0) {
         children.push(React.createElement(
-          'span',
-          { key: 'status', role: 'status', 'aria-live': 'polite', 'aria-atomic': 'true', style: { color: 'inherit', opacity: 0.65, fontSize: '12px', lineHeight: 1.4, userSelect: 'none', whiteSpace: 'nowrap' } },
-          `Speculative - reuse ${summary.hits} - prefetched ${summary.prefetched}` + (summary.ready > 0 ? ` - prepared ${summary.ready}` : ''),
+          'div', { key: 'status-row', style: { display: 'flex', justifyContent: 'flex-start' } },
+          React.createElement(
+            'span',
+            { role: 'status', 'aria-live': 'polite', 'aria-atomic': 'true', style: { display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '2px 9px', borderRadius: '999px', border: `1px solid ${COLORS.border}`, background: COLORS.surface, color: COLORS.muted, fontSize: '11px', lineHeight: 1.6, userSelect: 'none', whiteSpace: 'nowrap' } },
+            React.createElement('span', { style: { width: '6px', height: '6px', borderRadius: '50%', background: COLORS.accent, display: 'inline-block' } }),
+            `Speculative · ${statusParts.join(' · ')}`,
+          ),
         ));
       }
       if (suggestions.length > 0) {
         children.push(React.createElement(
-          'div',
-          { key: 'suggestions', style: { display: 'inline-flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', pointerEvents: 'auto' } },
-          React.createElement('span', { style: { fontSize: '12px', opacity: 0.75 } }, 'You might need next:'),
-          suggestions.map((item, index) => {
-            const plan = (Array.isArray(currentIntentState.plans) ? currentIntentState.plans : []).find((candidate) => candidate && candidate.intentId === item.id);
-            const planTasks = plan && Array.isArray(plan.tasks) ? plan.tasks : [];
-            const readyCount = planTasks.filter((task) => task && task.status === 'ready').length;
-            let progressLabel = '';
-            if (plan) {
-              if (planTasks.length > 0) {
-                if (readyCount === planTasks.length && plan.status === 'ready') progressLabel = `Prepared ${readyCount}/${planTasks.length}`;
-                else if (plan.status === 'preparing' || readyCount > 0) progressLabel = `Preparing ${readyCount}/${planTasks.length}`;
-              } else if (plan.status === 'ready') progressLabel = 'Context ready';
-            }
-            return React.createElement('button', {
-            key: item.id || `suggestion-${index}`,
-            type: 'button',
-            title: `Source: ${Array.isArray(item.source) ? item.source.join(', ') : 'local'}${plan ? ` · plan ${plan.status}` : ''}`,
-            onClick: () => {
-              const intentId = String(item.id || '');
-              postSuggestionEvent(sessionId, intentId, 'clicked');
-              let inserted = false;
-              try {
-                if (props && props.inputActions && typeof props.inputActions.setDraft === 'function') {
-                  props.inputActions.setDraft(item.description);
-                  inserted = true;
-                }
-              } catch {
-                inserted = false;
+          'section',
+          { key: 'suggestions', 'aria-label': 'Next-step suggestions', style: { display: 'flex', flexDirection: 'column', gap: '10px', padding: '12px 14px', borderRadius: '16px', border: `1px solid ${COLORS.border}`, background: COLORS.surface, boxShadow: '0 6px 20px rgba(15, 23, 42, 0.08)', pointerEvents: 'auto' } },
+          React.createElement(
+            'div',
+            { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' } },
+            React.createElement('div', { style: { display: 'inline-flex', alignItems: 'center', gap: '7px', fontSize: '12px', fontWeight: 600, color: COLORS.text, letterSpacing: '0.01em' } },
+              React.createElement('span', { style: { color: COLORS.accent, fontSize: '14px', lineHeight: 1 } }, '✦'),
+              'Next steps',
+            ),
+            React.createElement('button', {
+              key: 'dismiss', type: 'button', title: 'Hide suggestions for now', 'aria-label': 'Dismiss suggestions',
+              onClick: () => {
+                if (suggestions[0]) postSuggestionEvent(sessionId, String(suggestions[0].id || ''), 'dismissed');
+                insertionRef.current = null;
+                setDismissed(true);
+              },
+              style: { width: '24px', height: '24px', padding: 0, borderRadius: '7px', border: 'none', background: 'transparent', color: COLORS.muted, cursor: 'pointer', fontSize: '16px', lineHeight: '22px' },
+            }, '×'),
+          ),
+          React.createElement(
+            'div',
+            { style: { display: 'flex', alignItems: 'stretch', gap: '8px', flexWrap: 'wrap' } },
+            suggestions.map((item, index) => {
+              const plan = (Array.isArray(currentIntentState.plans) ? currentIntentState.plans : []).find((candidate) => candidate && candidate.intentId === item.id);
+              const planTasks = plan && Array.isArray(plan.tasks) ? plan.tasks : [];
+              const readyCount = planTasks.filter((task) => task && task.status === 'ready').length;
+              let progressLabel = '';
+              if (plan) {
+                if (planTasks.length > 0) {
+                  if (readyCount === planTasks.length && plan.status === 'ready') progressLabel = `Prepared ${readyCount}/${planTasks.length}`;
+                  else if (plan.status === 'preparing' || readyCount > 0) progressLabel = `Preparing ${readyCount}/${planTasks.length}`;
+                } else if (plan.status === 'ready') progressLabel = 'Context ready';
               }
-              if (inserted) {
-                postSuggestionEvent(sessionId, intentId, 'inserted');
-                insertionRef.current = { sessionId, intentId, text: item.description, edited: false };
-              } else {
-                postSuggestionEvent(sessionId, intentId, 'failed');
-              }
-            },
-            style: { fontSize: '12px', padding: '2px 8px', borderRadius: '999px', border: `1px solid ${COLORS.border}`, background: COLORS.surface, color: COLORS.text, cursor: 'pointer' },
-          }, item.description + (progressLabel ? ` · ${progressLabel}` : ''));
-          }),
-          React.createElement('button', {
-            key: 'dismiss', type: 'button', title: 'Hide suggestions for now', 'aria-label': 'Dismiss suggestions',
-            onClick: () => {
-              if (suggestions[0]) postSuggestionEvent(sessionId, String(suggestions[0].id || ''), 'dismissed');
-              insertionRef.current = null;
-              setDismissed(true);
-            },
-            style: { fontSize: '12px', border: 'none', background: 'transparent', color: COLORS.muted, cursor: 'pointer' },
-          }, 'x'),
+              const ready = progressLabel === 'Context ready' || progressLabel.startsWith('Prepared');
+              return React.createElement('button', {
+                key: item.id || `suggestion-${index}`,
+                type: 'button',
+                title: `Source: ${Array.isArray(item.source) ? item.source.join(', ') : 'local'}${plan ? ` · plan ${plan.status}` : ''}`,
+                onClick: () => {
+                  const intentId = String(item.id || '');
+                  postSuggestionEvent(sessionId, intentId, 'clicked');
+                  let inserted = false;
+                  try {
+                    if (props && props.inputActions && typeof props.inputActions.setDraft === 'function') {
+                      props.inputActions.setDraft(item.description);
+                      inserted = true;
+                    }
+                  } catch {
+                    inserted = false;
+                  }
+                  if (inserted) {
+                    postSuggestionEvent(sessionId, intentId, 'inserted');
+                    insertionRef.current = { sessionId, intentId, text: item.description, edited: false };
+                  } else {
+                    postSuggestionEvent(sessionId, intentId, 'failed');
+                  }
+                },
+                style: { display: 'inline-flex', flexDirection: 'column', alignItems: 'flex-start', justifyContent: 'center', gap: '3px', padding: '8px 11px', borderRadius: '10px', border: `1px solid ${COLORS.border}`, background: COLORS.surface, color: COLORS.text, cursor: 'pointer', textAlign: 'left', fontFamily: 'inherit' },
+              },
+              React.createElement('span', { style: { fontSize: '13px', fontWeight: 500, color: COLORS.text, lineHeight: 1.35 } }, item.description),
+              progressLabel ? React.createElement('span', { style: { display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '11px', color: ready ? COLORS.accent : COLORS.muted, lineHeight: 1.3 } }, progressLabel) : null);
+            }),
+          ),
         ));
       }
-      return React.createElement('div', { role: 'group', style: { display: 'inline-flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', pointerEvents: 'none' } }, ...children);
+      return React.createElement('div', { role: 'group', style: { display: 'flex', flexDirection: 'column', alignItems: 'stretch', gap: '8px', width: '100%', maxWidth: '860px', margin: '0 auto', padding: '0 12px', boxSizing: 'border-box', pointerEvents: 'none' } }, ...children);
     }
 
     function tableBlock(title, headers, rows, key) {

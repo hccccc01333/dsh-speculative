@@ -114,6 +114,7 @@ function contextualDescription(template: { type: string; description: string }, 
       if (files.length > 0) return `检查 ${base(files[0])} 的相关测试与边界行为`.slice(0, 80);
       return `检查“${goal}”对应的测试与验收方式`.slice(0, 80);
     case 'propose-fix':
+      if (files.length > 0) return `整理 ${base(files[0])} 的修改或修复方案`.slice(0, 80);
       return `围绕“${goal}”整理修改或修复方案`.slice(0, 80);
     case 'inspect-related-files':
       if (files.length > 0) return `查看 ${base(files[0])} 的相关文件与调用关系`.slice(0, 80);
