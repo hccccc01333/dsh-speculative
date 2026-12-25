@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "kind": "v1-product-release-evidence-gate",
-  "generatedAt": "2026-12-25T12:08:40.322Z",
+  "generatedAt": "2026-12-25T12:09:29.261Z",
   "packageVersion": "1.1.0",
   "ready": true,
   "decision": "GO",

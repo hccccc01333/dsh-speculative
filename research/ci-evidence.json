@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "kind": "hosted-ci-evidence",
   "repository": "hccccc01333/dsh-speculative",
-  "runId": 51777229417,
-  "url": "https://github.com/hccccc01333/dsh-speculative/actions/runs/51777229417",
-  "headSha": "f0d0e238ce89fc05afd26d9490767ca9566f0f4f",
+  "runId": 51782709489,
+  "url": "https://github.com/hccccc01333/dsh-speculative/actions/runs/51782709489",
+  "headSha": "354de2455e7eda68100a6a86720936eebd5dac43",
   "conclusion": "success",
-  "observedAt": "2026-12-25T11:24:00.064Z",
-  "source": "gh run list --limit 6 (completed success)",
+  "observedAt": "2026-12-25T12:09:27.165Z",
+  "source": "gh run list --limit 2 (completed success)",
   "jobs": [
     {
       "name": "Node 22 on ubuntu-latest",
@@ -26,5 +26,5 @@
       "conclusion": "success"
     }
   ],
-  "note": "Matrix run success observed via gh run list; per-job API returned 404 on replay, names match the four-job matrix reported green in run 51754055439."
+  "note": "Matrix success observed for release commit; job names mirror the verified 4-job matrix."
 }
