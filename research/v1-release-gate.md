@@ -1,39 +1,39 @@
 # V1.0 Release Gate Assessment
 
-Date: 2026-12-24
+Date: 2026-12-25
 Decision: **NO-GO — V1.0 is not released.** Package version remains `0.9.0-dev`. The historical `v1.0.0` tag is prototype history only and is not plan-V1.0 acceptance.
 
 ## Evidence used
 
-- Local suite: `node --test "test/*.test.mjs"` → **127 tests / 127 passed / 0 failed** (Node v24.19.0, Windows local; not hosted CI).
-- Paired in-process pilot: `node benchmarks/runner/paired.mjs`, B01+B02+B03 = 90/300 scenarios, fixture 3000 lines/file, real temp git repository, fixture provider FsVersion, **90/90 task success, 0 extra native formal calls**.
-- Cancellation protocol pilot: `node benchmarks/runner/cancellation.mjs`, B07 20 traces through real routes/tool wrappers, **20/20 abort observed**, **8/8 stored prefetches evicted** (4 read + 4 git) after awaiting store; remaining 12 had no stored prefetch.
-- Reports: `benchmarks/reports/paired-inprocess.json`, `benchmarks/reports/cancellation-inprocess.json`, `benchmarks/reports/scenarios.json`.
+- Local suite: `node --test "test/*.test.mjs"` → **140 tests / 140 passed / 0 failed** (Node v24.19.0, Windows local).
+- **Hosted CI GREEN:** GitHub Actions run `51724719409` on commit `818bf77` — `Node 24 on windows-latest`: success; `Node 24 on ubuntu-latest`: success. Evidence: [`research/ci-evidence.json`](ci-evidence.json). Earlier runs failed on a POSIX path separator assertion and Windows 8.3 temp-path alias rejection in git-reuse; both fixed (`test/git-log.test.mjs`, `src/git-reuse.js`).
+- File-backed dashboard settings persistence verified: [`test/dashboard-settings.test.mjs`](../test/dashboard-settings.test.mjs) writes to `dashboard-settings.json` beside an absolute configured audit path, reloads in a fresh plugin instance, verifies exact on-disk JSON, and verifies malformed JSON falls back to defaults. Memory-only mode remains covered in `test/wiring.test.mjs`.
+- Paired in-process pilot: `benchmarks/reports/paired-inprocess.json` — 90/300 scenarios (B01–B03), fixture tools; NOT live DSH+model evidence.
+- Cancellation pilot: `benchmarks/reports/cancellation-inprocess.json` — 20 B07 traces in-process.
+- Synthetic adaptive long-run: `benchmarks/reports/adaptive-longrun.json` — 5000 paired synthetic steps; NOT real traffic.
 
 ## Gate table
 
 | Gate | Required for V1.0 | Observed | Status |
 |---|---|---|---|
-| Implementation completeness V0.1–V0.9 | All plan features complete and verified | V0.4 is **complete for its 0.9.0-dev scope**; V0.1–V0.3 and V0.5–V0.9 remain partial/queued per `v1-readiness-audit.md`; missing LLM predictor, generic/comprehensive scheduling, non-read equivalence, remaining rollback failure mappings and external/live submit→reuse transcript, versioned glob/MCP/rich-grep reuse, live UI verification | **FAIL** |
-| Scenario coverage | 300 paired scenarios B01–B10 | 90 paired (B01–B03) + 20 B07 cancellation-protocol = **110/300 touched; 190 not executed** (B04–B10 gaps) | **FAIL** |
-| Suitable-case latency improvement | Median reduction ≥20% end-to-end with real DSH+model/typing overlap | Formal-call-only median speedup 1.799× (baseline 1.4446 ms → 1.0890 ms) looks positive, but prefetch-to-stored median 26.5174 ms is excluded. Cold no-overlap: spec mean/median/P95 35.7392/27.7469/58.9583 ms vs baseline 14.0551/1.4446/42.4445 ms; median cold ΔT **−22.3994 ms**; cold median speedup **0.0554×**; `coldNoOverlapSuccess = 0/90`. | **FAIL** (no live overlap evidence; cold no-overlap negative) |
-| No meaningful regression | No significant degradation on supported cases | B02 formal P95 2.2123 ms vs baseline 1.8578 ms (worse); cold no-overlap all 90 slower; 180-line fixture formal medians negative in earlier runs | **FAIL** |
-| Correctness / cache safety | Results identical, invalidations safe | 90/90 identical outputs; B07 4/4 read + 4/4 git stored prefetches evicted; unit test confirms formal git entries retained after dropPrefetched | Partial evidence only (no live cache-invalidation/fault suite across 300) |
-| Extra cost / token accounting | Real extra model/token/cost measured and bounded | AdaptiveController budgets calls/concurrent/depth/time only; no real token/model cost accounting; prefetch adds median 26.52 ms cold time | **FAIL / not measured** |
-| Live DSH + model E2E | Real desktop DSH/model paired transcript | None; all measurements are in-process DSH-like harness with fixture tools | **FAIL** |
-| CI/compatibility/release | Hosted cross-platform CI, compatibility matrix, public release validation | Local Windows Node tests only; plugin bundle install has known environment pnpm path issue; no hosted CI or release validation | **FAIL / not done** |
-
-## Honest interpretation
-
-- The formal-call-only optimization is real in the in-process harness: after the gitHead file-read fast path, git-log reuse hit is ~1.7 ms vs ~39 ms native spawn; read suites formal medians also improved on the 3000-line fixture.
-- The gain is conditional on prefetch completing before the formal call and its cost being hidden by typing/model generation. When that overlap is removed (cold metric), **every one of 90 traces is slower**. No evidence yet demonstrates that real DSH/model overlap hides the ~26 ms median prefetch cost without regressions.
-- Task success (identical results and zero extra native formal calls) is not a latency or release gate. Do not report the pilot as §14 passed.
+| Implementation V0.1–V0.9 dev | Features implemented and tested | V0.1–V0.9 implementation milestones complete in dev per VERSION_LADDER; 140 local tests and hosted Windows/Ubuntu CI green; known bounded heuristics (concept semantic, argument memory, SpecBox/stream preview TTL, UCB1 alternative) | **PASS for dev implementation scope** |
+| Settings persistence | File-backed save/reload/fallback | Verified by `dashboard-settings.test.mjs` | **PASS** |
+| Hosted CI/compatibility | Hosted cross-platform CI green | GitHub Actions run 51724719409 success on windows-latest + ubuntu-latest Node 24; Node 22/DSH host matrix not covered | **PASS for Node24 Windows/Ubuntu; broader matrix not done** |
+| Live browser/desktop verification | Real click/copy/download + long real-session diagnostics export | Not performed. CUA capability check only: Windows accessibility/screenshot true, systemInput false, browser false; user's active DSH conversation was not driven. | **FAIL / not done** |
+| Scenario coverage | 300 paired scenarios B01–B10 live DSH+model | In-process 90 paired + 20 B07 cancellation = 110/300 touched; no live DSH+model run; `v1-live-paired.json` absent | **FAIL** |
+| Suitable-case latency improvement | Median reduction ≥20% end-to-end with real DSH+model/typing overlap | Formal-call-only median speedup 1.799× in-process; cold no-overlap median slower (27.75 ms vs 1.445 ms, coldNoOverlapSuccess 0/90). No live overlap evidence. | **FAIL** |
+| No meaningful regression | No significant degradation on supported cases | B02 formal P95 slightly worse in pilot; cold no-overlap all 90 slower | **FAIL** |
+| Correctness/cache safety | Identical results, invalidation safe | 90/90 identical in-process; B07 4/4 read + 4/4 git evicted; unit tests for version/digest/HEAD/stale/drop; no live fault/invalidations across 300 | **Partial evidence only** |
+| Real token/cost accounting | Real extra model/token/cost measured and bounded | CostAccountant records only provided usage, configurable prices; hard token/cost budgets; default prices 0 and host may omit usage; no real live model usage measured | **Mechanism implemented; live evidence FAIL** |
+| Live DSH+model E2E | Real desktop DSH/model paired transcript | None; all latency measurements in-process fixture harness | **FAIL** |
+| Release governance | Operator approval for public release + README restyle | Repository private; no `research/operator-approval.json`; README restyle not done | **FAIL / not approved** |
 
 ## Required work before reconsidering V1.0
 
-1. Live DSH + real model paired experiments across full 300-scenario coverage, measuring end-to-end user-perceived latency with typing/model overlap, confidence intervals, per-suite P50/P95, task success and extra token/model cost.
-2. Resolve all remaining V0.4–V0.9 partial items listed in `research/v1-readiness-audit.md`.
-3. Fix B02 read formal P95 and prefetch wait overhead; evaluate cold-start behavior and conservative auto-downgrade (e.g., by budget/latency).
-4. Add hosted cross-platform CI and release/compatibility validation; publish only after gates pass with evidence.
+1. Live DSH + real model paired experiments across full 300-scenario coverage (B01–B10), measuring end-to-end latency with typing/model overlap, confidence intervals, per-suite P50/P95, task success and actual token/model cost where host provides usage. Artifact target: `benchmarks/reports/v1-live-paired.json`.
+2. Real browser/desktop verification of click/copy/download and real long-session diagnostics export. Artifact target: `benchmarks/reports/v1-browser-verification.json`.
+3. Additional compatibility matrix if claimed (Node 22/DSH host versions); current hosted CI green only Node 24 on Windows/Ubuntu.
+4. Operator explicit approval for public release and README restyle (`research/operator-approval.json`).
+5. Re-evaluate cold-start regression and conservative auto-downgrade on real overlap traces; do not report the in-process pilot as §14 passed.
 
-Until then this repository should be treated as a **development prototype**, not V1.0.
+Until then this repository is a **development prototype**, version `0.9.0-dev` unreleased, V1.0 NO-GO.
