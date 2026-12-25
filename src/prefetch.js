@@ -2,7 +2,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import path from 'node:path';
 import { realpath, stat as fsStat } from 'node:fs/promises';
 import { sha256Text } from './hash.js';
-import { choosePrefetchRange } from './execution/range-policy.ts';
+import { choosePrefetchRange, suggestRelatedReadPaths } from './execution/range-policy.ts';
 
 export const speculation = new AsyncLocalStorage();
 
@@ -57,6 +57,7 @@ export function createPrefetcher({
   retainCompatibleJobs = false,
   smallFileBytes = 96 * 1024,
   maxFileBytes = 4 * 1024 * 1024,
+  maxRelated = 1,
   audit = () => {},
   maxPerDraft = 2,
   timeoutMs = 3000,
@@ -141,6 +142,21 @@ export function createPrefetcher({
       .slice(0, maxPerDraft)
       .map((item) => item.candidate);
     if (targets.length === 0) return;
+    if (maxRelated > 0) {
+      const seenPaths = new Set(targets.map((candidate) => path.normalize(candidate.arguments.path)));
+      const related = [];
+      for (const target of targets) {
+        for (const suggestion of suggestRelatedReadPaths(target.arguments.path)) {
+          const key = path.normalize(suggestion);
+          if (seenPaths.has(key)) continue;
+          seenPaths.add(key);
+          related.push({ id: `file.read.related:${key}`, capability: 'file.read', arguments: { path: suggestion }, confidence: 0.35, source: target.source ?? 'related', related: true });
+          if (related.length >= maxRelated) break;
+        }
+        if (related.length >= maxRelated) break;
+      }
+      targets.push(...related);
+    }
     let jobKey = requestedJobKey;
     if (retainCompatibleJobs && requestedJobKey === sessionId) {
       const resourceKey = targets.map((candidate) => path.normalize(candidate.arguments.path)).sort().join('\u001f');
@@ -354,6 +370,7 @@ export function createPrefetcher({
           result: item.result,
           signal,
           source: readable[index].target.source ?? null,
+          related: readable[index].target.related === true,
           beforeVersion: guards[index]?.beforeVersion ?? null,
           beforeStat: guards[index]?.beforeStat ?? null,
         });
@@ -367,6 +384,7 @@ export function createPrefetcher({
             snapshot,
             absolute,
             args: { file_path: absolute, ...readable[index].readArgs },
+            related: readable[index].target.related === true,
             result: item.result,
             source: readable[index].target.source ?? null,
           });
@@ -379,6 +397,7 @@ export function createPrefetcher({
         outcome: stored ? 'stored' : 'skipped',
         target: sha256Text(absolute).slice(0, 12),
         rangeLevel: readable[index].rangeLevel,
+        ...(readable[index].target.related === true ? { related: true } : {}),
         ms: now() - startedAt,
       });
     }

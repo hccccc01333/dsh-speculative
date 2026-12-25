@@ -407,3 +407,28 @@ test('formal read can wait for an in-flight matching prefetch and cancels cleanl
   assert.equal(await waiting, true, 'matching in-flight task resolves completed');
   assert.equal(await prefetcher.waitFor('s1', filePath, 'inflight.txt', 20), false, 'finished task is no longer in flight');
 });
+
+test('L4 related test file is prefetched when it exists beside a predicted source file', async (t) => {
+  const dir = await makeTemp(path.join(os.tmpdir(), 'dsh-related-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  await mkdir(path.join(dir, 'src'));
+  await writeFile(path.join(dir, 'src', 'app.js'), 'a\nb');
+  await writeFile(path.join(dir, 'src', 'app.test.js'), 'a\nb');
+  const stored = [];
+  const tools = {
+    get: () => definition,
+    getAll: () => [definition],
+    async execute({ calls }) {
+      return { results: calls.map((call) => ({ callId: call.id, result: { isError: false, value: readValue(JSON.parse(call.arguments).file_path) } })), additionalContexts: [], concluded: false };
+    },
+  };
+  const prefetcher = createPrefetcher({
+    tools, getAgent: () => ({ id: 's1' }), workingDirectory: { ensure: async () => dir },
+    recordResult: async (record) => { stored.push(record); return true; }, maxPerDraft: 1, maxRelated: 1, timeoutMs: 1000,
+  });
+  prefetcher.schedule({ sessionId: 's1', revision: 1, instanceId: 'tab' }, [{ id: 'file.read', capability: 'file.read', arguments: { path: 'src/app.js' } }]);
+  await waitFor(() => stored.length === 2);
+  const names = stored.map((item) => path.basename(item.args.file_path)).sort();
+  assert.deepEqual(names, ['app.js', 'app.test.js']);
+  assert.ok(stored.some((item) => item.related === true && path.basename(item.args.file_path) === 'app.test.js'));
+});

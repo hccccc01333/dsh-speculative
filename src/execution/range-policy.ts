@@ -39,3 +39,22 @@ export function choosePrefetchRange(input: PrefetchRangeInput): PrefetchRangeDec
   }
   return { level: 'L2', args: { offset: 1, limit: block } };
 }
+
+/** L4 heuristic: likely co-located test/spec files for a code file (read-only, existence is checked later). */
+export function suggestRelatedReadPaths(filePath: string): string[] {
+  if (typeof filePath !== 'string' || filePath.length === 0) return [];
+  const normalized = filePath.replace(/\\/g, '/');
+  if (/\.(test|spec)\.[A-Za-z0-9]+$/i.test(normalized)) return [];
+  const match = /^(.*\/)?([^/]+)\.(js|mjs|cjs|ts|tsx|jsx)$/i.exec(normalized);
+  if (!match) return [];
+  const dir = (match[1] ?? '').replace(/\/$/, '');
+  const base = match[2];
+  const ext = match[3];
+  const localDir = dir ? `${dir}/` : '';
+  return [
+    `${localDir}${base}.test.${ext}`,
+    `${localDir}${base}.spec.${ext}`,
+    dir ? `${dir}/../test/${base}.test.${ext}` : `test/${base}.test.${ext}`,
+    dir ? `${dir}/../tests/${base}.test.${ext}` : `tests/${base}.test.${ext}`,
+  ];
+}

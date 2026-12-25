@@ -39,6 +39,8 @@ This changelog covers the current 0.9.0-dev V0.9 UI/productization line and the 
 
 ## 1.1.0-dev — product interaction upgrade (in progress)
 
+- L4 related-file preparation baseline: `suggestRelatedReadPaths` heuristically maps code files to co-located `.test/.spec` and `test(s)/` locations; prefetch adds at most `maxRelated` (default 1) related read candidate, nonexistent paths filtered by realpath, related markers stored in record/audit. Test verifies existing src/app.test.js actually prefetched beside predicted src/app.js. Suite **158 tests**.
+
 - SWAN range tiers baseline: new `src/execution/range-policy.ts` chooses L0 exact hinted range (<=2 blocks), L1 adjacent extension (bounded <=512 lines), L3 small file full read (<=96KiB default), L2 bounded 128-line block for medium/oversized files (never unbounded full large file). Prefetch uses stat size + candidate hints, stores ranged result args/rangeLevel audit. Unit tests cover all levels/oversized. Suite **157 tests**.
 
 - Heartbeat in-flight sharing baseline: prefetcher active state tracks targets/session and exposes `waitFor(sessionId, absolute, raw, waitMs)`; formal read wrapper resolves path and waits at most `inFlightWaitMs` (default 25ms, configurable 0–200) for a matching in-flight prefetch. Matching completed task then serves via normal ReuseStore validation; mismatch/timeout falls back native. Unit test covers matching wait resolved true and mismatch/timeout false. Suite **156 tests**.
