@@ -28,6 +28,13 @@ child.stdout.on('data', (chunk) => {
       if (msg.error) p.reject(new Error(JSON.stringify(msg.error))); else p.resolve(msg.result);
     } else if (msg.method) {
       notifications.push(msg);
+      const ev = msg.method === 'session.event' ? msg.params?.event : null;
+      if (ev?.type === 'assistant/message') {
+        for (const block of ev.data?.message?.content ?? []) if (block?.type === 'text' && typeof block.text === 'string') assistantTexts.push(block.text);
+        const u = ev.data?.usage;
+        if (u) for (const key of Object.keys(usage)) usage[key] += Number(u[key]) || 0;
+      }
+      if (ev?.type === 'tool/call') toolNames.push(ev.data?.name ?? null);
       if (msg.method === 'session.query.completed') smoke.resolveCompleted?.(msg.params);
       if (msg.method === 'session.status') {
         smoke.statuses.push(msg.params);
@@ -38,6 +45,8 @@ child.stdout.on('data', (chunk) => {
   }
 });
 const smoke = { statuses: [], notifications: () => notifications };
+const usage = { inputTokens: 0, outputTokens: 0, totalTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
+const assistantTexts = [], toolNames = [];
 let resolveCompleted;
 smoke.completed = new Promise((resolve) => { resolveCompleted = resolve; smoke.resolveCompleted = resolve; });
 const started = Date.now();
@@ -51,6 +60,8 @@ try {
   console.log('completed', JSON.stringify(completed), 'ms', Date.now() - started);
   const types = notifications.map((n) => n.method);
   console.log('notifications', JSON.stringify(types));
+  console.log('assistant', JSON.stringify(assistantTexts.join('')), 'usage', JSON.stringify(usage), 'tools', JSON.stringify(toolNames));
+  if (process.env.SDK_DEBUG) console.log('debug', notifications.filter((n) => n.method === 'session.event').slice(-6).map((n) => JSON.stringify(n.params).slice(0, 700)).join('\n'));
   await send('shutdown', {});
   clearTimeout(timeout);
   child.stdin.end();

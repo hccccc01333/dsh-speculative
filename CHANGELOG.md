@@ -27,6 +27,8 @@ This changelog covers the current 0.9.0-dev V0.9 UI/productization line and the 
 
 - SDK stdio live harness scaffold: independent `specsdk` profile created from default SDK template, @local/dsh-speculative linked/installed; `benchmarks/live/specsdk.patch.yml` overlay; `benchmarks/runner/sdk-smoke.mjs` performs real JSON-RPC initialize + session query and observes running→idle (~8.2s init, ~5s query after init, exit 0). Persistent runtime can reduce repeated headless startup for future multi-turn live harness.
 
+- sdk-smoke now extracts assistant/message text + actual usage and tool names from SDK session.event notifications; verified live hello run: init 8.6s, query completed 14.6s total, assistant='hello', usage inputTokens=932/outputTokens=79/totalTokens=33779/cacheRead=32768, exit 0.
+
 ## 0.8.0-dev — V0.8 adaptive/cost (unreleased)
 
 ### V0.8 completion in this version
