@@ -1,0 +1,92 @@
+{
+  "schemaVersion": 1,
+  "kind": "live-headless-audit-slice",
+  "source": ".state/reuse-audit.jsonl",
+  "recordedAt": "2026-12-25T08:37:19.351Z",
+  "window": "2026-12-25T08:30:00Z/08:31:00Z",
+  "note": "Verbatim audit events from the independent headless DSH treatment run for B02-013; hashed targets only. Demonstrates real stream tool preview hit (glob) alongside stream read/grep parsing. Not full 300-scenario evidence.",
+  "eventCount": 12,
+  "events": [
+    {
+      "ts": "2026-12-25T08:30:11.276Z",
+      "event": "stream",
+      "tool": "grep",
+      "to": "e1061b72c954"
+    },
+    {
+      "ts": "2026-12-25T08:30:17.615Z",
+      "event": "stream",
+      "tool": "read",
+      "to": "e5bd69e25390"
+    },
+    {
+      "ts": "2026-12-25T08:30:17.618Z",
+      "event": "prefetch",
+      "outcome": "filtered",
+      "reason": "outside-workspace",
+      "source": "stream"
+    },
+    {
+      "ts": "2026-12-25T08:30:17.635Z",
+      "event": "store",
+      "tool": "read",
+      "file": "D:\\deepseekharness\\resources\\app\\dsh\\node_modules\\@deepseek-ai\\dsh-headless\\lib\\json-stream-Dc3g2Bl1.js",
+      "offset": 225,
+      "lines": 40
+    },
+    {
+      "ts": "2026-12-25T08:30:44.844Z",
+      "event": "stream",
+      "tool": "glob",
+      "to": "e8dccc545183"
+    },
+    {
+      "ts": "2026-12-25T08:30:45.329Z",
+      "event": "stream-preview-hit",
+      "tool": "glob",
+      "target": "38f34b08266a"
+    },
+    {
+      "ts": "2026-12-25T08:30:49.259Z",
+      "event": "stream",
+      "tool": "read",
+      "to": "1f3576667e1c"
+    },
+    {
+      "ts": "2026-12-25T08:30:49.511Z",
+      "event": "store",
+      "tool": "read",
+      "file": "D:\\Projects\\dsh-speculative\\package.json",
+      "offset": 1,
+      "lines": 54
+    },
+    {
+      "ts": "2026-12-25T08:30:53.176Z",
+      "event": "stream",
+      "tool": "read",
+      "to": "355714b956f7"
+    },
+    {
+      "ts": "2026-12-25T08:30:54.100Z",
+      "event": "store",
+      "tool": "read",
+      "file": "D:\\Projects\\dsh-speculative\\cordis.patch.yml",
+      "offset": 1,
+      "lines": 29
+    },
+    {
+      "ts": "2026-12-25T08:30:58.720Z",
+      "event": "stream",
+      "tool": "read",
+      "to": "ae8c74c2a515"
+    },
+    {
+      "ts": "2026-12-25T08:30:59.898Z",
+      "event": "store",
+      "tool": "read",
+      "file": "D:\\Projects\\dsh-speculative\\README.md",
+      "offset": 20,
+      "lines": 60
+    }
+  ]
+}

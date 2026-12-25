@@ -21,6 +21,8 @@ This changelog covers the current 0.9.0-dev V0.9 UI/productization line and the 
 
 - Live runner hardening: per-arm `--max-tokens` budget (default 400000) enforced while streaming step usage, kills runaway processes with budgetExceeded; optional `--input-price`/`--output-price` compute actual costUsd from reported usage; identicalFinal requires both arms completed.
 
+- Preserved real live headless treatment audit slice `benchmarks/reports/v1-live-audit-b02.json`: stream grep/read/glob parsing, outside-workspace filter, and actual `stream-preview-hit` for `glob` under real DSH+model run.
+
 ## 0.8.0-dev — V0.8 adaptive/cost (unreleased)
 
 ### V0.8 completion in this version

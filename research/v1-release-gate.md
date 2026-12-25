@@ -57,3 +57,7 @@ Run `npm run release:gate` (or `node tools/release-evidence.mjs`). It writes [`r
   - baseline timed out at the 150,000 ms cap after 38 tool calls, actual recorded usage 1,213,439 total tokens; baseline.completed=false.
 - Earlier same-scenario attempt with old parser: treatment 55,551 ms / baseline 58,949 ms, but both used different token counts (225,183 vs 313,142) and final wording differed.
 - Conclusion: real model runs have high variance and can loop; timeout outcome is not a valid speedup. Report v2 kept at `benchmarks/reports/v1-live-pilot-b02-v2.json`; it is not V1 release evidence. Need a controlled harness with deterministic tool scenarios / warm session to make paired comparison meaningful, plus budgets to bound model cost.
+
+## Live headless audit slice (B02-013 treatment)
+
+The independent headless treatment run appended real plugin audit events recorded at 2026-12-25T08:30Z, preserved in [`benchmarks/reports/v1-live-audit-b02.json`](../benchmarks/reports/v1-live-audit-b02.json): stream grep/read/glob parsing, an outside-workspace read correctly filtered, and a real `stream-preview-hit` for `glob` (hashed target). This confirms the V0.6 generic stream preview path fires under a real DSH headless model run, beyond in-process fixtures. It is supporting audit evidence, not a 300-scenario/browser release artifact.
