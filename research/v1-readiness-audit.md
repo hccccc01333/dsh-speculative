@@ -8,7 +8,7 @@ This audit closes the 24-round autonomous goal window honestly. No benchmark, la
 
 ## Baseline and verification
 
-- Repository: `D:\Projects\dsh-speculative`, branch `main`; latest code state is **0.8.0-dev** (V0.4–V0.8 exit checklists complete; 138 tests pass; V0.9 queued); release-gate NO-GO assessment remains in `research/v1-release-gate.md`.
+- Repository: `D:\Projects\dsh-speculative`, branch `main`; latest code state is **0.8.0-dev** at commit `98b8a0b` (V0.4–V0.8 exit checklists complete; 138 tests pass; V0.9 queued); release-gate NO-GO assessment remains in `research/v1-release-gate.md`.
 - Version ladder policy: see `docs/VERSION_LADDER.md` — one plan milestone per minor version. Current `0.8.0-dev` is frozen as baseline; next candidate `0.8.0-dev` only after V0.4 exit checklist; 0.5+ queued, no bundling.
 - Package: `@local/dsh-speculative@0.8.0-dev` (deliberately set from the misleading prototype `1.0.0` to the actual plan stage).
 - Runtime used for live POCs: DSH `0.3.0-rc.5`, Electron Node `v24.22.3`, `desktop` profile.
