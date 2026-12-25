@@ -14,6 +14,7 @@ const baseline = path.resolve(opt('baseline', 'benchmarks/live/speclive-baseline
 const limit = Math.max(1, Math.min(300, Number(opt('limit', '300')) || 300));
 const timeoutMs = Math.max(10000, Number(opt('timeout-ms', '180000')) || 180000);
 const maxTokens = Math.max(0, Number(opt('max-tokens', '400000')) || 400000);
+const maxToolCalls = Math.max(1, Number(opt('max-tool-calls', '20')) || 20);
 const inputPrice = Math.max(0, Number(opt('input-price', '0')) || 0);
 const outputPrice = Math.max(0, Number(opt('output-price', '0')) || 0);
 const reportPath = path.resolve(opt('report', 'benchmarks/reports/v1-live-paired.json'));
@@ -65,7 +66,14 @@ function runArm(patchPath, input) {
       }
       if (ev.type === 'final') final = ev;
       if (ev.type === 'text' && typeof ev.text === 'string') textParts.push(ev.text);
-      if (ev.type === 'tool_call') toolCalls.push({ name: ev.tool ?? ev.name ?? ev.toolName ?? null });
+      if (ev.type === 'tool_call') {
+        toolCalls.push({ name: ev.tool ?? ev.name ?? ev.toolName ?? null });
+        if (toolCalls.length > maxToolCalls && !budgetExceeded) {
+          budgetExceeded = true;
+          error = { message: `tool-call budget exceeded: ${toolCalls.length} > ${maxToolCalls}` };
+          try { child.kill(); } catch { /* already gone */ }
+        }
+      }
       if (ev.type === 'tool_result') toolResults += 1;
       if (ev.type === 'error') error = { message: String(ev.message ?? ev.code ?? 'error').slice(0, 300) };
     };
@@ -128,7 +136,7 @@ function buildReport(rows) {
   return {
     schemaVersion: 1, kind: 'v1-live-paired', transport: 'live-dsh-model', synthetic: false,
     generatedAt: new Date().toISOString(), generator: 'benchmarks/runner/live-paired.mjs',
-    runConfig: { profile, treatment, baseline, timeoutMs, maxTokens, inputPricePerMillion: inputPrice, outputPricePerMillion: outputPrice, suffix: promptSuffix, dshCli: DSH_BIN },
+    runConfig: { profile, treatment, baseline, timeoutMs, maxTokens, maxToolCalls, inputPricePerMillion: inputPrice, outputPricePerMillion: outputPrice, suffix: promptSuffix, dshCli: DSH_BIN },
     coverage: { scenariosRun: rows.length, distinctScenarios: new Set(rows.map((r) => r.id)).size, coveredSuites, totalTarget: 300 },
     success: {
       treatmentCompleted: treatmentRows.length, baselineCompleted: baselineRows.length, total: rows.length,

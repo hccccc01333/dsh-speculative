@@ -53,7 +53,7 @@ node benchmarks/runner/adaptive-longrun.mjs
 node benchmarks/runner/paired.mjs
 ```
 
-The independent headless profile used for live experiments is `speclive`, with overlay [`benchmarks/live/speclive.patch.yml`](benchmarks/live/speclive.patch.yml). The live paired runner enforces per-arm wall time and `--max-tokens` budgets while streaming real usage and can price tokens with optional `--input-price`/`--output-price` USD per million.
+The independent headless profile used for live experiments is `speclive`, with overlay [`benchmarks/live/speclive.patch.yml`](benchmarks/live/speclive.patch.yml). The live paired runner enforces per-arm wall time and `--max-tokens` and `--max-tool-calls` budgets while streaming real usage and can price tokens with optional `--input-price`/`--output-price` USD per million.
 
 ## Configuration
 

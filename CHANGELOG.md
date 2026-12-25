@@ -23,6 +23,8 @@ This changelog covers the current 0.9.0-dev V0.9 UI/productization line and the 
 
 - Preserved real live headless treatment audit slice `benchmarks/reports/v1-live-audit-b02.json`: stream grep/read/glob parsing, outside-workspace filter, and actual `stream-preview-hit` for `glob` under real DSH+model run.
 
+- Live runner additionally enforces `--max-tool-calls` (default 20) alongside token/time budgets, killing runaway loops as budgetExceeded.
+
 ## 0.8.0-dev — V0.8 adaptive/cost (unreleased)
 
 ### V0.8 completion in this version
