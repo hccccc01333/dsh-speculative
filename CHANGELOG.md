@@ -25,6 +25,8 @@ This changelog covers the current 0.9.0-dev V0.9 UI/productization line and the 
 
 - Live runner additionally enforces `--max-tool-calls` (default 20) alongside token/time budgets, killing runaway loops as budgetExceeded.
 
+- SDK stdio live harness scaffold: independent `specsdk` profile created from default SDK template, @local/dsh-speculative linked/installed; `benchmarks/live/specsdk.patch.yml` overlay; `benchmarks/runner/sdk-smoke.mjs` performs real JSON-RPC initialize + session query and observes running→idle (~8.2s init, ~5s query after init, exit 0). Persistent runtime can reduce repeated headless startup for future multi-turn live harness.
+
 ## 0.8.0-dev — V0.8 adaptive/cost (unreleased)
 
 ### V0.8 completion in this version

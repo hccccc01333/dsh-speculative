@@ -1,0 +1,51 @@
+# Independent headless profile overlay for dsh-speculative V1 live experiments.
+- id: credentials
+  disabled: false
+- id: authorization
+  disabled: false
+- id: deepseek-account
+  disabled: false
+- id: permission
+  name: "@deepseek-ai/dsh-permission-presets"
+  config:
+    presets:
+      read-only:
+        sandbox: read-only
+        approval: ask
+      workspace-write:
+        sandbox: workspace-write
+        approval: ask
+      danger-full-access:
+        sandbox: danger-full-access
+        approval: never
+    defaultPreset: read-only
+- id: llm-pi-ai
+  name: "@deepseek-ai/dsh-llm-pi-ai"
+  config:
+    providers:
+      opendesign-go:
+        apiKeyEnv: OPENDESIGN_GO_API_KEY
+        api: openai-completions
+        baseURL: https://amr-link.open-design.ai/v1
+        displayName: opendesign-go
+        models:
+          - id: deepseek-v4.1-flash-eco-1214
+            name: deepseek-v4.1-flash-eco-1214
+            contextWindow: 1048000
+            input:
+              - text
+              - image
+            reasoningEfforts:
+              max: max
+              off: null
+              minimal: minimal
+              low: low
+              medium: medium
+              high: high
+              xhigh: xhigh
+- id: agent-default-model
+  name: "@deepseek-ai/dsh-agent-default-model"
+  config:
+    provider: opendesign-go
+    model: deepseek-v4.1-flash-eco-1214
+    reasoningEffort: low
