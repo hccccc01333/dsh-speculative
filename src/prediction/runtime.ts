@@ -21,6 +21,7 @@ export interface PredictionRuntimeOptions {
   readonly onPredictionWrong?: (sessionId: string) => void;
   readonly modelPredictor?: Predictor | null;
   readonly attribution?: AttributionTracker;
+  readonly extraModelCallsPerTurn?: number;
 }
 
 export interface PredictionRuntime {
@@ -106,6 +107,7 @@ export function createPredictionRuntime(options: PredictionRuntimeOptions = {}):
   const outcomes = { accepted: 0, rejected: 0 };
   const store = history;
   const pending = new Map<string, { contextText: string; candidates: PredictionCandidate[]; arm: string | null }>();
+  const modelTurnBudget = new Map<string, { revision: number; count: number }>();
   const attribution = options.attribution ?? new AttributionTracker();
   const maxPending = 64;
 
@@ -137,10 +139,28 @@ export function createPredictionRuntime(options: PredictionRuntimeOptions = {}):
         }
         const startedAt = Date.now();
         const recentTools = options.trajectoryModel?.recentTools(context.sessionId);
+        let effectiveSources = predictorSources;
+        if (options.modelPredictor && (typeof options.extraModelCallsPerTurn === 'number' || predictorSources === undefined)) {
+          const limit = typeof options.extraModelCallsPerTurn === 'number' && Number.isFinite(options.extraModelCallsPerTurn)
+            ? Math.max(0, Math.floor(options.extraModelCallsPerTurn)) : Infinity;
+          const sessionKey = context.sessionId;
+          let budget = modelTurnBudget.get(sessionKey);
+          if (!budget || budget.revision !== context.revision) {
+            budget = { revision: context.revision, count: 0 };
+            modelTurnBudget.set(sessionKey, budget);
+            while (modelTurnBudget.size > 128) { const oldest = modelTurnBudget.keys().next().value; if (typeof oldest !== 'string') break; modelTurnBudget.delete(oldest); }
+          }
+          const baseSources = effectiveSources ?? engine.predictorIds();
+          if (baseSources.includes('model') && budget.count >= limit) {
+            effectiveSources = baseSources.filter((source) => source !== 'model');
+          } else if (baseSources.includes('model')) {
+            budget.count += 1;
+          }
+        }
         const results = await engine.predict(
           recentTools && recentTools.length > 0 ? { ...context, recentTools } : context,
           new AbortController().signal,
-          predictorSources ? { sources: predictorSources } : undefined,
+          effectiveSources ? { sources: effectiveSources } : undefined,
         );
         if (adaptiveStarted) options.adaptive.finish(context.sessionId, Date.now() - startedAt);
         counters.candidates += results.length;

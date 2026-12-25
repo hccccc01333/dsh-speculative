@@ -27,6 +27,7 @@ import { InteractionRevisionManager } from './src/interaction/revision-manager.t
 import { createToolInteractionObserver } from './src/interaction/tool-observer.ts';
 import { createInteractionLifecycleObservers } from './src/interaction/lifecycle-observer.ts';
 import { createIdlePreparer } from './src/interaction/idle-preparer.ts';
+import { IntentMemoryStore } from './src/prediction/intent-memory.ts';
 import { createModelStreamObserver } from './src/interaction/model-observer.ts';
 import { createPredictionRuntime } from './src/prediction/runtime.ts';
 import { TrajectoryPredictor, SharedTrajectoryGraph } from './src/prediction/trajectory-predictor.ts';
@@ -160,6 +161,8 @@ export function apply(ctx, rawConfig) {
     revisions: interactionRevisions,
   });
   const planningRuntime = createPlanningRuntime({ maxSessions: config.maxDraftSessions });
+  const intentMemory = new IntentMemoryStore({ maxSessions: config.maxDraftSessions });
+  const recentIntentPredictions = new Map();
   ctx.effect(() => () => planningRuntime.close());
   const transactions = new TransactionManager({ maxTransactions: config.maxDraftSessions * 2 });
   const searchReuse = createSearchReuseCache({ ttlMs: 3000, maxEntries: 64 });
@@ -321,6 +324,7 @@ export function apply(ctx, rawConfig) {
       onToolFinished: (sessionId, toolName, ok, callId) => {
         planningRuntime?.toolFinished?.(sessionId, toolName, ok);
         predictionRuntime?.finishFormalCall?.(sessionId, callId, toolName, ok);
+        try { intentMemory.observeTool(sessionId, toolName, ok); } catch { /* local memory best-effort */ }
       }
     })
   );
@@ -457,6 +461,7 @@ export function apply(ctx, rawConfig) {
       trajectoryModel: trajectoryPredictor,
       readPaths: (sessionId) => history.recent(sessionId, Math.max(config.historyLimit, 8)),
       adaptive: adaptiveController,
+      extraModelCallsPerTurn: config.extraModelCallsPerTurn,
       onPredictionWrong: (sessionId) => handleFailure('prediction-wrong', sessionId)
     });
     if (predictionRuntime) ctx.effect(() => () => predictionRuntime.close());
@@ -476,7 +481,7 @@ export function apply(ctx, rawConfig) {
   let sequencePrefetcher = null;
   let streamPrefetcher = null;
   let idlePreparer = null;
-  const idlePreparation = { candidates: 0, queued: 0, errors: 0 };
+  const idlePreparation = { mode: 'off', candidates: 0, queued: 0, shadowed: 0, errors: 0 };
   let gitPrefetcher = null;
   let prefetchScheduler = null;
   let sequenceRevision = 0;
@@ -523,6 +528,7 @@ export function apply(ctx, rawConfig) {
     store,
     maxFileBytes: config.maxFileBytes,
     maxValueChars: config.maxValueChars,
+    regionReuse: config.regionReuse,
     audit,
     resolvePath,
     fsVersion,
@@ -841,31 +847,45 @@ export function apply(ctx, rawConfig) {
         timeoutMs: config.prefetchTimeoutMs
       });
     }
-    idlePreparer = config.idlePrepare && config.nextIntentMode === 'local'
+    idlePreparation.mode = config.idlePrepare ? config.nextIntentMode : 'off';
+    idlePreparer = config.idlePrepare && config.nextIntentMode !== 'off'
       ? createIdlePreparer({
           delayMs: 1500,
           cooldownMs: 5000,
           onIdle: async (sessionId) => {
             try {
-              if (!prefetcher || typeof trajectoryPredictor?.predict !== 'function') return;
+              if (!prefetcher) return;
               // Never prepare over active typing or a running answer.
               const currentDraft = drafts?.get?.(sessionId);
               if (currentDraft && (currentDraft.phase !== 'plain' || (currentDraft.text ?? '').trim().length > 0)) return;
-              const recent = trajectoryPredictor.recentTools?.(sessionId) ?? [];
-              if (recent.length === 0) return;
               const revision = interactionRevisions.get(sessionId)?.revision ?? 0;
-              const predicted = await trajectoryPredictor.predict(
-                { sessionId, revision, text: '', recentTools: recent },
-                AbortSignal.timeout(config.prefetchTimeoutMs),
-              );
+              const predictedIntents = intentMemory.predict(sessionId);
+              if (predictedIntents.length > 0) recentIntentPredictions.set(sessionId, { at: Date.now(), predictions: predictedIntents });
+              const recent = typeof trajectoryPredictor?.predict === 'function' ? (trajectoryPredictor.recentTools?.(sessionId) ?? []) : [];
+              const predicted = recent.length > 0
+                ? await trajectoryPredictor.predict({ sessionId, revision, text: '', recentTools: recent }, AbortSignal.timeout(config.prefetchTimeoutMs))
+                : [];
               const reads = (Array.isArray(predicted) ? predicted : [])
                 .filter((item) => item?.toolName === 'read' && typeof item.arguments?.file_path === 'string' && item.arguments.file_path.length > 0)
                 .slice(0, 1)
                 .map((item) => ({ intentId: item.intentId, capability: 'file.read', arguments: { path: item.arguments.file_path }, confidence: item.confidence, source: 'next-intent' }));
+              if (reads.length === 0 && predictedIntents.some((intent) => intent.possibleTools.includes('read'))) {
+                const entity = intentMemory.snapshot(sessionId)?.mentionedEntities.find((value) => /\.[A-Za-z0-9]{1,8}$/.test(value));
+                if (entity) reads.push({ intentId: predictedIntents[0].id, capability: 'file.read', arguments: { path: entity }, confidence: predictedIntents[0].confidence, source: 'intent-memory' });
+              }
               if (reads.length === 0) return;
               const latestDraft = drafts?.get?.(sessionId);
               if (latestDraft && (latestDraft.phase !== 'plain' || (latestDraft.text ?? '').trim().length > 0)) return;
               idlePreparation.candidates += reads.length;
+              if (config.nextIntentMode === 'shadow') {
+                idlePreparation.shadowed += reads.length;
+                audit({ event: 'next-intent-shadow', candidates: reads.length, source: 'trajectory' });
+                return;
+              }
+              // Model-assisted next intent is opt-in; without an enabled provider or call budget, fall back to local policy.
+              if (config.nextIntentMode === 'model' && config.extraModelCallsPerTurn === 0) {
+                audit({ event: 'next-intent-model-fallback', reason: 'extra-model-calls-disabled' });
+              }
               prefetcher.schedule({ sessionId, revision, instanceId: 'idle-prepare', phase: 'plain', rawPhase: 'plain', text: '' }, reads);
               idlePreparation.queued += reads.length;
             } catch {
@@ -1114,6 +1134,13 @@ export function apply(ctx, rawConfig) {
           });
         } catch {
           // Interaction observation must never alter draft or prefetch behavior.
+        }
+        try {
+          if (snapshot.phase === 'plain' && typeof snapshot.text === 'string' && snapshot.text.trim().length >= 4) {
+            intentMemory.observeUserText(snapshot.sessionId, snapshot.text);
+          }
+        } catch {
+          // Local intent memory must never alter draft behavior.
         }
         if (predictionRuntime && snapshot.phase === 'plain' && snapshot.text.trim().length > 0) {
           predictionRuntime.predict({
@@ -1378,6 +1405,14 @@ export function apply(ctx, rawConfig) {
         schedulerTotalDurationMs: typeof prefetchScheduler?.stats === 'function' ? prefetchScheduler.stats().totalDurationMs : 0,
       },
       idlePreparation: { ...idlePreparation, ...(idlePreparer ? idlePreparer.stats() : {}) },
+      nextIntent: {
+        mode: config.nextIntentMode,
+        idlePrepare: config.idlePrepare,
+        proactiveHints: config.proactiveHints,
+        learning: intentMemory.stats(),
+        learnedPreferences: intentMemory.learnedPreferences(),
+        latestPredictions: [...recentIntentPredictions.values()].slice(-8).map((entry) => entry.predictions),
+      },
       dashboardSettings: { ...dashboardSettings },
       planning: planningRuntime.stats(),
       planningDetails: planningRuntime.details(),
@@ -1470,6 +1505,8 @@ export function apply(ctx, rawConfig) {
   ctx.on('agent/disposed', ({ agent }) => {
     handleFailure('session-switched', agent.id);
     costAccountant.clearSession(agent.id);
+    intentMemory.clear(agent.id);
+    recentIntentPredictions.delete(agent.id);
     drafts?.clear(agent.id);
     history.delete(agent.id);
     sequence.delete(agent.id);

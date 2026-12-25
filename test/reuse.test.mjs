@@ -58,14 +58,15 @@ function reader(filePath, text) {
   return next;
 }
 
-function service() {
+function service(regionReuse = 'verified') {
   const store = new ReuseStore({ maxEntries: 32, ttlMs: 60000 });
   const audit = [];
   const instance = createReuseService({
     store,
     maxFileBytes: 1024 * 1024,
     maxValueChars: 1024 * 1024,
-    audit: (event) => audit.push(event)
+    audit: (event) => audit.push(event),
+    regionReuse
   });
   return { instance, store, audit };
 }
@@ -274,4 +275,29 @@ test('dropPrefetched invalidates only prefetched entries for the target agent', 
   assert.equal(store.dropPrefetched('s2', 'rule'), 0);
   assert.equal(store.dropPrefetched('s2', 'sequence'), 1);
   assert.equal(store.stats().entries, 1);
+});
+
+test('regionReuse off/shadow/verified have distinct runtime behavior', async (t) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'dsh-region-mode-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const filePath = path.join(dir, 'sample.txt');
+  const text = 'a\nb\nc\nd\ne';
+  await writeFile(filePath, text);
+  for (const mode of ['off', 'shadow', 'verified']) {
+    const { instance, audit } = service(mode);
+    const next = reader(filePath, text);
+    await instance.handle(exec(filePath, { offset: 1, limit: 5 }), next.withArgs({ offset: 1, limit: 5 }));
+    const second = await instance.handle(exec(filePath, { offset: 2, limit: 2 }), next.withArgs({ offset: 2, limit: 2 }));
+    assert.equal(second.isError, false);
+    if (mode === 'verified') {
+      assert.equal(next.calls(), 1, 'verified mode serves projected range');
+      assert.equal(second.value.lines.map((l) => l.text).join(','), 'b,c');
+      assert.ok(audit.some((e) => e.event === 'hit' && e.kind === 'range'));
+    } else {
+      assert.equal(next.calls(), 2, `${mode} must fall back to native for range request`);
+      assert.equal(second.value.lines.map((l) => l.text).join(','), 'b,c');
+    }
+    if (mode === 'shadow') assert.ok(audit.some((e) => e.event === 'region-shadow'));
+    if (mode === 'off') assert.equal(audit.some((e) => e.event === 'region-shadow' || (e.event === 'hit' && e.kind === 'range')), false);
+  }
 });

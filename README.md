@@ -4,7 +4,7 @@ A local, read-only speculative execution layer for DeepSeek Harness (DSH).
 
 It watches what you are about to ask, predicts likely read-only tool calls, runs them in the background, and reuses the result when the real tool call arrives. Nothing here writes files, runs shell commands, or calls a model on its own.
 
-> **Status:** **`1.0.0`** — first product release. Developed as an ordinary installable DSH plugin under [`AGENTS.md`](AGENTS.md); academic 300-scenario studies are optional research, not release blockers. Product release evidence is recorded in [`research/product-release-evidence.json`](research/product-release-evidence.json) and checked by `npm run release:gate`.
+> **Status:** **`1.1.0-dev`** — V1.1 development on top of the released `1.0.0` baseline. Developed as an ordinary installable DSH plugin under [`AGENTS.md`](AGENTS.md); academic 300-scenario studies are optional research, not release blockers. Product release evidence for 1.0.0 is recorded in [`research/product-release-evidence.json`](research/product-release-evidence.json); V1.1 requires fresh verification before release.
 
 ## What it actually speeds up
 
@@ -48,7 +48,7 @@ and lists it in `dsh.profile.bundles`:
 After changing plugin code, re-enable or reload it in the DSH plugin manager. Typical development commands:
 
 ```powershell
-node --test "test/*.test.mjs"        # 149 tests
+node --test "test/*.test.mjs"        # 153 tests
 node tools/release-evidence.mjs      # machine-readable V1 gate -> research/release-evidence.json
 node benchmarks/runner/adaptive-longrun.mjs
 node benchmarks/runner/paired.mjs
@@ -81,7 +81,7 @@ The full list (31 keys) and ranges live in `readConfig` in [`index.js`](index.js
 - `index.js` – Host plugin composition, routes, tool wrappers, stream/draft observers, accounting.
 - `client.js` – DSH client extension: composer status and Plugins dashboard.
 - `src/interaction`, `src/prediction`, `src/planning`, `src/execution`, `src/learning`, `src/verification` – core runtime.
-- `test/` – Node test suite (149 tests, no external dependencies).
+- `test/` – Node test suite (153 tests, no external dependencies).
 - `benchmarks/` – scenario library, runners, reports and the live `speclive` overlay.
 - `docs/` – architecture, detailed behavior, roadmap, version ladder.
 - `research/` – readiness audits, release gate evidence and decisions.

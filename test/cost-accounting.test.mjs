@@ -75,3 +75,16 @@ test('ModelPredictor A4 adapter accepts safe candidates, records real usage and 
   assert.equal(providerCalls, 1, 'budget-downgraded prediction-off should not call the model again');
   runtime.close();
 });
+
+test('extraModelCallsPerTurn=0 removes model predictor from A4 before any provider call', async () => {
+  let providerCalls = 0;
+  const provider = { async predict() { providerCalls += 1; return { candidates: [{ toolName: 'read', arguments: { file_path: 'x' }, confidence: 0.9 }], usage: { inputTokens: 1, outputTokens: 1 } }; } };
+  const modelPredictor = new ModelPredictor({ provider });
+  const controller = new AdaptiveController({ budget: new BudgetManager({ maxCalls: 10, maxConcurrent: 2, maxDepth: 3 }), availableArms: ['A4'] });
+  const runtime = createPredictionRuntime({ filePath: ':memory:', adaptive: controller, modelPredictor, extraModelCallsPerTurn: 0 });
+  const results = await runtime.predict({ sessionId: 'budget0', revision: 1, text: 'please inspect' });
+  assert.equal(providerCalls, 0);
+  assert.equal(results.some((item) => item.source === 'model'), false);
+  assert.equal(runtime.stats().modelPredictor.tokens, 0);
+  runtime.close();
+});

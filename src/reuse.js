@@ -43,7 +43,8 @@ export function createReuseService({
   onRead = () => {},
   onHit = () => {},
   onStore = () => {},
-  onStale = () => {}
+  onStale = () => {},
+  regionReuse = 'verified'
 }) {
   async function digest(exec, filePath) {
     try {
@@ -191,6 +192,11 @@ export function createReuseService({
 
       const projected = projectReadValue(entry.value, args);
       if (projected !== null) {
+        if (regionReuse === 'off') continue;
+        if (regionReuse === 'shadow') {
+          audit({ event: 'region-shadow', tool: 'read', ...fileField, verifiedBy, offset: projected.offset, limit: args.limit });
+          continue;
+        }
         store.hit(entry.id, 'range');
         audit({
           event: 'hit',
