@@ -37,7 +37,7 @@ This changelog covers the current 0.9.0-dev V0.9 UI/productization line and the 
 
 - Created independent `specweb` web profile with plugin + `benchmarks/live/specweb.patch.yml`; launched local server, authenticated HTML GET 200 (51,726 bytes). Report `v1-specweb-startup.json`. Browser clicks still not verified (only user window available).
 
-## 1.2.0-dev — from predicted needs to prepared work (in progress)
+## 1.2.0 — from predicted needs to prepared work (2026-12-25)
 
 - Dashboard/UX hardening: Current predictions aggregate now shows preparation plans/tasks/shared count/completed evidence/metadata/refs; suggestions dismissal resets on session switch so one conversation cannot silently hide another; new validated `POST /api/speculative/prepare/cancel` cancels one active preparation task by session-scoped id; canceled/expired tasks cannot be revived by late evidence. Client test harness covers session switch; 1 new test; suite **166 tests**.
 

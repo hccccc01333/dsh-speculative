@@ -1,8 +1,8 @@
 {
   "schemaVersion": 2,
   "kind": "product-release-evidence",
-  "verifiedAt": "2026-12-25T20:20:00+08:00",
-  "releaseVersion": "1.1.0",
+  "verifiedAt": "2026-12-25T21:10:00+08:00",
+  "releaseVersion": "1.2.0",
   "scope": "Product-first release checks per AGENTS.md; optional 300-scenario academic study is not required.",
   "checks": {
     "install": true,
