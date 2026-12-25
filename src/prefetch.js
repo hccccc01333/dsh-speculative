@@ -53,6 +53,7 @@ export function createPrefetcher({
   recordResult,
   onStored = null,
   onFailure = null,
+  retainCompatibleJobs = false,
   audit = () => {},
   maxPerDraft = 2,
   timeoutMs = 3000,
@@ -109,8 +110,7 @@ export function createPrefetcher({
   function schedule(snapshot, candidates) {
     const sessionId = snapshot?.sessionId;
     if (typeof sessionId !== 'string' || sessionId.length === 0) return;
-    const jobKey = typeof snapshot.jobKey === 'string' && snapshot.jobKey.length > 0 ? snapshot.jobKey : sessionId;
-    cancel(jobKey);
+    const requestedJobKey = typeof snapshot.jobKey === 'string' && snapshot.jobKey.length > 0 ? snapshot.jobKey : sessionId;
 
     const configuredThreshold =
       typeof minWeightedConfidence === 'function'
@@ -133,6 +133,18 @@ export function createPrefetcher({
       .slice(0, maxPerDraft)
       .map((item) => item.candidate);
     if (targets.length === 0) return;
+    let jobKey = requestedJobKey;
+    if (retainCompatibleJobs && requestedJobKey === sessionId) {
+      const resourceKey = targets.map((candidate) => path.normalize(candidate.arguments.path)).sort().join('\u001f');
+      jobKey = `${sessionId}:retain:${resourceKey}`;
+      // Same resources as an in-flight job: attach to the existing work instead of restarting it.
+      if (active.has(jobKey)) return;
+      for (const activeKey of [...active.keys()]) {
+        if (activeKey.startsWith(`${sessionId}:retain:`)) cancel(activeKey);
+      }
+    } else {
+      cancel(jobKey);
+    }
     if (!tools || !workingDirectory || typeof workingDirectory.ensure !== 'function') return;
 
     const agent = getAgent?.(sessionId);

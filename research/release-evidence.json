@@ -1,14 +1,25 @@
 {
-  "schemaVersion": 1,
-  "kind": "v1-release-evidence-gate",
-  "generatedAt": "2026-12-25T08:34:30.970Z",
+  "schemaVersion": 2,
+  "kind": "v1-product-release-evidence-gate",
+  "generatedAt": "2026-12-25T11:13:28.357Z",
   "packageVersion": "0.9.0-dev",
   "ready": false,
   "decision": "NO-GO",
   "missing": [
     "final-version-1.0.0",
-    "live-dsh-model-paired-300",
-    "live-browser-click-copy-download-diagnostics"
+    "product-install",
+    "product-enable",
+    "product-disable",
+    "product-uninstall",
+    "product-realDshCore",
+    "product-reuseCorrectness",
+    "product-intentChangeAdjust",
+    "product-fileChangeInvalidation",
+    "product-autoFallback",
+    "product-noExtraFees",
+    "product-boundedMemory",
+    "product-uiVerified",
+    "product-evidence-fresh"
   ],
   "checks": [
     {
@@ -19,22 +30,77 @@
     {
       "id": "local-test-suite",
       "ok": true,
-      "detail": "pass=141 fail=0"
+      "detail": "pass=146 fail=0"
     },
     {
-      "id": "live-dsh-model-paired-300",
-      "ok": false,
-      "detail": "file=missing distinctScenarios=0 suites=none"
-    },
-    {
-      "id": "live-browser-click-copy-download-diagnostics",
-      "ok": false,
-      "detail": "file=missing"
-    },
-    {
-      "id": "hosted-ci-green-cross-platform",
+      "id": "hosted-ci-green",
       "ok": true,
       "detail": "conclusion=success"
+    },
+    {
+      "id": "product-install",
+      "ok": false,
+      "detail": "file=missing value=undefined"
+    },
+    {
+      "id": "product-enable",
+      "ok": false,
+      "detail": "file=missing value=undefined"
+    },
+    {
+      "id": "product-disable",
+      "ok": false,
+      "detail": "file=missing value=undefined"
+    },
+    {
+      "id": "product-uninstall",
+      "ok": false,
+      "detail": "file=missing value=undefined"
+    },
+    {
+      "id": "product-realDshCore",
+      "ok": false,
+      "detail": "file=missing value=undefined"
+    },
+    {
+      "id": "product-reuseCorrectness",
+      "ok": false,
+      "detail": "file=missing value=undefined"
+    },
+    {
+      "id": "product-intentChangeAdjust",
+      "ok": false,
+      "detail": "file=missing value=undefined"
+    },
+    {
+      "id": "product-fileChangeInvalidation",
+      "ok": false,
+      "detail": "file=missing value=undefined"
+    },
+    {
+      "id": "product-autoFallback",
+      "ok": false,
+      "detail": "file=missing value=undefined"
+    },
+    {
+      "id": "product-noExtraFees",
+      "ok": false,
+      "detail": "file=missing value=undefined"
+    },
+    {
+      "id": "product-boundedMemory",
+      "ok": false,
+      "detail": "file=missing value=undefined"
+    },
+    {
+      "id": "product-uiVerified",
+      "ok": false,
+      "detail": "file=missing value=undefined"
+    },
+    {
+      "id": "product-evidence-fresh",
+      "ok": false,
+      "detail": "verifiedAt=none"
     },
     {
       "id": "operator-approval-public-release-and-readme-restyle",
@@ -43,8 +109,7 @@
     }
   ],
   "notes": [
-    "Dev versions, in-process fixtures, synthetic rewards and self-attestation never pass the V1.0 gate.",
-    "paired-inprocess.json is fixture/in-process evidence only; not live evidence.",
-    "adaptive-longrun.json is synthetic reward evaluation; not live evidence."
+    "300-scenario live paired study and statistical significance are optional performance research and not release blockers.",
+    "SDK/live pilots remain useful engineering evidence; no statistical significance requirement."
   ]
 }

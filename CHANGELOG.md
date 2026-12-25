@@ -37,6 +37,11 @@ This changelog covers the current 0.9.0-dev V0.9 UI/productization line and the 
 
 - Created independent `specweb` web profile with plugin + `benchmarks/live/specweb.patch.yml`; launched local server, authenticated HTML GET 200 (51,726 bytes). Report `v1-specweb-startup.json`. Browser clicks still not verified (only user window available).
 
+## Product-first repositioning (2026-12-25)
+
+- Added `AGENTS.md` carrying operator-approved positioning: installable product plugin first; papers as idea sources, no model training/academic benchmark reproduction. Release gate rewritten (`tools/release-evidence.mjs` schema v2) to require version/tests/CI/operator approval + product lifecycle/core/reuse/intent/file invalidation/fallback/cost/memory/UI evidence; 300-scenario paired study optional.
+- Default product flags added: `retainCompatibleJobs` default ON (resource-keyed read prefetch attaches to identical in-flight work instead of cancel/restart), `regionReuse=verified`, `nextIntentMode=local`, `idlePrepare=true`, `proactiveHints=false`, `extraModelCallsPerTurn=0`, `networkPrediction=false`, `persistentLearning=false` (SQLite prediction history only when explicit persistentLearning + auditFile); verified-only attribution remains. Added `test/product-defaults.test.mjs`; suite **146 tests**.
+
 ## 0.9.0-dev implementation-plan hardening (unreleased)
 
 - **PR01 attribution/control fixes:** new `src/learning/attribution.ts` (`AttributionTracker`, tool-specific argument normalization for read path aliases/default range, canonical keys, exact vs covered range classification). Formal tool observer now threads `callId` (local monotonic fallback) to start/finish callbacks; PredictionRuntime snapshots candidates at start via AttributionTracker, records actual service hooks from committed read/git, tool preview, search reuse, ReuseStore exact/range and git reuse. Rewards only for matched prediction + toolOK + verified non-native service; native success, failed tool, wrong/expired or background calls earn no reward; duplicate sources recorded as aux coverage; savedMs null. Adaptive bandit context keys now namespaced by `policyVersion` (default v1). `onPredictionWrong` rollback only when mismatch fell back to native. Added `test/attribution.test.mjs` (4 tests); full suite **145/145 pass**.

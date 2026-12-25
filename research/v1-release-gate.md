@@ -1,3 +1,5 @@
+> **2026-12-25 product-first revision:** This file is retained as research history. The operator-approved development/release standard is now `AGENTS.md`; 300-scenario paired studies and statistical significance are optional research, not product release blockers. The machine gate `tools/release-evidence.mjs` now evaluates product lifecycle/core/correctness/fallback/cost/memory/UI evidence.
+
 # V1.0 Release Gate Assessment
 
 Date: 2026-12-25

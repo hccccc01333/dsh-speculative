@@ -4,7 +4,7 @@ A local, read-only speculative execution layer for DeepSeek Harness (DSH).
 
 It watches what you are about to ask, predicts likely read-only tool calls, runs them in the background, and reuses the result when the real tool call arrives. Nothing here writes files, runs shell commands, or calls a model on its own.
 
-> **Status:** `0.9.0-dev`, unreleased. The V0.1–V0.9 implementation milestones are in place and the test suite is green, but the final V1.0 release gate is **NO-GO**: live DSH + model experiments and live browser verification are still missing. The historical local `v1.0.0` tag was a prototype milestone, not a release of this version.
+> **Status:** `0.9.0-dev` → product-first V1.0 candidate, unreleased. The project is now developed as an ordinary installable DSH plugin under [`AGENTS.md`](AGENTS.md): academic 300-scenario studies are optional research, not release blockers. Remaining work is product verification (install/disable/uninstall lifecycle, defaults, real DSH core behavior, UI) tracked by `research/product-release-evidence.json`.
 
 ## What it actually speeds up
 
@@ -48,7 +48,7 @@ and lists it in `dsh.profile.bundles`:
 After changing plugin code, re-enable or reload it in the DSH plugin manager. Typical development commands:
 
 ```powershell
-node --test "test/*.test.mjs"        # 145 tests
+node --test "test/*.test.mjs"        # 146 tests
 node tools/release-evidence.mjs      # machine-readable V1 gate -> research/release-evidence.json
 node benchmarks/runner/adaptive-longrun.mjs
 node benchmarks/runner/paired.mjs
@@ -81,7 +81,7 @@ The full list (31 keys) and ranges live in `readConfig` in [`index.js`](index.js
 - `index.js` – Host plugin composition, routes, tool wrappers, stream/draft observers, accounting.
 - `client.js` – DSH client extension: composer status and Plugins dashboard.
 - `src/interaction`, `src/prediction`, `src/planning`, `src/execution`, `src/learning`, `src/verification` – core runtime.
-- `test/` – Node test suite (141 tests, no external dependencies).
+- `test/` – Node test suite (146 tests, no external dependencies).
 - `benchmarks/` – scenario library, runners, reports and the live `speclive` overlay.
 - `docs/` – architecture, detailed behavior, roadmap, version ladder.
 - `research/` – readiness audits, release gate evidence and decisions.
@@ -91,21 +91,20 @@ The full list (31 keys) and ranges live in `readConfig` in [`index.js`](index.js
 - The predictive pieces are bounded local heuristics: curated concept groups for semantic ranking, per-tool argument memory for trajectory prediction, order-1..3 name transitions, and short TTL preview caches. They are not neural embeddings, a trained model, or versioned cache invalidation.
 - A4 model-assisted prediction requires an explicitly injected provider. No provider is bundled and the default plugin does not enable A4.
 - Token/cost accounting only records usage the host actually reports. Missing usage is never estimated. Default prices are zero.
-- The in-process pilot proves correctness (identical outputs/zero extra native formal calls under fixtures) but is not a latency release gate: cold no-overlap traces were slower. Live DSH + model evidence is still required.
+- Engineering tests prove reuse correctness/invalidation/fallback under fixtures; cold no-overlap traces were slower. Real-model latency studies are optional performance research, not a product release blocker.
 - The dashboard settings prototype writes a plugin-local file only when `auditFile` is configured; it does not override DSH host settings.
-- A first real live DSH headless + model paired pilot is recorded in `benchmarks/reports/v1-live-pilot.json` (B01-001 only; both arms completed, actual token usage recorded, ~0.998× wall-clock speedup, wording differs). It is a pilot, not the 300-scenario release evidence. Real desktop/browser click/copy/download verification is still **not done**. V1.0 cannot pass without them.
+- Real live pilots/audit slices exist under `benchmarks/reports/` as supporting evidence. They show large model-run variance; no statistical-significance claim is made and none blocks product release.
 
 ## Release gate
 
-`npm run release:gate` writes [`research/release-evidence.json`](research/release-evidence.json) and exits non-zero unless all of these are real and present:
+The operator-approved product-first release standard is in [`AGENTS.md`](AGENTS.md). `npm run release:gate` writes [`research/release-evidence.json`](research/release-evidence.json) and exits non-zero unless these are real and present:
 
 - package version `1.0.0`, local suite green;
-- live `benchmarks/reports/v1-live-paired.json` with ≥300 distinct B01–B10 scenarios, paired DSH + real model transport, confidence intervals, token/cost, and identical task results;
-- live browser verification (`click`, `copy`, `download`, diagnostics export);
+- product evidence `research/product-release-evidence.json`: install / enable / disable / uninstall, real DSH core use, reuse correctness, intent-change adjustment, file-change invalidation, automatic fallback, no extra fees, bounded memory and usable UI;
 - green hosted CI on Windows and Ubuntu;
 - recorded operator approval for public release and README restyle.
 
-In-process and synthetic reports are explicitly rejected as live evidence.
+The optional 300-scenario live paired study is research evidence only and is never required for release.
 
 ## License
 
