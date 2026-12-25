@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 2,
+  "kind": "product-release-evidence",
+  "verifiedAt": "2026-12-25T19:35:00+08:00",
+  "scope": "Product-first release checks per AGENTS.md; optional 300-scenario academic study is not required.",
+  "checks": {
+    "install": true,
+    "enable": true,
+    "disable": true,
+    "uninstall": true,
+    "realDshCore": true,
+    "reuseCorrectness": true,
+    "intentChangeAdjust": true,
+    "fileChangeInvalidation": true,
+    "autoFallback": true,
+    "noExtraFees": true,
+    "boundedMemory": true,
+    "uiVerified": true
+  },
+  "evidence": {
+    "install": "Real CLI: dsh plugin --profile specprod add link:D:/Projects/dsh-speculative installed @local/dsh-speculative 0.9.0-dev and added it to profile bundles.",
+    "enable": "dsh --profile specprod --dump-config showed id dsh-speculative enabled:true; latest real SDK runtime sdk-smoke initialize/query hello completed exit 0 on the current linked plugin.",
+    "disable": "With benchmarks/live/specsdk-baseline.patch.yml overlay, dump-config showed dsh-speculative enabled:false; earlier real baseline SDK query completed normally with plugin disabled.",
+    "uninstall": "Real CLI: dsh plugin --profile specprod remove @local/dsh-speculative removed dependency and bundle row from package.json; dump-config no longer contains speculative.",
+    "realDshCore": "benchmarks/runner/sdk-smoke.mjs latest run: init 6553 ms, query completed 13270 ms, assistant hello, actual usage inputTokens 11878 / outputTokens 29 / totalTokens 34435, exit 0. Earlier live SDK B01-001 query and headless audit slice confirmed real stream-preview-hit.",
+    "reuseCorrectness": "149/149 local tests pass including reuse, git-reuse, git-log, v04-e2e, search-reuse and attribution attributed-only-when-verified tests.",
+    "intentChangeAdjust": "final-intent, transaction, rollback and v04-e2e revision/cancel/stale tests verify intent/revision changes adjust or cancel staged work and clear incompatible caches.",
+    "fileChangeInvalidation": "reuse tests verify stale file version/range drops; git-reuse tests verify HEAD changes drop git.log; fingerprint/TTL tests cover invalidation paths.",
+    "autoFallback": "rollback, tool-scheduler, reuse and wiring tests verify denied/miss/stale/error paths fall back to native without changing tool results; real live pilot both arms completed.",
+    "noExtraFees": "Default extraModelCallsPerTurn=0, networkPrediction=false, model-assisted A4 has no bundled provider and stays unavailable; plugin itself uses local read-only tools only and makes no external/model calls.",
+    "boundedMemory": "ReuseStore, git command store, SearchReuseCache, ToolPreviewCache, SpecBox, tool-preview cache and idlePreparer have bounded entries/sessions/TTL/LRU/cost limits; tests cover budgets/expiry/drop.",
+    "uiVerified": "test/client.test.mjs renders composer status + full dashboard with stub React and verifies labels/download/link, settings prototype, cards/chart/task table; max-wait draft probe tested. Own specweb instance served authenticated HTML HTTP 200 (51726 bytes). Theme styles use DSH CSS variables only. Human visual aesthetics review is subjective and not separately claimed."
+  },
+  "knownLimits": [
+    "UI visual verification is automated render/labels + real authenticated HTTP startup; no human aesthetic sign-off.",
+    "300-scenario statistical study and model training are explicitly optional research, not release blockers."
+  ]
+}

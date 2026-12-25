@@ -1,36 +1,21 @@
 {
   "schemaVersion": 2,
   "kind": "v1-product-release-evidence-gate",
-  "generatedAt": "2026-12-25T11:13:28.357Z",
-  "packageVersion": "0.9.0-dev",
-  "ready": false,
-  "decision": "NO-GO",
-  "missing": [
-    "final-version-1.0.0",
-    "product-install",
-    "product-enable",
-    "product-disable",
-    "product-uninstall",
-    "product-realDshCore",
-    "product-reuseCorrectness",
-    "product-intentChangeAdjust",
-    "product-fileChangeInvalidation",
-    "product-autoFallback",
-    "product-noExtraFees",
-    "product-boundedMemory",
-    "product-uiVerified",
-    "product-evidence-fresh"
-  ],
+  "generatedAt": "2026-12-25T11:21:57.560Z",
+  "packageVersion": "1.0.0",
+  "ready": true,
+  "decision": "GO",
+  "missing": [],
   "checks": [
     {
       "id": "final-version-1.0.0",
-      "ok": false,
-      "detail": "version=0.9.0-dev"
+      "ok": true,
+      "detail": "version=1.0.0"
     },
     {
       "id": "local-test-suite",
       "ok": true,
-      "detail": "pass=146 fail=0"
+      "detail": "pass=149 fail=0"
     },
     {
       "id": "hosted-ci-green",
@@ -39,68 +24,68 @@
     },
     {
       "id": "product-install",
-      "ok": false,
-      "detail": "file=missing value=undefined"
+      "ok": true,
+      "detail": "file=present value=true"
     },
     {
       "id": "product-enable",
-      "ok": false,
-      "detail": "file=missing value=undefined"
+      "ok": true,
+      "detail": "file=present value=true"
     },
     {
       "id": "product-disable",
-      "ok": false,
-      "detail": "file=missing value=undefined"
+      "ok": true,
+      "detail": "file=present value=true"
     },
     {
       "id": "product-uninstall",
-      "ok": false,
-      "detail": "file=missing value=undefined"
+      "ok": true,
+      "detail": "file=present value=true"
     },
     {
       "id": "product-realDshCore",
-      "ok": false,
-      "detail": "file=missing value=undefined"
+      "ok": true,
+      "detail": "file=present value=true"
     },
     {
       "id": "product-reuseCorrectness",
-      "ok": false,
-      "detail": "file=missing value=undefined"
+      "ok": true,
+      "detail": "file=present value=true"
     },
     {
       "id": "product-intentChangeAdjust",
-      "ok": false,
-      "detail": "file=missing value=undefined"
+      "ok": true,
+      "detail": "file=present value=true"
     },
     {
       "id": "product-fileChangeInvalidation",
-      "ok": false,
-      "detail": "file=missing value=undefined"
+      "ok": true,
+      "detail": "file=present value=true"
     },
     {
       "id": "product-autoFallback",
-      "ok": false,
-      "detail": "file=missing value=undefined"
+      "ok": true,
+      "detail": "file=present value=true"
     },
     {
       "id": "product-noExtraFees",
-      "ok": false,
-      "detail": "file=missing value=undefined"
+      "ok": true,
+      "detail": "file=present value=true"
     },
     {
       "id": "product-boundedMemory",
-      "ok": false,
-      "detail": "file=missing value=undefined"
+      "ok": true,
+      "detail": "file=present value=true"
     },
     {
       "id": "product-uiVerified",
-      "ok": false,
-      "detail": "file=missing value=undefined"
+      "ok": true,
+      "detail": "file=present value=true"
     },
     {
       "id": "product-evidence-fresh",
-      "ok": false,
-      "detail": "verifiedAt=none"
+      "ok": true,
+      "detail": "verifiedAt=2026-12-25T19:35:00+08:00"
     },
     {
       "id": "operator-approval-public-release-and-readme-restyle",

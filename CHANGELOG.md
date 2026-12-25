@@ -37,6 +37,16 @@ This changelog covers the current 0.9.0-dev V0.9 UI/productization line and the 
 
 - Created independent `specweb` web profile with plugin + `benchmarks/live/specweb.patch.yml`; launched local server, authenticated HTML GET 200 (51,726 bytes). Report `v1-specweb-startup.json`. Browser clicks still not verified (only user window available).
 
+## 1.0.0 — first product release (2026-12-25)
+
+- Product-first release under `AGENTS.md`: installable/usable/maintainable DSH plugin; academic 300-scenario/statistical-significance gates removed as release blockers.
+- Verified real DSH lifecycle: CLI install into independent profile, enabled config composition, disabled overlay composition, and clean uninstall (dependency + bundle removed).
+- Verified real DSH core execution on current code: persistent SDK stdio initialize/query returned assistant "hello", actual usage reported, exit 0; earlier live B01 query and headless audit slice recorded real stream preview reuse.
+- Engineering evidence for correctness, intent/revision changes, file invalidation, fallback, fees-off defaults, bounded caches and client/dashboard behavior: **149 tests pass**, hosted CI green.
+- Default product capabilities include input/tool prediction, compatible in-flight read prefetch retention, verified read/git range reuse, local next-intent idle preparation via trajectory predictor, in-session learning; proactive hints/extra model calls/network/cross-session persistence stay off.
+- Client sends latest eligible draft within 900ms max wait during continuous typing; 350ms quiet debounce retained.
+- Product release evidence: `research/product-release-evidence.json`; machine gate `npm run release:gate` → GO.
+
 ## Product-first repositioning (2026-12-25)
 
 - Client DraftProbe max wait 900ms: continuous typing no longer suppresses draft prediction forever; latest eligible text is sent by the deadline while 350ms debounce stays. Test `client.test.mjs` verifies multiple rapid changes fire once with latest text/revision. Suite **149 tests**.
