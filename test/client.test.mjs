@@ -173,3 +173,34 @@ test('continuous typing still sends the latest draft by the 900ms max wait', asy
     globalThis.fetch = realFetch;
   }
 });
+
+test('proactive hints render only when enabled, stay quiet while typing, and fill editable draft on click', () => {
+  const stats = {
+    nextIntent: { proactiveHints: true, latestPredictions: [[{ id: 'p1', description: '检查相关测试与验收方式', confidence: 0.8, source: ['current-input'] }, { id: 'p2', description: '低置信度建议', confidence: 0.3, source: ['current-input'] }]] },
+    reuse: { exactHits: 1, rangeHits: 0 },
+  };
+  let stateCalls = 0;
+  let drafted = null;
+  const fakeReact = {
+    createElement(type, props, ...children) { return { type, props: props || {}, children: children.flat(Infinity) }; },
+    useState() { stateCalls += 1; return stateCalls === 1 ? [stats, () => {}] : [false, () => {}]; },
+    useEffect: () => {},
+  };
+  const mod = captured.factory(() => fakeReact);
+  const registrations = [];
+  mod.apply({ slots: { inject(name, cb) { return cb(); }, register(options, component) { registrations.push({ options, component }); return () => {}; } } });
+  const status = registrations.find(({ options }) => options.id === 'dsh-speculative-status');
+  const buttonsOf = (node) => !node ? [] : typeof node !== 'object' ? [] : node.type === 'button' ? [node] : (node.children || []).flatMap(buttonsOf);
+  stateCalls = 0;
+  const active = status.component({ useInput: (selector) => selector({ draft: '' }), inputActions: { setDraft: (text) => { drafted = text; } } });
+  const buttons = buttonsOf(active);
+  assert.ok(buttons.some((b) => b.children.includes('检查相关测试与验收方式')));
+  assert.equal(buttons.some((b) => b.children.includes('低置信度建议')), false);
+  assert.equal(buttons.some((b) => b.props['aria-label'] === '关闭建议'), true);
+  buttons.find((b) => b.children.includes('检查相关测试与验收方式')).props.onClick();
+  assert.equal(drafted, '检查相关测试与验收方式');
+  stateCalls = 0;
+  const whileTyping = status.component({ useInput: (selector) => selector({ draft: '用户正在输入' }), inputActions: { setDraft: () => { drafted = 'SHOULD_NOT_SET'; } } });
+  assert.deepEqual(buttonsOf(whileTyping), []);
+  assert.equal(drafted, '检查相关测试与验收方式');
+});

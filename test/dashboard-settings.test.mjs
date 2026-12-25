@@ -31,10 +31,10 @@ test('dashboard settings persist to plugin state beside the configured audit fil
   const saved = await (await settings1.fetch(new Request('http://localhost/api/speculative/settings', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ mode: 'conservative', backgroundConcurrency: 5, allowNetworkPrediction: true, allowExtraModelPrediction: true, localLearning: false, ignored: true }),
+    body: JSON.stringify({ mode: 'conservative', backgroundConcurrency: 5, allowNetworkPrediction: true, allowExtraModelPrediction: true, localLearning: false, proactiveHints: true, ignored: true }),
   }))).json();
   assert.equal(saved.persisted, true);
-  assert.deepEqual(saved.settings, { mode: 'conservative', backgroundConcurrency: 5, allowNetworkPrediction: true, allowExtraModelPrediction: true, localLearning: false });
+  assert.deepEqual(saved.settings, { mode: 'conservative', backgroundConcurrency: 5, allowNetworkPrediction: true, allowExtraModelPrediction: true, localLearning: false, proactiveHints: true });
   const onDisk = JSON.parse(await readFile(path.join(dir, 'dashboard-settings.json'), 'utf8'));
   assert.deepEqual(onDisk, saved.settings);
 
@@ -50,5 +50,5 @@ test('dashboard settings persist to plugin state beside the configured audit fil
   apply(harness(dir, routes3), { enabled: true, auditFile });
   const settings3 = routes3.find((route) => route.path === '/api/speculative/settings');
   const fallback = await (await settings3.fetch(new Request('http://localhost/api/speculative/settings'))).json();
-  assert.deepEqual(fallback.settings, { mode: 'balanced', backgroundConcurrency: 2, allowNetworkPrediction: false, allowExtraModelPrediction: false, localLearning: true });
+  assert.deepEqual(fallback.settings, { mode: 'balanced', backgroundConcurrency: 2, allowNetworkPrediction: false, allowExtraModelPrediction: false, localLearning: true, proactiveHints: false });
 });

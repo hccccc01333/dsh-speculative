@@ -188,28 +188,63 @@ window.__ModuleLoader__.load({
       return Number.isInteger(value) ? String(value) : value.toFixed(3);
     }
 
-    function SpeculativeStatus() {
-      const summary = summarizeStats(useStatsPoll());
-      if (!summary) return null;
-      return React.createElement(
-        'span',
-        {
-          role: 'status',
-          'aria-live': 'polite',
-          'aria-atomic': 'true',
-          style: {
-            color: 'inherit',
-            opacity: 0.65,
-            fontSize: '12px',
-            lineHeight: 1.4,
-            pointerEvents: 'none',
-            userSelect: 'none',
-            whiteSpace: 'nowrap',
+    function SpeculativeStatus(props) {
+      const rawStats = useStatsPoll();
+      const summary = summarizeStats(rawStats);
+      const [dismissed, setDismissed] = React.useState(false);
+      let draftText = '';
+      try {
+        if (props && typeof props.useInput === 'function') draftText = props.useInput((state) => state.draft) || '';
+      } catch {
+        draftText = '';
+      }
+      const nextIntent = rawStats && typeof rawStats.nextIntent === 'object' && rawStats.nextIntent !== null ? rawStats.nextIntent : {};
+      const predictionLists = Array.isArray(nextIntent.latestPredictions) ? nextIntent.latestPredictions : [];
+      const latest = predictionLists.length > 0 && Array.isArray(predictionLists[predictionLists.length - 1]) ? predictionLists[predictionLists.length - 1] : [];
+      const suggestions = nextIntent.proactiveHints === true && !dismissed && String(draftText || '').trim().length === 0
+        ? latest.filter((item) => item && typeof item.description === 'string' && Number(item.confidence) >= 0.6).slice(0, 3)
+        : [];
+      if (!summary && suggestions.length === 0) return null;
+      const children = [];
+      if (summary) {
+        children.push(React.createElement(
+          'span',
+          {
+            key: 'status',
+            role: 'status',
+            'aria-live': 'polite',
+            'aria-atomic': 'true',
+            style: { color: 'inherit', opacity: 0.65, fontSize: '12px', lineHeight: 1.4, userSelect: 'none', whiteSpace: 'nowrap' },
           },
-        },
-        `Speculative · reuse ${summary.hits} · prefetched ${summary.prefetched}` +
-          (summary.ready > 0 ? ` · prepared ${summary.ready}` : ''),
-      );
+          `Speculative · reuse ${summary.hits} · prefetched ${summary.prefetched}` + (summary.ready > 0 ? ` · prepared ${summary.ready}` : ''),
+        ));
+      }
+      if (suggestions.length > 0) {
+        children.push(React.createElement(
+          'div',
+          { key: 'suggestions', style: { display: 'inline-flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', pointerEvents: 'auto' } },
+          React.createElement('span', { style: { fontSize: '12px', opacity: 0.75 } }, '你可能还想继续：'),
+          suggestions.map((item, index) => React.createElement('button', {
+            key: item.id || `suggestion-${index}`,
+            type: 'button',
+            title: `来源：${Array.isArray(item.source) ? item.source.join(', ') : 'local'}`,
+            onClick: () => {
+              try {
+                if (props && props.inputActions && typeof props.inputActions.setDraft === 'function') props.inputActions.setDraft(item.description);
+              } catch {
+                // Draft insertion must never interfere with the composer.
+              }
+            },
+            style: { fontSize: '12px', padding: '2px 8px', borderRadius: '999px', border: `1px solid ${COLORS.border}`, background: COLORS.surface, color: COLORS.text, cursor: 'pointer' },
+          }, item.description)),
+          React.createElement('button', {
+            key: 'dismiss', type: 'button', title: '暂时不显示建议', 'aria-label': '关闭建议',
+            onClick: () => setDismissed(true),
+            style: { fontSize: '12px', border: 'none', background: 'transparent', color: COLORS.muted, cursor: 'pointer' },
+          }, '×'),
+        ));
+      }
+      return React.createElement('div', { role: 'group', style: { display: 'inline-flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', pointerEvents: 'none' } }, ...children);
     }
 
     function tableBlock(title, headers, rows, key) {
@@ -338,6 +373,7 @@ window.__ModuleLoader__.load({
       const [network, setNetwork] = React.useState(saved.allowNetworkPrediction === true);
       const [extraModel, setExtraModel] = React.useState(saved.allowExtraModelPrediction === true);
       const [localLearning, setLocalLearning] = React.useState(saved.localLearning !== false);
+      const [proactiveHints, setProactiveHints] = React.useState(saved.proactiveHints === true);
       const [status, setStatus] = React.useState('');
       const current = props && typeof props.settings === 'object' && props.settings !== null ? props.settings : {};
       const config = {
@@ -348,6 +384,7 @@ window.__ModuleLoader__.load({
         allowNetworkPrediction: network,
         allowExtraModelPrediction: extraModel,
         localLearning,
+        proactiveHints,
         currentHostSettings: current,
       };
       const json = JSON.stringify(config, null, 2);
@@ -373,11 +410,22 @@ window.__ModuleLoader__.load({
               allowNetworkPrediction: network,
               allowExtraModelPrediction: extraModel,
               localLearning,
+              proactiveHints,
             }),
           }).then((response) => response.json()).then((result) => setStatus(result.persisted ? 'Saved to dashboard settings' : 'Saved in memory'))
             .catch(() => setStatus('Save unavailable'));
         } catch {
           setStatus('Save unavailable');
+        }
+      };
+      const clearLearning = () => {
+        try {
+          fetch('/api/speculative/privacy/clear', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })
+            .then((response) => response.json())
+            .then((result) => setStatus(result.cleared ? 'Learned preferences cleared' : 'Nothing to clear'))
+            .catch(() => setStatus('Clear unavailable'));
+        } catch {
+          setStatus('Clear unavailable');
         }
       };
       const option = (label, active, onClick, key) =>
@@ -404,7 +452,7 @@ window.__ModuleLoader__.load({
         'section',
         { 'aria-label': 'Speculative settings prototype', style: { border: `1px solid ${COLORS.border}`, borderRadius: '8px', padding: '14px', display: 'flex', flexDirection: 'column', gap: '10px' } },
         React.createElement('h3', { style: { margin: 0, fontSize: '14px', fontWeight: 600 } }, 'Settings prototype'),
-        React.createElement('div', { style: { color: COLORS.muted, fontSize: '12px' } }, 'Local preview only. Changes below are not applied to DSH.'),
+        React.createElement('div', { style: { color: COLORS.muted, fontSize: '12px' } }, 'Plugin-local preferences only. Host DSH configuration is not overwritten.'),
         React.createElement(
           'div',
           { style: { display: 'flex', flexWrap: 'wrap', gap: '6px', alignItems: 'center' } },
@@ -429,11 +477,13 @@ window.__ModuleLoader__.load({
           React.createElement('label', null, React.createElement('input', { type: 'checkbox', checked: network, onChange: (event) => setNetwork(event.target.checked) }), ' Allow network prediction'),
           React.createElement('label', null, React.createElement('input', { type: 'checkbox', checked: extraModel, onChange: (event) => setExtraModel(event.target.checked) }), ' Allow extra model prediction'),
           React.createElement('label', null, React.createElement('input', { type: 'checkbox', checked: localLearning, onChange: (event) => setLocalLearning(event.target.checked) }), ' Local learning'),
+          React.createElement('label', null, React.createElement('input', { type: 'checkbox', checked: proactiveHints, onChange: (event) => setProactiveHints(event.target.checked) }), ' Proactive next-step hints'),
         ),
         React.createElement('pre', { style: { margin: 0, padding: '10px', overflow: 'auto', border: `1px solid ${COLORS.border}`, borderRadius: '6px', fontSize: '11px', background: COLORS.surface } }, json),
         React.createElement('div', { style: { display: 'flex', gap: '8px', alignItems: 'center' } },
           React.createElement('button', { type: 'button', onClick: save, style: { padding: '4px 10px', borderRadius: '6px', border: `1px solid ${COLORS.accent}`, background: COLORS.surface, color: COLORS.text, cursor: 'pointer', fontSize: '12px' } }, 'Save prototype settings'),
           React.createElement('button', { type: 'button', onClick: copy, style: { padding: '4px 10px', borderRadius: '6px', border: `1px solid ${COLORS.border}`, background: COLORS.surface, color: COLORS.text, cursor: 'pointer', fontSize: '12px' } }, 'Copy JSON'),
+          React.createElement('button', { type: 'button', onClick: clearLearning, style: { padding: '4px 10px', borderRadius: '6px', border: `1px solid ${COLORS.border}`, background: COLORS.surface, color: COLORS.text, cursor: 'pointer', fontSize: '12px' } }, 'Clear learned preferences'),
           React.createElement('span', { style: { color: COLORS.muted, fontSize: '12px' } }, status),
         ),
       );

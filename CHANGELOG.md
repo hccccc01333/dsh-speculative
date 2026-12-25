@@ -39,6 +39,8 @@ This changelog covers the current 0.9.0-dev V0.9 UI/productization line and the 
 
 ## 1.1.0-dev — product interaction upgrade (in progress)
 
+- Proactive hints product entry: when `proactiveHints` enabled from plugin settings, composer.dock status renders up to 3 high-confidence next-intent suggestions (>=0.6), hides while draft has text or on dismiss, button click calls DSH `inputActions.setDraft(description)` to fill editable draft only (never auto-send). Settings prototype adds Proactive hints checkbox persisted plugin-local and applied to config; privacy clear route `POST /api/speculative/privacy/clear` clears learned preferences and latest predictions; Dashboard adds Clear learned preferences button. Tests cover suggestion render/draft-fill/typing silence and settings/route. Suite **155 tests**.
+
 - SWAN multi-segment reuse baseline: `combineVerifiedSegments` joins multiple already version-verified cached read fragments with overlap dedupe and exact requested-range completeness; missing gap falls back native and records missing segment; conflicting overlapping text drops involved entries and falls back. Shadow mode audits `region-shadow`; off never joins. Attribution reports one derived service/one hit. Test verifies gaps + joined 1..5 range without native call. Suite **154 tests**.
 
 - P0 config effectiveness: `regionReuse` now truly controls read range serving (`off` native only, `shadow` audits `region-shadow` but native, `verified` serves verified projected ranges). `nextIntentMode` controls local/shadow/off/model-fallback idle prediction. `extraModelCallsPerTurn` enforced inside prediction runtime per session revision; 0 removes model source before provider call. Tests cover modes.

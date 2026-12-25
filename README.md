@@ -48,7 +48,7 @@ and lists it in `dsh.profile.bundles`:
 After changing plugin code, re-enable or reload it in the DSH plugin manager. Typical development commands:
 
 ```powershell
-node --test "test/*.test.mjs"        # 154 tests
+node --test "test/*.test.mjs"        # 155 tests
 node tools/release-evidence.mjs      # machine-readable V1 gate -> research/release-evidence.json
 node benchmarks/runner/adaptive-longrun.mjs
 node benchmarks/runner/paired.mjs
@@ -81,7 +81,7 @@ The full list (31 keys) and ranges live in `readConfig` in [`index.js`](index.js
 - `index.js` – Host plugin composition, routes, tool wrappers, stream/draft observers, accounting.
 - `client.js` – DSH client extension: composer status and Plugins dashboard.
 - `src/interaction`, `src/prediction`, `src/planning`, `src/execution`, `src/learning`, `src/verification` – core runtime.
-- `test/` – Node test suite (154 tests, no external dependencies).
+- `test/` – Node test suite (155 tests, no external dependencies).
 - `benchmarks/` – scenario library, runners, reports and the live `speclive` overlay.
 - `docs/` – architecture, detailed behavior, roadmap, version ladder.
 - `research/` – readiness audits, release gate evidence and decisions.

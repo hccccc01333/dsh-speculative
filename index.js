@@ -421,7 +421,7 @@ export function apply(ctx, rawConfig) {
   const dashboardSettingsPath = config.auditFile.length > 0
     ? path.join(path.dirname(path.resolve(pluginDir, config.auditFile)), 'dashboard-settings.json')
     : null;
-  let dashboardSettings = { mode: 'balanced', backgroundConcurrency: 2, allowNetworkPrediction: false, allowExtraModelPrediction: false, localLearning: true };
+  let dashboardSettings = { mode: 'balanced', backgroundConcurrency: 2, allowNetworkPrediction: false, allowExtraModelPrediction: false, localLearning: true, proactiveHints: config.proactiveHints === true };
   const sanitizeDashboardSettings = (value) => {
     const source = value && typeof value === 'object' && !Array.isArray(value) ? value : {};
     const mode = ['conservative', 'balanced', 'aggressive'].includes(source.mode) ? source.mode : 'balanced';
@@ -432,6 +432,7 @@ export function apply(ctx, rawConfig) {
       allowNetworkPrediction: source.allowNetworkPrediction === true,
       allowExtraModelPrediction: source.allowExtraModelPrediction === true,
       localLearning: source.localLearning !== false,
+      proactiveHints: source.proactiveHints === true,
     };
   };
   let dashboardSettingsLoaded = Promise.resolve();
@@ -1482,6 +1483,7 @@ export function apply(ctx, rawConfig) {
               try { payload = await request.json(); } catch { payload = null; }
               if (payload && typeof payload === 'object' && !Array.isArray(payload)) {
                 dashboardSettings = sanitizeDashboardSettings({ ...dashboardSettings, ...payload });
+                config.proactiveHints = dashboardSettings.proactiveHints;
                 if (dashboardSettingsPath) {
                   try {
                     await mkdir(path.dirname(dashboardSettingsPath), { recursive: true });
@@ -1499,6 +1501,23 @@ export function apply(ctx, rawConfig) {
           },
         }),
       'dsh-speculative:settings-route',
+    );
+    ctx.effect(
+      () =>
+        connection.fetch.register({
+          path: '/api/speculative/privacy/clear',
+          methods: ['POST'],
+          requestBody: 'buffered',
+          fetch: async () => {
+            intentMemory.clearLearning();
+            recentIntentPredictions.clear();
+            return new Response(JSON.stringify({ cleared: true, learning: intentMemory.stats() }), {
+              status: 200,
+              headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
+            });
+          },
+        }),
+      'dsh-speculative:privacy-clear-route',
     );
   }
 
