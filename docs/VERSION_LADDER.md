@@ -1,4 +1,6 @@
-# Version Ladder — one plan milestone per version
+# Version Ladder — historical research milestones
+
+> **2026-12-25:** `1.0.0` first product release supersedes this academic ladder for release decisions. See `AGENTS.md` and `research/product-release-evidence.json`. Earlier 0.1–0.9 entries are retained as history.
 
 Policy adopted 2026-12-24 after operator feedback: iterate one version at a time (`0.1 → … → 0.9 → 1.0`), never bundle multiple plan milestones into one bump.
 
