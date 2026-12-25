@@ -37,7 +37,7 @@ This changelog covers the current 0.9.0-dev V0.9 UI/productization line and the 
 
 - Created independent `specweb` web profile with plugin + `benchmarks/live/specweb.patch.yml`; launched local server, authenticated HTML GET 200 (51,726 bytes). Report `v1-specweb-startup.json`. Browser clicks still not verified (only user window available).
 
-## 1.1.0-dev — product interaction upgrade (in progress)
+## 1.1.0 — predictive interaction upgrade (2026-12-25)
 
 - L4 related-file preparation baseline: `suggestRelatedReadPaths` heuristically maps code files to co-located `.test/.spec` and `test(s)/` locations; prefetch adds at most `maxRelated` (default 1) related read candidate, nonexistent paths filtered by realpath, related markers stored in record/audit. Test verifies existing src/app.test.js actually prefetched beside predicted src/app.js. Suite **158 tests**.
 

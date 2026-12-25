@@ -4,7 +4,7 @@ A local, read-only speculative execution layer for DeepSeek Harness (DSH).
 
 It watches what you are about to ask, predicts likely read-only tool calls, runs them in the background, and reuses the result when the real tool call arrives. Nothing here writes files, runs shell commands, or calls a model on its own.
 
-> **Status:** **`1.1.0-dev`** — V1.1 development on top of the released `1.0.0` baseline. Developed as an ordinary installable DSH plugin under [`AGENTS.md`](AGENTS.md); academic 300-scenario studies are optional research, not release blockers. Product release evidence for 1.0.0 is recorded in [`research/product-release-evidence.json`](research/product-release-evidence.json); V1.1 requires fresh verification before release.
+> **Status:** **`1.1.0`** — predictive interaction upgrade release on top of `1.0.0`. Developed as an ordinary installable DSH plugin under [`AGENTS.md`](AGENTS.md); academic 300-scenario studies are optional research, not release blockers. Product release evidence is recorded in [`research/product-release-evidence.json`](research/product-release-evidence.json) and checked by `npm run release:gate`.
 
 ## What it actually speeds up
 

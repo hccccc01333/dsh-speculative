@@ -1,21 +1,21 @@
 {
   "schemaVersion": 2,
   "kind": "v1-product-release-evidence-gate",
-  "generatedAt": "2026-12-25T11:25:30.380Z",
-  "packageVersion": "1.0.0",
+  "generatedAt": "2026-12-25T12:08:40.322Z",
+  "packageVersion": "1.1.0",
   "ready": true,
   "decision": "GO",
   "missing": [],
   "checks": [
     {
-      "id": "final-version-1.0.0",
+      "id": "final-version-1.1.0",
       "ok": true,
-      "detail": "version=1.0.0"
+      "detail": "version=1.1.0"
     },
     {
       "id": "local-test-suite",
       "ok": true,
-      "detail": "pass=149 fail=0"
+      "detail": "pass=158 fail=0"
     },
     {
       "id": "hosted-ci-green",
@@ -85,7 +85,7 @@
     {
       "id": "product-evidence-fresh",
       "ok": true,
-      "detail": "verifiedAt=2026-12-25T19:35:00+08:00"
+      "detail": "verifiedAt=2026-12-25T20:20:00+08:00"
     },
     {
       "id": "operator-approval-public-release-and-readme-restyle",
