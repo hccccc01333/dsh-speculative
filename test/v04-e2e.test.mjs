@@ -40,6 +40,7 @@ test('V0.4 demo: unsent draft prefetches a read through the scheduler; formal re
   };
 
   const wrappers = [];
+  const streamHandlers = [];
   const routes = [];
   let nativeReads = 0;
   let nativeGreps = 0;
@@ -64,6 +65,7 @@ test('V0.4 demo: unsent draft prefetches a read through the scheduler; formal re
     },
     on(name, listener) {
       if (name === 'tools/execute') wrappers.push(listener);
+      else if (name === 'agent/assistant-stream') streamHandlers.push(listener);
       return () => {};
     },
     effect(fn) {
@@ -148,7 +150,7 @@ test('V0.4 demo: unsent draft prefetches a read through the scheduler; formal re
     draftEnabled: true,
     prefetchEnabled: true,
     sequenceEnabled: false,
-    streamPrefetchEnabled: false,
+    streamPrefetchEnabled: true,
     gitPrefetchEnabled: false,
     searchReuseEnabled: true,
     auditFile: '',
@@ -368,4 +370,43 @@ test('V0.4 demo: unsent draft prefetches a read through the scheduler; formal re
   assert.equal(nativeReads, nativeBeforeCommittedRead, 'formal read should be served from committedResults with fresh digest');
   const committedReadStats = await (await statsRoute.fetch(new Request('http://localhost/api/speculative/stats'))).json();
   assert.ok(committedReadStats.committedResults.readHits >= 1, 'committed read result must be consumed directly');
+
+  // V0.6 generic streamed tool-call previews: grep, glob and git.diff auto-execute during the stream
+  // and exact formal calls consume the fresh preview without another native invocation.
+  assert.ok(streamHandlers.length >= 1, 'stream handler should be registered when streamPrefetchEnabled');
+  const emitStream = (frame) => { for (const handler of streamHandlers) handler({ agent: { id: 's1' }, frame }); };
+  const beforeStreamGreps = nativeGreps;
+  const beforeStreamGlob = auxiliaryCalls.glob ?? 0;
+  const beforeStreamDiff = auxiliaryCalls['git.diff'] ?? 0;
+  emitStream({ type: 'chunk', attemptId: 'stream-attempt-1', chunk: { type: 'tool-call-delta', index: 0, name: 'grep', argumentsDelta: '{"pattern":"FIXME"}' } });
+  emitStream({ type: 'chunk', attemptId: 'stream-attempt-1', chunk: { type: 'block-end', index: 1, block: { type: 'tool-call', name: 'glob', arguments: '{"pattern":"src/**/*.js"}' } } });
+  emitStream({ type: 'chunk', attemptId: 'stream-attempt-1', chunk: { type: 'tool-call-delta', index: 2, name: 'git.diff', argumentsDelta: '{}' } });
+  const streamStarted = Date.now();
+  let streamStats;
+  while (Date.now() - streamStarted < 1500) {
+    streamStats = await (await statsRoute.fetch(new Request('http://localhost/api/speculative/stats'))).json();
+    if (nativeGreps > beforeStreamGreps
+      && (auxiliaryCalls.glob ?? 0) > beforeStreamGlob
+      && (auxiliaryCalls['git.diff'] ?? 0) > beforeStreamDiff
+      && streamStats.scheduler.active === 0 && streamStats.scheduler.queued === 0) break;
+    await sleep(10);
+  }
+  assert.equal(nativeGreps, beforeStreamGreps + 1, 'streamed grep should execute once');
+  assert.equal(auxiliaryCalls.glob, beforeStreamGlob + 1, 'streamed glob should execute once');
+  assert.equal(auxiliaryCalls['git.diff'], beforeStreamDiff + 1, 'streamed git.diff should execute once');
+  assert.ok(streamStats.toolPreviews.stored >= 3);
+  const nativeBeforePreviewHits = { grep: nativeGreps, glob: auxiliaryCalls.glob, diff: auxiliaryCalls['git.diff'] };
+  for (const [name, args] of [['grep', { pattern: 'FIXME' }], ['glob', { pattern: 'src/**/*.js' }], ['git.diff', {}]]) {
+    const hit = await tools.execute({
+      calls: [{ type: 'tool-call', id: `formal-${name}`, name, arguments: JSON.stringify(args) }],
+      signal: new AbortController().signal,
+      agent: { id: 's1' },
+    });
+    assert.equal(hit.results[0].result.isError, false);
+  }
+  assert.equal(nativeGreps, nativeBeforePreviewHits.grep);
+  assert.equal(auxiliaryCalls.glob, nativeBeforePreviewHits.glob);
+  assert.equal(auxiliaryCalls['git.diff'], nativeBeforePreviewHits.diff);
+  const afterPreviewHits = await (await statsRoute.fetch(new Request('http://localhost/api/speculative/stats'))).json();
+  assert.ok(afterPreviewHits.toolPreviews.hits >= 3, 'exact formal calls should hit streamed tool previews');
 });

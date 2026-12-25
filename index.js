@@ -9,6 +9,8 @@ import { DraftStore } from './src/draft-store.js';
 import { createDraftIngress } from './src/draft-ingress.js';
 import { createPrefetcher, createSpeculationGuard, speculation } from './src/prefetch.js';
 import { createSearchReuseCache } from './src/execution/search-reuse.js';
+import { createToolPreviewCache } from './src/execution/tool-preview-cache.js';
+import { previewFromStreamedToolCall, streamPreviewKey } from './src/execution/stream-tool-preview.js';
 import { isReadArgs, projectReadValue } from './src/derive.js';
 import { fileDigest } from './src/version.js';
 import { gitHead, planPwshGitLog } from './src/git-log.js';
@@ -145,6 +147,7 @@ export function apply(ctx, rawConfig) {
   ctx.effect(() => () => planningRuntime.close());
   const transactions = new TransactionManager({ maxTransactions: config.maxDraftSessions * 2 });
   const searchReuse = createSearchReuseCache({ ttlMs: 3000, maxEntries: 64 });
+  const toolPreviews = createToolPreviewCache({ ttlMs: 3000, maxEntries: 64 });
   const committedHits = { read: 0, git: 0 };
   let dropPrefetchedCache = null;
   const lastPlainRevision = new Map();
@@ -458,6 +461,11 @@ export function apply(ctx, rawConfig) {
     } catch {
       // Search cache invalidation is best-effort.
     }
+    try {
+      toolPreviews.dropSession(sessionId);
+    } catch {
+      // Stream preview invalidation is best-effort.
+    }
     return dropped;
   };
 
@@ -478,6 +486,19 @@ export function apply(ctx, rawConfig) {
       }
       throw error;
     }
+  });
+  ctx.on('tools/execute', (exec, next) => {
+    if (!exec || speculation.getStore() || exec.host !== undefined) return next();
+    const toolName = exec.definition?.name;
+    if (!toolName || !['grep', 'glob', 'files.list', 'git.status', 'git.diff', 'git.show'].includes(toolName)) return next();
+    let args = exec.arguments;
+    if (typeof args === 'string') {
+      try { args = JSON.parse(args); } catch { return next(); }
+    }
+    const hit = toolPreviews.lookup(exec.agent?.id, toolName, args);
+    if (!hit) return next();
+    audit({ event: 'stream-preview-hit', tool: toolName, target: sha256Text(JSON.stringify(args ?? {})).slice(0, 12) });
+    return hit;
   });
   ctx.on('tools/execute', async (exec, next) => {
     if (!exec || speculation.getStore() || exec.host !== undefined) return next();
@@ -818,13 +839,64 @@ export function apply(ctx, rawConfig) {
           );
           audit({ event: 'stream', tool: 'read', to: sha256Text(path).slice(0, 12) });
         };
+        const scheduleToolPreview = (index, toolName, args) => {
+          const previewKey = streamPreviewKey(agent.id, toolName, args);
+          const call = state.calls.get(index) ?? { name: '', args: '', scheduledPath: null, scheduledPreviewKey: null, overflow: false };
+          if (call.scheduledPreviewKey === previewKey) return;
+          call.scheduledPreviewKey = previewKey;
+          state.calls.set(index, call);
+          const jobKey = `stream-tool:${agent.id}:${frame.attemptId}:${index}`;
+          state.jobs.add(jobKey);
+          let sessionJobs = streamJobsBySession.get(agent.id);
+          if (!sessionJobs) {
+            sessionJobs = new Set();
+            streamJobsBySession.set(agent.id, sessionJobs);
+          }
+          sessionJobs.add(jobKey);
+          void (async () => {
+            try {
+              const batch = await speculation.run(
+                {
+                  agentId: agent.id,
+                  allows: (exec) => exec.name === toolName && JSON.stringify(exec.arguments) === JSON.stringify(args)
+                },
+                () => readToolAdapter.execute(
+                  { name: toolName, arguments: args },
+                  AbortSignal.timeout(config.prefetchTimeoutMs),
+                  { agent }
+                )
+              );
+              const result = batch?.results?.[0]?.result;
+              if (!result || result.isError !== false) return;
+              toolPreviews.remember(agent.id, toolName, args, result);
+              const tx = transactions.openForSession(agent.id);
+              if (tx) {
+                const taskId = taskIdFor(toolName, args);
+                transactions.registerTasks(tx.id, [taskId]);
+                transactions.stageResult(tx.id, taskId, result, toolName === 'grep'
+                  ? { kind: 'files.search', pattern: args.pattern }
+                  : { kind: 'tool.preview', tool: toolName, args });
+              }
+              audit({ event: 'stream', tool: toolName, to: sha256Text(streamPreviewKey(agent.id, toolName, args)).slice(0, 12) });
+            } catch {
+              // Streamed tool preview execution is best-effort.
+            } finally {
+              state.jobs.delete(jobKey);
+              const jobs = streamJobsBySession.get(agent.id);
+              if (jobs) {
+                jobs.delete(jobKey);
+                if (jobs.size === 0) streamJobsBySession.delete(agent.id);
+              }
+            }
+          })();
+        };
 
         if (frame.type === 'chunk') {
           const chunk = frame.chunk;
           if (!chunk) return;
           if (chunk.type === 'tool-call-delta') {
             if (!state.calls.has(chunk.index) && state.calls.size >= MAX_STREAM_CALLS) return;
-            const call = state.calls.get(chunk.index) ?? { name: '', args: '', scheduledPath: null, overflow: false };
+            const call = state.calls.get(chunk.index) ?? { name: '', args: '', scheduledPath: null, scheduledPreviewKey: null, overflow: false };
             if (typeof chunk.name === 'string' && chunk.name.length > 0) call.name = chunk.name;
             if (typeof chunk.argumentsDelta === 'string' && !call.overflow) {
               if (call.args.length + chunk.argumentsDelta.length > MAX_STREAM_ARGS) call.overflow = true;
@@ -834,13 +906,16 @@ export function apply(ctx, rawConfig) {
             if (call.name === 'read' && !call.overflow) {
               const path = filePathFromArguments(call.args);
               if (path) scheduleRead(chunk.index, path);
+            } else if (call.name && call.name !== 'read' && !call.overflow) {
+              const preview = previewFromStreamedToolCall(call.name, call.args, false);
+              if (preview) scheduleToolPreview(chunk.index, preview.toolName, preview.args);
             }
           } else if (chunk.type === 'block-end') {
             const block = chunk.block;
-            if (block && block.type === 'tool-call' && block.name === 'read' && typeof block.arguments === 'string') {
+            if (block && block.type === 'tool-call' && typeof block.name === 'string' && typeof block.arguments === 'string') {
               if (!state.calls.has(chunk.index) && state.calls.size >= MAX_STREAM_CALLS) return;
-              const call = state.calls.get(chunk.index) ?? { name: '', args: '', scheduledPath: null, overflow: false };
-              call.name = 'read';
+              const call = state.calls.get(chunk.index) ?? { name: '', args: '', scheduledPath: null, scheduledPreviewKey: null, overflow: false };
+              call.name = block.name;
               if (block.arguments.length > MAX_STREAM_ARGS) {
                 call.overflow = true;
               } else {
@@ -849,8 +924,13 @@ export function apply(ctx, rawConfig) {
               }
               state.calls.set(chunk.index, call);
               if (!call.overflow) {
-                const path = filePathFromArguments(block.arguments);
-                if (path) scheduleRead(chunk.index, path);
+                if (call.name === 'read') {
+                  const path = filePathFromArguments(block.arguments);
+                  if (path) scheduleRead(chunk.index, path);
+                } else {
+                  const preview = previewFromStreamedToolCall(call.name, block.arguments, true);
+                  if (preview) scheduleToolPreview(chunk.index, preview.toolName, preview.args);
+                }
               }
             }
           }
@@ -1130,6 +1210,7 @@ export function apply(ctx, rawConfig) {
       },
       reuse: service.stats(),
       searchReuse: searchReuse.stats(),
+      toolPreviews: toolPreviews.stats(),
       committedResults: { readHits: committedHits.read, gitHits: committedHits.git },
       rollback: { ...rollbackStats },
       draft: { sessions: drafts ? drafts.size() : 0 },

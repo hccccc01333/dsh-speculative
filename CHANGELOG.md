@@ -1,6 +1,16 @@
 # Changelog
 
-This changelog covers the current 0.5.0-dev V0.5 dynamic-correction/transactions line and the earlier 0.1.0-dev/0.2.0-dev/0.3.0-dev/0.4.0-dev development baselines plus the 0.2.0 preview/prototype history. The earlier local `v1.0.0` tag was a prototype-scope milestone under a narrower scope; it did not satisfy the full V0.0–V1.0 implementation plan and is not claimed as final plan V1.0.
+This changelog covers the current 0.6.0-dev V0.6 asynchronous-predictive-interaction line and the earlier 0.1.0-dev–0.5.0-dev development baselines plus the 0.2.0 preview/prototype history.
+
+## 0.6.0-dev — V0.6 asynchronous predictive interaction (unreleased)
+
+### V0.6 completion in this version
+
+- Added `src/execution/stream-tool-preview.js`: parses streamed tool-call name/argument fragments into safe preview requests for grep/glob (complete single quoted pattern key, including partial JSON after closing quote) and no-arg files.list/git.status/git.diff/git.show (complete JSON); rejects unknown/write/pwsh and extra args.
+- Added `src/execution/tool-preview-cache.js`: per-agent/tool/canonical-args exact preview cache (TTL 3000ms, max 64), cloned values, expiry/session-drop invalidation, counters (`stats.toolPreviews`).
+- `index.js` stream handler: generic preview requests execute once per streamed call under narrow `speculation.run({agentId,allows: exact tool+args})` via adapter/registry/shared scheduler at background priority; non-error results populate `toolPreviews`, stage `{kind:"files.search",pattern}` for grep or `{kind:"tool.preview",tool,args}` into any open transaction, audit only hashed target. A `tools/execute` wrapper serves formal non-speculative exact matches from fresh previews; missed/expired falls through. `dropPrefetchedCache`/session invalidation clears preview entries.
+- Independent previews of grep/glob/git.diff execute as separate background jobs on shared scheduler; formal tools remain foreground-preemptive (existing scheduler/tool tests). TrajectoryPredictor session observations persist across turns and feed subsequent draft predictions (existing trajectory/prediction tests).
+- Tests: new `test/stream-tool-preview.test.mjs` covers parser safety/cache (2 tests); `test/v04-e2e.test.mjs` streams grep FIXME, glob `src/**/*.js`, git.diff `{}` → one background native call each → formal exact calls hit previews with zero extra native calls and `toolPreviews.hits>=3`. Full suite **132 tests / 132 passed**. TTL is a short freshness heuristic, not workspace-versioned; live DSH/model stream evidence not claimed (V1.0 gate). Package bumped **0.5.0-dev → 0.6.0-dev**; V1.0 NO-GO/unreleased.
 
 ## 0.5.0-dev — V0.5 dynamic correction/transactions (unreleased)
 

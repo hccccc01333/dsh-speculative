@@ -1,13 +1,13 @@
 # Version Ladder — one plan milestone per version
 
-Policy adopted 2026-12-24 after operator feedback: iterate one version at a time (`0.1 → 0.2 → 0.3 → 0.4 → 0.5 → …`), not bundle multiple plan milestones into one bump.
+Policy adopted 2026-12-24 after operator feedback: iterate one version at a time (`0.1 → 0.2 → … → 0.9 → 1.0`), not bundle multiple plan milestones into one bump.
 
 ## Current version
 
-- `package.json` is **`0.5.0-dev`** (unreleased).
-- **0.5.0-dev was earned** by completing the V0.5 exit checklist below after the `0.5.0-dev` V0.4 release candidate.
-- Earlier `0.1.0-dev`, `0.2.0-dev`, `0.3.0-dev` were development baselines from rapid iteration; `0.5.0-dev` earned V0.4; `0.5.0-dev` earned V0.5. No tags/releases created for dev versions.
-- **Freeze for next step:** `0.5.0-dev` contains V0.5 completion + prerequisite fixes. Work on **0.6.0-dev** starts next; do not add V0.6+ features to 0.5.0-dev.
+- `package.json` is **`0.6.0-dev`** (unreleased).
+- **0.6.0-dev was earned** by completing the V0.6 exit checklist below on top of the `0.6.0-dev` baseline.
+- `0.1.0-dev`…`0.6.0-dev` are prior development baselines; V0.4 and V0.5 were earned under the ladder policy. No tags/releases created for dev versions.
+- **Freeze for next step:** `0.6.0-dev` contains V0.6 completion + prerequisite fixes. Work on **0.7.0-dev** starts next; do not add V0.7+ features to 0.6.0-dev.
 
 ## Rules
 
@@ -19,27 +19,26 @@ Policy adopted 2026-12-24 after operator feedback: iterate one version at a time
 
 ## Ladder
 
-| Version | Plan phase | Scope | Exit criteria / status |
+| Version | Plan phase | Scope | Status |
 |---|---|---|---|
-| 0.1.0-dev | V0.1 interaction events | Event bus, intent parser, revision manager, observers, composer/dashboard hooks | Historical baseline |
-| 0.2.0-dev | V0.2 multi-strategy prediction | Predictor protocol/engine, Rule/History/Sequence/Semantic/Trajectory, SQLite hashed history, feedback | Historical baseline; LLM/calibration deferred |
-| 0.3.0-dev | V0.3 planning/execution baseline | TaskGraph/PlanCoordinator, scheduler, registry/adapter, gitHead fast path, transaction/search groundwork | Frozen prior baseline |
-| 0.5.0-dev | V0.4 tool execution/cache | Shared scheduler/registry/adapter, read/git prefetch+reuse, auto grep staging, opt-in committed grep TTL reuse, auxiliary auto execution + previews, V0.4 e2e | **EARNED** (previous version) |
-| **0.5.0-dev** | **V0.5 dynamic correction/transactions** | **Only V0.5:** exact argument/negation/authorization equivalence for read/git/search/auxiliary tools, direct committedResults consumption for read/git/search with freshness revalidation, full rollback table wired across failure classes + adapter write side-effect boundary, route-level real file/git submit→reuse transcript | **CURRENT — EARNED; 130 tests pass** |
-| 0.6.0-dev | V0.6 asynchronous predictive interaction | Generic inference-time prediction, independent tool classes, interactive preemption priority, cross-turn prediction | Next — not started; no 0.7+ bundling |
-| 0.7.0-dev | V0.7 advanced prediction | Trajectory parameter/dependency patterns, real semantic retrieval beyond lexical, budgeted SpecBox prewarm, shared trajectory nodes | Queued |
+| 0.1.0-dev–0.3.0-dev | V0.1–V0.3 | Interaction events, prediction/planning/execution foundations | Historical baselines |
+| 0.4.0-dev | V0.4 tool execution/cache | Scheduler/registry/adapter, read/git/grep/aux execution and caches | EARNED |
+| 0.6.0-dev | V0.5 dynamic correction/transactions | Equivalence gates, direct committedResults read/git/search, full rollback wiring/boundary, route-level submit→reuse transcripts | EARNED |
+| **0.6.0-dev** | **V0.6 asynchronous predictive interaction** | **Only V0.6:** generic inference-time tool-call prediction during model stream for structured read-only tools; independent tool classes through shared background scheduler; foreground preemption priority; cross-turn trajectory persistence/feeding; event metadata | **CURRENT — EARNED; 132 tests pass** |
+| **0.7.0-dev** | **V0.7 advanced prediction** | **Only V0.7:** trajectory parameter/dependency learning (PASTE-like), real semantic retrieval beyond lexical, budgeted SpecBox prewarming, shared trajectory nodes | **NEXT — not started; no 0.8+ bundling** |
 | 0.8.0-dev | V0.8 adaptive/cost | Real token/cost accounting, LinUCB-equivalent or justified alternative, full A0–A5 incl. model-assisted A4, long-run reward evaluation | Queued |
 | 0.9.0-dev | V0.9 UI/productization | Live browser verified settings/copy/download, cumulative performance charts/time-saved, per-task breakdown, real-session diagnostics, persisted settings | Queued |
-| 1.0.0 | Final release | All V0.1–V0.9 complete; full 300-scenario live DSH+model paired experiments, §14 gates, confidence intervals, token/cost, hosted CI/compatibility, README restyled per operator's other repos, open-source repo | Not achieved; release gate NO-GO |
+| 1.0.0 | Final release | All V0.1–V0.9 complete; 300 live DSH+model paired experiments, §14 gates, confidence intervals, real cost, hosted CI, README restyle + public open source | Not achieved; NO-GO |
 
-## 0.5.0-dev exit checklist — completed
+## 0.6.0-dev exit checklist — completed
 
-- [x] **Non-read exact equivalence:** final-intent validates staged reads (path/offset/limit/range), git.log limit, search pattern, and auxiliary previews (`glob` mapped to files.search with exact pattern; `files.list`/`git.status`/`git.diff`/`git.show` capability coverage; unsupported previews rejected); negations extended to git.status/diff/show; staged kind coverage rejects missing capabilities; mixed kinds validated. Authorization stays read-only.
-- [x] **Direct committedResults consumption:** `latestCommittedForSession`/`committedAt` added; formal read consumes committed read values only after matching canonical path and revalidating provider FsVersion or streaming SHA-256 digest, with offset/limit projection (default full file range) and `stats.committedResults.readHits`; git.log consumes committed pwsh values only for exact limit/cwd/plan key with current `gitHead` equal to staged head and increments `gitHits`; simple exact-pattern grep uses opt-in committed search cache when `searchReuseEnabled:true`. All three have zero-extra-native tests (`v04-e2e` read, `committed-git.test.mjs`, v04 grep). Mismatch falls back to normal validated caches then native.
-- [x] **Rollback table wired across failure classes:** `applyRollback` increments `stats.rollback` counters; `handleFailure` drops caches and aborts staged transaction when `clearStaged` says so. Wired: `user-changed-intent` (new revision/busy), `draft-cancelled` (empty/cancel), `stale-revision`/`final-intent-mismatch` (rejected submission), `file-modified` (reuse/git stale callbacks), `tool-timeout` (prefetch/git failure callbacks + tool execute timeout errors), `permission-revoked` (adapter/authorization denial wrapper), `prediction-wrong` (runtime rejected outcome callback), `plugin-error` (transaction handler catch), `session-switched` (agent disposed). Boundary enforcement is real: `DshToolAdapter` calls `SideEffectBoundary` before authorization and throws `WRITE_SIDE_EFFECT_BLOCKED` for shell/write names; unknown failures default to native fallback.
-- [x] **Route-level real file/git submit→reuse transcript:** `test/v04-e2e.test.mjs` uses real plugin `apply()`, real routes, real temp files and fake host descriptors: draft → prefetch/auto grep/aux execution → same-revision submit commit → formal read committedResults hit, formal grep committed search hit, staged git.show preview commit. `test/committed-git.test.mjs` uses a real temp git repo/HEAD and real `git log` to verify committed git.log hit. **Not claimed:** a live DSH desktop/model session transcript; the host UI automation was not performed. Live/model evidence remains a V1.0 release gate, not a 0.5 dev blocker.
-- [x] Full suite **130/130 tests pass**; CHANGELOG/README/ROADMAP/audit updated; package bumped to **0.5.0-dev** only after these checks. V1.0 remains NO-GO/unreleased.
+- [x] **Generic inference-time tool-call prediction from the model stream:** `stream-tool-preview.js` recognizes streamed `grep`/`glob` with a complete single quoted `pattern` (including partial JSON after the pattern string closes) and no-arg `files.list`/`git.status`/`git.diff`/`git.show` with complete JSON; unknown/write/`pwsh` tools rejected. Existing streamed `read` file_path prefetch remains.
+- [x] **Speculative execution + exact formal reuse for previews:** stream handler executes each recognized preview once under a narrow `speculation.run` allows predicate (tool + exact args) through adapter/registry/shared scheduler at background priority; non-error result goes into `tool-preview-cache` (per agent/tool/args, TTL 3000ms, max 64, cloned, session-drop invalidated) and stages `files.search`/`tool.preview` metadata into any open transaction. A `tools/execute` wrapper serves formal non-speculative exact matches; `stats.toolPreviews`. TTL is explicitly a short freshness heuristic, not workspace-versioned, and only exact simple read-only shapes are covered.
+- [x] **Independent tool classes / scheduling:** previews of different tools (grep/glob/git.diff etc.) are dispatched independently through the shared scheduler; background concurrency/priority/preemption behavior is covered by scheduler/formal tool tests and stream e2e uses stats/scheduler quiescence. This is bounded in-process evidence, not live multi-agent scheduling.
+- [x] **Interactive preemption priority:** formal non-speculative tools remain foreground and cooperatively preempt background stream/read/git speculation through the shared scheduler (existing scheduler/tool-scheduler tests).
+- [x] **Cross-turn prediction:** session-scoped TrajectoryPredictor keeps formal tool-start observations across draft turns until agent disposal and feeds `recentTools` into subsequent draft predictions; covered by trajectory/prediction tests. LLM prediction/calibration is not part of this version.
+- [x] **Evidence & docs:** `test/stream-tool-preview.test.mjs` 2 tests (132 total pass); `test/v04-e2e.test.mjs` streams grep/glob/git.diff, observes one background native execution each, then exact formal calls hit previews with zero extra native calls and `toolPreviews.hits >= 3`; README/CHANGELOG/ROADMAP/audit updated; version bumped to **0.6.0-dev** only after checks. V1.0 remains NO-GO/unreleased.
 
-## Next: 0.6.0-dev only
+## Next: 0.7.0-dev only
 
-Do not bump or bundle 0.7+. V0.6 work starts from the clean 0.5.0-dev baseline and must not alter V0.5 behavior except prerequisite fixes/tests.
+Start from the 0.6.0-dev baseline. Do not add 0.8+ features. V0.7 scope: trajectory parameter/dependency patterns, real semantic retrieval beyond local lexical ranking, budgeted resource prewarming, shared trajectory nodes; bump only when its exit checklist passes.
