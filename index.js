@@ -1519,6 +1519,27 @@ export function apply(ctx, rawConfig) {
         }),
       'dsh-speculative:privacy-clear-route',
     );
+    ctx.effect(
+      () =>
+        connection.fetch.register({
+          path: '/api/speculative/intent-feedback',
+          methods: ['POST'],
+          requestBody: 'buffered',
+          fetch: async (request) => {
+            let payload = null;
+            try { payload = await request.json(); } catch { payload = null; }
+            const valid = payload && typeof payload.sessionId === 'string' && payload.sessionId.length > 0 && payload.sessionId.length <= 128
+              && typeof payload.intentId === 'string' && payload.intentId.length > 0 && payload.intentId.length <= 160
+              && (payload.outcome === 'accepted' || payload.outcome === 'rejected');
+            const recorded = valid ? intentMemory.feedback(payload.sessionId, payload.intentId, payload.outcome) : false;
+            return new Response(JSON.stringify({ recorded }), {
+              status: valid ? 200 : 400,
+              headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
+            });
+          },
+        }),
+      'dsh-speculative:intent-feedback-route',
+    );
   }
 
   ctx.on('agent/disposed', ({ agent }) => {

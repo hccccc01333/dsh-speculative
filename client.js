@@ -231,6 +231,9 @@ window.__ModuleLoader__.load({
             onClick: () => {
               try {
                 if (props && props.inputActions && typeof props.inputActions.setDraft === 'function') props.inputActions.setDraft(item.description);
+                if (props && typeof props.sessionId === 'string' && item.id) {
+                  fetch('/api/speculative/intent-feedback', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ sessionId: props.sessionId, intentId: item.id, outcome: 'accepted' }) }).catch(() => {});
+                }
               } catch {
                 // Draft insertion must never interfere with the composer.
               }
@@ -678,12 +681,38 @@ window.__ModuleLoader__.load({
         ];
       });
       if (taskRows.length === 0) taskRows.push(['—', '—', 'No tasks prepared yet', '—', '—']);
+      const nextIntent = objectOf(stats.nextIntent);
+      const intentLists = Array.isArray(nextIntent.latestPredictions) ? nextIntent.latestPredictions : [];
+      const latestIntents = intentLists.length > 0 && Array.isArray(intentLists[intentLists.length - 1]) ? intentLists[intentLists.length - 1] : [];
+      const idleInfo = objectOf(stats.idlePreparation);
+      const predictionStatus = countOf(idleInfo.busy) > 0 ? 'Preparing' : countOf(idleInfo.queued) > 0 ? 'Queued' : 'Predicted';
+      const currentPredictionRows = latestIntents.map((item) => {
+        const intent = objectOf(item);
+        const sources = Array.isArray(intent.source) ? intent.source.join(', ') : 'local';
+        return [String(intent.description ?? ''), sources, `${Math.round((Number(intent.confidence) || 0) * 100)}% · ${predictionStatus}`];
+      });
+      if (currentPredictionRows.length === 0) currentPredictionRows.push(['No next-step prediction yet', '—', `Mode ${String(nextIntent.mode ?? 'off')}`]);
+      const learned = objectOf(nextIntent.learnedPreferences);
+      const privacyRows = Object.entries(learned).map(([key, value]) => {
+        const entry = objectOf(value);
+        return [key, countOf(entry.accepted), countOf(entry.rejected)];
+      });
+      if (privacyRows.length === 0) privacyRows.push(['No learned preferences yet', 0, 0]);
 
       return React.createElement(
         'section',
         { style: pageStyle, 'aria-label': 'Speculative acceleration dashboard' },
         header,
+        React.createElement('h2', { style: { margin: 0, fontSize: '15px', fontWeight: 600 } }, 'Work overview'),
         React.createElement('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '12px' } }, cards),
+        React.createElement('h2', { style: { margin: 0, fontSize: '15px', fontWeight: 600 } }, 'Current predictions'),
+        tableBlock('Next-step predictions', ['Prepared content', 'Reason', 'Status'], currentPredictionRows, 'next-intents'),
+        React.createElement('h2', { style: { margin: 0, fontSize: '15px', fontWeight: 600 } }, 'Personalization settings'),
+        React.createElement(SettingsPrototype, { key: 'settings-prototype', settings: objectOf(stats.settings), savedSettings: objectOf(stats.dashboardSettings) }),
+        React.createElement('h2', { style: { margin: 0, fontSize: '15px', fontWeight: 600 } }, 'Privacy & learning'),
+        tableBlock('Learned preferences', ['Intent', 'Accepted', 'Rejected'], privacyRows, 'learned-preferences'),
+        React.createElement('div', { style: { color: COLORS.muted, fontSize: '12px' } }, `Extra model tokens: ${numberText(objectOf(stats.cost).totalTokens)} · persistence: ${String(objectOf(stats.settings).persistentLearning ?? false)} · network prediction: ${String(objectOf(stats.settings).networkPrediction ?? false)}`),
+        React.createElement('h2', { style: { margin: '8px 0 0', fontSize: '15px', fontWeight: 600 } }, 'Technical details'),
         tableBlock('Reuse caches', reuseHeaders, reuseRows, 'reuse'),
         tableBlock('Prefetch jobs', prefetchHeaders, prefetchRows, 'prefetch'),
         tableBlock('Adaptive feedback', ['Source', 'Stored', 'Hits', 'Score', 'Weight'], feedbackRows, 'feedback'),
@@ -692,7 +721,6 @@ window.__ModuleLoader__.load({
         tableBlock('Recent scheduler jobs', ['Seq', 'Priority', 'Duration', 'Outcome'], recentRows, 'recent-jobs'),
         durationChart,
         tableBlock('Task details (sanitized)', ['Task', 'Tool', 'Status', 'Rev', 'Est. ms'], taskRows, 'task-details'),
-        React.createElement(SettingsPrototype, { key: 'settings-prototype', settings: objectOf(stats.settings), savedSettings: objectOf(stats.dashboardSettings) }),
         React.createElement(
           'div',
           { style: { display: 'flex', flexDirection: 'column', gap: '8px', color: COLORS.muted, fontSize: '12px' } },
