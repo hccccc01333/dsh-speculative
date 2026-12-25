@@ -10,7 +10,7 @@
 
 <p align="center">
   面向 DeepSeek Harness 的本地只读预测式加速插件。<br>
-  在用户打字或模型流式生成工具调用时，提前准备大概率要读的文件、git log 和搜索预览。<br>
+  预测下一步需求与只读工具工作，把高价值需求编译成证据计划，并提前准备。<br>
   <sub>预测错误、过期或不匹配的结果会被直接丢弃，始终以 DSH 原生工具执行作为兜底。</sub>
 </p>
 
@@ -50,8 +50,9 @@ DSH Speculative 把这些等待时间拿来做提前准备，**但绝不改变�
 1. **观察** —— 草稿输入、revision、模型流式帧、正式工具生命周期事件。
 2. **预测** —— 规则 + 历史 + 工具轨迹 + 本地意图记忆，不发给外部服务。
 3. **准备** —— 在同一个前台/后台共享调度器上，只做少量有界的只读任务。
-4. **验证** —— 路径、工作区、工具定义、参数、文件版本/摘要或 HEAD、范围完整性、意图/revision。
-5. **复用或回退** —— 验证通过的命中才交给正式调用；其余全部回退 DSH 原生工具。
+4. **证据规划** —— 预测需求转换为证据需求和准备任务；多个意图共享的文件只编译一次，只有真实存储的结果才标记 ready。
+5. **验证** —— 会话/turn/revision、路径、工作区、工具定义、参数、文件版本/摘要或 HEAD、范围完整性。
+6. **复用或回退** —— 验证通过的命中才交给正式调用；其余全部回退 DSH 原生工具。
 
 前台调用会抢占后台预测。推测守卫在任何审批之前就拒绝 shell/write 等非只读工具。
 
@@ -106,9 +107,15 @@ dsh plugin --profile my-profile remove '@local/dsh-speculative'
 | **Git 复用** | `git log` 仅在同 cwd、格式、limit、HEAD 时复用；其他 git 预览要求参数精确验证。 |
 | **SWAN 范围策略** | L0 精确提示范围、L1 相邻扩展、L2 有界 128 行块、L3 ≤96KiB 小文件全读；L4 最多预取 1 个可能相关的 test/spec 文件。大文件绝不整读。 |
 | **本地意图记忆** | 会话内紧凑记忆，覆盖编程、学习、文档、论文、小说、数据、产品、日常；支持纠正、话题切换、过期、反馈、清空；上下文不足不硬猜。 |
-| **空闲准备** | 稳定空闲 1.5 秒后最多准备一项低成本内容；打字、提交、工具/模型/会话活动立即让出。 |
-| **主动下一步建议** | 默认关闭。Dashboard 打开后仅在输入框为空时显示最多 3 条高置信建议；点击只通过 `inputActions.setDraft` 填入可编辑草稿，绝不自动发送。 |
-| **归因与学习** | 正式 callId 启动时冻结候选；只有工具成功且实际由验证证据提供结果才奖励。原生/工具失败/预测错误/过期不奖励。点击建议更新本地偏好计数。 |
+| **草稿意图与正式意图分离** | 打字只更新临时草稿状态；只有观察到真实提交才更新稳定 goal/topic/corrections；清空或放弃草稿不会污染学习到的意图。 |
+| **会话隔离预测** | 预测和计划绑定 session/instance/turn/revision；`/api/speculative/next-intents` 只返回经过验证的当前会话；全局统计只含聚合计数。 |
+| **动态下一步文案** | 建议结合具体实体与确认目标，不只是一套固定模板：命名测试文件会变成“检查 reuse.js 的相关测试与边界行为”；小说前提会生成具体续写方向。 |
+| **意图 → 证据计划** | `IntentPreparationEngine` 把预测需求编译为明确命名文件的证据需求与任务，跨意图合并共享资源，按 utility 排序，经现有 read prefetcher 调度并取消旧计划；非编程需求使用已满足的对话上下文，不虚构文件读取。 |
+| **证据池与结构元数据** | 只保存有界引用；真实存储后的 read 结果派生文档标题索引、论文章节索引、代码符号索引、CSV/TSV 字段 schema；不复制原始正文进证据池。 |
+| **空闲准备** | 稳定空闲 1.5 秒后按当前模式预算准备有界低成本任务；打字、提交、工具/模型/会话活动立即使任务让出。 |
+| **主动下一步建议** | 默认关闭；开启后仅在空输入框、当前会话内显示最多 3 条建议。按钮显示真实计划状态 `Preparing n/n`、`Prepared n/n`、`Context ready`；点击只通过 `inputActions.setDraft` 填入可编辑草稿，绝不自动发送。 |
+| **反馈生命周期** | 分开记录 `displayed/clicked/inserted/edited/submitted/dismissed/abandoned/failed`。点击/插入只是遥测；真实提交才获得完整权重，编辑后提交半分，主动关闭负分，失败/放弃零分；终态只结算一次。 |
+| **归因与学习** | 正式 callId 启动时冻结候选；只有工具成功且实际由验证证据提供结果才奖励。原生/工具失败/预测错误/过期不奖励。接受的建议反馈更新本地偏好计数。 |
 | **Dashboard** | 工作概览、当前预测（内容/来源/状态）、个性化设置、隐私与学习控制、调度任务诊断与耗时图。 |
 | **安全与回滚** | 只读 adapter、预算、超时、取消、版本/HEAD 验证、显式清理和自动原生回退。 |
 
@@ -145,6 +152,7 @@ Dashboard 预设保存后立即作用于运行时：
 
 - 插件只做只读操作，不写项目文件、不跑 shell、不自动发送消息。
 - 意图记忆默认只在会话内存，30 分钟过期，会话销毁或插件禁用即清。不保存模型隐藏推理、文件全文或完整工具结果。
+- 草稿文本在确认提交前只是临时状态；EvidencePool 只保存引用与有界结构元数据（标题/符号/schema），不保存原始正文。
 - Dashboard 的 **Clear learned preferences** 或 `POST /api/speculative/privacy/clear` 清空本地偏好计数和当前预测。
 - 审计只写哈希目标；Diagnostics 导出递归脱敏敏感字段。
 - 只有配置 `auditFile` 才写可选 `.state` 文件；SQLite 预测历史必须显式打开 `persistentLearning=true`。
@@ -155,28 +163,30 @@ Dashboard 预设保存后立即作用于运行时：
 ## 验证结果
 
 - `node --test "test/*.test.mjs"` → **166 / 166 通过**。
-- 产品发布检查 `node tools/release-evidence.mjs` → `1.1.0` **GO**，missing `[]`。
-- 发布提交 `354de24` 的 hosted CI（run `51782709489`）Node 22/24 × Windows/Ubuntu 全部成功。
-- 全新 profile `specinstall11` 从 GitHub 安装得到 `1.1.0`，`--dump-config` 显示 `dsh-speculative enabled: true`。
-- 真实 DSH stdio SDK smoke 返回 assistant 回答和真实 usage；独立 `specweb` 启动后认证页面 HTTP 访问正常。
-- 逐项完成/部分/宿主受限的发布审查：[`research/v1.1-release-review.md`](research/v1.1-release-review.md)。
+- 产品发布检查 `node tools/release-evidence.mjs` → `1.2.0` **GO**，missing `[]`。
+- 发布提交 `b329143` 的 hosted CI（run `51789856764`）Node 22/24 × Windows/Ubuntu 全部成功。
+- 全新 profile `specinstall12` 从 GitHub 安装得到 `1.2.0`，`--dump-config` 显示 `dsh-speculative enabled: true`。
+- 独立项目内 `DSH_HOME` + 独立 headless Edge 真实界面走查：实际输入/回车提交后显示建议，真实鼠标点击建议填入可编辑草稿；后端反馈仅记录 clicked+inserted，submitted 为 0，未自动发送；临时截图查看后已删除。
+- 逐项完成/部分/宿主受限的发布审查：[`research/v1.2-release-review.md`](research/v1.2-release-review.md) · [`真实浏览器验证证据`](research/v1.2-ui-verification.json)。
 
 ## 已知限制
 
 - 这是轻量本地实现，不是训练模型或论文复现。意图预测基于规则、会话反馈和工具轨迹。
+- 自动准备目前读取明确命名的文件；`glob → 匹配测试文件 → read` 等独立多工具依赖链和跨文件依赖图尚未实现。
 - 范围层级目前采用固定大小/提示阈值，还没有根据历史命中率或资源压力自适应调层。
 - 多段复用只合并已经验证的缓存片段；缺口会先回退原生并缓存原生返回，还没有独立后台缺口补读。
-- 主动建议当前门禁是 confidence ≥ 0.6 + 空草稿 + 开关；尚无完整的需求/时机/证据三层证明或每 N 轮节流。
+- 主动建议已具备会话隔离、真实计划进度与 basic 门禁（confidence ≥ 0.6 + 空草稿 + 开关）；完整时机/证据证明与每 N 轮节流仍部分。
 - 个性化反馈是本地计数；跨会话持久学习默认关闭且尚未完整建设。
 - Dashboard 概览计数为累计/会话范围，不按自然日重置。
-- 真实插件截图与人工美观评审尚未完成；UI 由确定性渲染测试、独立 `specweb` 认证 HTTP 启动和 DSH 主题变量检查覆盖。
+- 浅色主题已在独立真实浏览器中完成视觉检查；按操作者要求，验证截图查看后已删除、不保留。深色主题真实截图及人工多会话连续切换点击仍仅由自动化测试覆盖。
 - 300 场景 live 配对实验是可选性能研究，不作为发布门槛。
 
 ## 文档
 
 - [常见问题与故障排查](docs/FAQ.md)
 - [隐私说明](docs/PRIVACY.md)
-- [V1.1 发布审查](research/v1.1-release-review.md)
+- [V1.2 发布审查](research/v1.2-release-review.md)
+- [独立真实浏览器 UI 验证](research/v1.2-ui-verification.json)
 - [产品发布证据](research/product-release-evidence.json)
 - [架构与详细说明](docs/ARCHITECTURE.md)
 - [参与贡献](CONTRIBUTING.md)

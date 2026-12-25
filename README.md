@@ -10,7 +10,7 @@
 
 <p align="center">
   A local, read-only predictive acceleration plugin for DeepSeek Harness.<br>
-  Predicts likely file reads, git logs and search previews while you type or while the model streams a tool call.<br>
+  Predicts likely next needs and read-only tool work, turns high-value needs into evidence plans, and prepares them ahead of time.<br>
   <sub>Wrong, stale or mismatched work is dropped. DSH native tools always run as the fallback.</sub>
 </p>
 
@@ -50,8 +50,9 @@ DSH Speculative turns that waiting into useful preparation **without changing th
 1. **Observe** — draft text, revisions, model stream frames and formal tool lifecycle events.
 2. **Predict** — rules + history + tool trajectories + local intent memory. Nothing is sent to an external service.
 3. **Prepare** — at most a few bounded, read-only tasks on one shared foreground/background scheduler.
-4. **Verify** — path, workspace, tool definition, arguments, file version/digest or HEAD, range completeness, intent/revision.
-5. **Reuse or fall back** — a valid hit is returned to the matching formal call; anything else falls back to DSH native.
+4. **Plan evidence** — predicted needs become requirements and tasks; shared files compile once, and only actual stored results become ready evidence.
+5. **Verify** — session/turn/revision, path, workspace, tool definition, arguments, file version/digest or HEAD, range completeness.
+6. **Reuse or fall back** — a valid hit is returned to the matching formal call; anything else falls back to DSH native.
 
 Foreground calls preempt background speculation. The speculation guard denies shell/write tools before any approval is considered.
 
@@ -106,9 +107,15 @@ Uninstalling does not automatically delete optional `.state` data files; remove 
 | **Git reuse** | `git log` reused only for the same cwd, format, limit and HEAD; other git previews require exact validated arguments. |
 | **SWAN range policy** | L0 exact hinted range, L1 adjacent extension, L2 bounded 128-line blocks, L3 small file full read (≤96KiB), plus L4 up to one likely related test/spec file. Large files are never prefetched whole. |
 | **Local intent memory** | Per-session compact memory across coding, learning, docs, papers, fiction, data, product and daily topics. Handles corrections, topic switches, expiry, feedback and clear; no invented intent when context is missing. |
-| **Idle preparation** | After 1.5s stable idle, predicts and prepares at most one low-cost item; cancels immediately on typing, submission, tool/model or session activity. |
-| **Proactive next-step hints** | Off by default. When enabled in Dashboard, shows up to 3 high-confidence suggestions only on an empty composer. Click fills an editable draft via `inputActions.setDraft`; never auto-sends. |
-| **Attribution & learning** | Formal call id snapshots candidates; only a successful call actually served by verified evidence earns reward. Native/tool-failure/wrong/expired never rewarded. Accepted suggestions update local preference counts. |
+| **Draft vs confirmed intent** | Typing only updates temporary draft state. Stable goal/topic/corrections update only when a real submission is observed; clearing or abandoning a draft never pollutes learned intent. |
+| **Session-isolated predictions** | Predictions and plans bind to session/instance/turn/revision. `/api/speculative/next-intents` returns only the validated current session; global stats expose aggregate counts only. |
+| **Dynamic next-step wording** | Suggestions use concrete entities and the confirmed goal, not just fixed templates: a named test file becomes “检查 reuse.js 的相关测试与边界行为”; a story premise becomes “继续创作…”. |
+| **Intent → evidence planning** | `IntentPreparationEngine` compiles predicted needs into requirements/tasks for explicitly named files, merges shared resources across intents, ranks utility, schedules through the existing read prefetcher, and cancels stale plans. Non-code needs use ready conversation context without speculative file reads. |
+| **Evidence pool & metadata** | Stores bounded references only. Real stored reads derive document heading index, paper section index, code symbol index, or CSV/TSV field schema; raw file text is not copied into the pool. |
+| **Idle preparation** | After 1.5s stable idle, predicts and prepares bounded low-cost tasks (budget follows the active mode); cancels immediately on typing, submission, tool/model or session activity. |
+| **Proactive next-step hints** | Off by default. When enabled, shows up to 3 suggestions only on an empty composer, bound to the current session. Buttons show real plan progress (`Preparing n/n`, `Prepared n/n`, `Context ready`). Click fills an editable draft via `inputActions.setDraft`; never auto-sends. |
+| **Feedback lifecycle** | `displayed/clicked/inserted/edited/submitted/dismissed/abandoned/failed` are tracked separately. Click/insert are telemetry only; actual submit earns full weight, edited+submit partial, dismiss negative, failed/abandoned zero; a terminal outcome settles once. |
+| **Attribution & learning** | Formal call id snapshots candidates; only a successful call actually served by verified evidence earns reward. Native/tool-failure/wrong/expired never rewarded. Accepted suggestion feedback updates local preference counts. |
 | **Dashboard** | Work overview, current predictions with source and status, personalization settings, privacy/learning controls, scheduler/task diagnostics and duration chart. |
 | **Safety & rollback** | Read-only adapter, budgets, timeouts, cancellation, version/HEAD checks, explicit cleanup and automatic native fallback. |
 
@@ -145,6 +152,7 @@ All optional. Full list and defaults live in `readConfig` in [`index.js`](index.
 
 - The plugin performs read-only operations only. It never writes project files, never runs shell commands and never sends messages on its own.
 - Intent memory stays in session memory by default, expires after 30 minutes and clears when the session is disposed or the plugin is disabled. It does not store hidden model reasoning, file contents or full tool results.
+- Draft text is temporary until confirmed submission. EvidencePool stores references plus bounded structural metadata (headings/symbols/schema), never raw file contents.
 - Dashboard → **Clear learned preferences** or `POST /api/speculative/privacy/clear` clears local preference counters and current predictions.
 - Audit entries carry hashed targets only; diagnostics export recursively redacts sensitive fields.
 - Optional `.state` files are written only when `auditFile` is configured. SQLite prediction history requires explicit `persistentLearning=true`.
@@ -154,29 +162,31 @@ Read the full [Privacy Notice](docs/PRIVACY.md).
 
 ## Verification
 
-- **158 / 166 tests pass** with `node --test "test/*.test.mjs"`.
-- Product release gate: `node tools/release-evidence.mjs` → **GO** for `1.1.0`, missing `[]`.
-- Hosted CI green on Node 22/24 × Windows/Ubuntu for release commit `354de24` (run `51782709489`).
-- Clean profile `specinstall11` installed `1.1.0` from GitHub and composed `dsh-speculative enabled: true`.
-- Real DSH stdio SDK smoke returned an assistant response with actual usage; independent `specweb` startup served an authenticated page over HTTP.
-- Release review with complete/partial/host-limited breakdown: [`research/v1.1-release-review.md`](research/v1.1-release-review.md).
+- **166 / 166 tests pass** with `node --test "test/*.test.mjs"`.
+- Product release gate: `node tools/release-evidence.mjs` → **GO** for `1.2.0`, missing `[]`.
+- Hosted CI green on Node 22/24 × Windows/Ubuntu for release commit `b329143` (run `51789856764`).
+- Clean profile `specinstall12` installed `1.2.0` from GitHub and composed `dsh-speculative enabled: true`.
+- Real isolated DSH Web UI + separate headless Edge: actual composer input/Enter submit, suggestions displayed, actual mouse click filled the editable draft, feedback recorded clicked/inserted only, no auto-send. Temporary screenshots were deleted after review.
+- Release review with complete/partial/host-limited breakdown: [`research/v1.2-release-review.md`](research/v1.2-release-review.md) · [`UI verification evidence`](research/v1.2-ui-verification.json).
 
 ## Known limits
 
 - This is a lightweight local implementation, not a trained model or a paper reproduction. Intent prediction uses rules, session feedback and tool trajectories.
+- Automatic preparation currently reads explicitly named files; independent multi-tool dependency chains (for example glob → matched test file → read) and cross-file dependency graphs are not built yet.
 - Range tiers use fixed size/hint thresholds today; they are not yet adapted from historical hit rate or resource pressure.
 - Multi-segment reuse only joins verified cached pieces. A missing gap falls back to native, whose result is then cached; there is no separate background gap-fetch before fallback.
-- Proactive hints use confidence ≥ 0.6, empty-draft and enable-switch gating; there is no full three-layer evidence-freshness proof or per-N-turn throttling yet.
+- Proactive hints use confidence ≥ 0.6, empty-draft and enable-switch gating, with session isolation and real plan-progress labels; full timing/evidence proof and per-N-turn throttling remain partial.
 - Personalized feedback is local; cross-session persistent learning stays off by default and is not fully built out.
 - Dashboard overview counters are cumulative/session-scoped, not reset by calendar day.
-- Real screenshots and human visual/aesthetic review have not been done. UI is covered by deterministic client render tests, authenticated own-`specweb` HTTP startup, and DSH theme-token checks.
+- Light-theme UI was visually reviewed in isolated real browser; screenshots were deleted per operator instruction and not retained. Dark-theme browser re-capture and human multi-session click walkthrough remain unverified beyond automated tests.
 - A 300-scenario live paired study is optional performance research and is not a release blocker.
 
 ## Documentation
 
 - [FAQ and troubleshooting](docs/FAQ.md)
 - [Privacy Notice](docs/PRIVACY.md)
-- [Release review V1.1](research/v1.1-release-review.md)
+- [Release review V1.2](research/v1.2-release-review.md)
+- [Isolated real-browser UI verification](research/v1.2-ui-verification.json)
 - [Product release evidence](research/product-release-evidence.json)
 - [Architecture / detailed notes](docs/ARCHITECTURE.md)
 - [Contributing](CONTRIBUTING.md)
