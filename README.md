@@ -1,49 +1,47 @@
-# dsh-speculative
+# DSH Speculative
 
-A local, read-only speculative execution layer for DeepSeek Harness (DSH).
+给 DeepSeek Harness（DSH）用的本地预测式加速插件。
 
-It watches what you are about to ask, predicts likely read-only tool calls, runs them in the background, and reuses the result when the real tool call arrives. Nothing here writes files, runs shell commands, or calls a model on its own.
+它做的事很简单：在你打字或模型生成工具调用的时候，提前把接下来大概率要读的文件、git log、grep/glob 结果准备好。等真正的工具调用到了，如果参数、权限、文件版本都对得上，就直接复用；对不上就让 DSH 原生工具照常执行，不会挡路，也不会写文件或跑有副作用的命令。
 
-> **Status:** **`1.1.0`** — predictive interaction upgrade release on top of `1.0.0`. Developed as an ordinary installable DSH plugin under [`AGENTS.md`](AGENTS.md); academic 300-scenario studies are optional research, not release blockers. Product release evidence is recorded in [`research/product-release-evidence.json`](research/product-release-evidence.json) and checked by `npm run release:gate`.
+当前版本：**1.1.0**（已发布）。  
+发布页：<https://github.com/hccccc01333/dsh-speculative/releases/tag/v1.1.0-product>
 
-## What it actually speeds up
+## 它到底能帮什么
 
-| You're doing | What the plugin does ahead of time | When the real call comes |
+| 你正在做的 | 插件会提前做的 | 真正调用时 |
 | --- | --- | --- |
-| Reading a file | Prefetches it on draft input and model streaming | Serves it from cache after checking path/version/range |
-| Searching the repo | Runs a small, read-only grep from the draft | Reuses the staged search after checking the pattern and workspace state |
-| Looking at changes / listing files | Runs the matching read-only auxiliary tool | Reuses only exact, validated tool + arguments |
-| Asking about recent commits | Prefetches `git log` on the shared scheduler | Reuses it after matching plan, limit, cwd and HEAD |
-| Model is typing a tool call | Parses read-only tool-call deltas (`read`, `grep`, `glob`, `files.list`, `git.status/diff/show`) | Exact formal calls hit a short-lived preview cache |
+| 输入里提到要读的文件 | 打字时预取；模型流式生成 `read` 参数时也可能提前读 | 路径/范围/版本仍一致才复用 |
+| 问最近提交 | 预取 `git log` | 工作目录、格式、limit、HEAD 一致才复用 |
+| 搜 TODO、找文件、看 diff | 提前跑对应的只读工具 | 只复用经过验证的相同结果 |
+| 改范围重新输入 | 保留仍兼容的在途任务，取消失效任务 | 新请求继续用有效结果 |
+| 一轮回答结束后的空闲 | 本地预测下一步可能需要什么，低成本准备一项 | 下一轮直接命中，或安静丢弃 |
 
-Foreground tool calls preempt background speculation. Predicted results never become visible to the agent unless the real call matches and validation passes. The adapter also enforces a hard read-only boundary: shell/write tools are denied before authorization is considered.
+它**不提升模型推理速度**，也不是自动写代码代理。省下的是本地工具执行时间；如果预取没赶在真实调用前完成，冷启动可能比原生还慢一点。
 
-## What's in the box
+## 安装
 
-- **Interaction tracking:** draft revisions, intent parsing, model/tool lifecycle events, and revision-aware cancellation. Continuous typing still sends the latest eligible draft by a 900ms max wait while retaining the 350ms silent debounce.
-- **Prediction:** rules, history, tool n-grams, local concept-expanded semantic matching, a trajectory predictor with per-tool argument memory, and local low-cost idle preparation (`src/interaction/idle-preparer.ts`, stable 1.5s after idle, cancelled by new typing/tool/model activity, one task per idle, cooldown 5s, no extra model call).
-- **Planning & scheduling:** bounded task graphs, one shared scheduler for foreground/background work, budgets, and cooperative preemption.
-- **Transactions:** staged results are committed only when final intent, revision, authorization and capabilities match. `committedResults` is consumed directly for read and git.log with fresh version/HEAD checks.
-- **Caches:** read/git result reuse, opt-in exact grep reuse (`searchReuseEnabled`, off by default), short-lived stream preview cache, and budgeted `SpecBox` prewarm.
-- **Attribution:** formal callId snapshots candidates at start; tool argument normalization and exact/range coverage classification; only a successful call actually served from verified evidence earns reward; same-source duplicates are auxiliary coverage, native/tool-failure/wrong/expired never rewarded; savedMs stays null until paired evidence.
-- **Rollback:** every failure class maps to explicit cache/staging cleanup and native fallback.
-- **Adaptive control:** UCB1 across strategy arms A0–A5, token/cost accounting from provided usage only, configurable prices, hard budgets, and an injectable model-assisted A4 adapter.
-- **Dashboard & diagnostics:** aggregate stats, recent scheduler duration chart, sanitized task lifecycle details, prototype settings persistence, and redacted diagnostics export.
-
-## Install / use
-
-Install from the public GitHub repository into any DSH profile:
+推荐先建一个独立 profile 试：
 
 ```powershell
-# Optional: independent profile for testing
 dsh --profile my-profile --from-default-profile sdk
 dsh plugin --profile my-profile add github:hccccc01333/dsh-speculative
-dsh --profile my-profile --dump-config   # should list dsh-speculative enabled: true
+dsh --profile my-profile --dump-config
 ```
 
-For the Desktop app, add it through the DSH plugin manager using the same package, or run `dsh plugin --profile desktop add github:hccccc01333/dsh-speculative`.
+最后一条能看到 `dsh-speculative` 且 `enabled: true` 就装好了。
 
-Disable with a profile overlay:
+Desktop 用户可以直接在 DSH 插件管理器里添加这个 GitHub 包，或者执行：
+
+```powershell
+dsh plugin --profile desktop add github:hccccc01333/dsh-speculative
+```
+
+不用改任何环境变量，也不依赖仓库本地路径。装好后正常用 DSH 就行。
+
+### 暂时关掉 / 卸载
+
+插件管理器里关掉，或在 profile overlay 里写：
 
 ```yaml
 - id: dsh-speculative
@@ -51,84 +49,91 @@ Disable with a profile overlay:
     enabled: false
 ```
 
-Uninstall:
+卸载：
 
 ```powershell
 dsh plugin --profile my-profile remove '@local/dsh-speculative'
 ```
 
-Developer link mode is optional: in a local profile `package.json` use `"@local/dsh-speculative": "link:<absolute repo path>"` and list it in `dsh.profile.bundles`. Reload the plugin after code changes.
+卸载不会自动删除可选的数据文件；想清干净可以删 profile 里插件对应的 `.state` 目录。
 
-More help: [FAQ](docs/FAQ.md) · [Privacy](docs/PRIVACY.md). Typical development commands:
+## 默认行为
+
+装上是「均衡」模式，开箱就会做输入预测、只读工具预测和空闲准备：
+
+- 草稿输入 → 预取读取 / git log / 搜索预览；
+- 模型流式工具调用 → 只读 `read`、`grep`、`glob`、`files.list`、`git.status/diff/show` 预览；
+- 正式 `read` 遇到匹配的在途预取，最多等 25ms 共享结果；
+- 会话内学习工具转移和参数习惯；
+- 空闲 1.5 秒后最多准备一项，用户一打字/工具一开始就跑；
+- **主动下一步建议默认关闭**，需要时在 Dashboard 插件设置的 `Proactive next-step hints` 里打开。开启后只在输入框为空时出现，最多 3 条；点一下只填进可编辑草稿，绝不自动发送。
+
+Dashboard 里还有三档预设，保存后立即作用于运行时：
+
+| 模式 | 并发预取 | 空闲准备 | 主动建议 |
+| --- | ---: | --- | --- |
+| 保守 Conservative | 1 | 关 | 关 |
+| 均衡 Balanced | 2 | 开 | 关 |
+| 增强 Aggressive | 4 | 开 | 自动打开 |
+
+额外模型调用、联网预测、跨会话持久学习始终默认关闭，增强模式也不会偷偷打开它们。
+
+## 几个常用开关
+
+完整配置和默认值在 `index.js` 的 `readConfig`，Dashboard/`docs/DETAIL.md` 也有说明。最常动的就这些：
+
+| 配置 | 默认 | 作用 |
+| --- | --- | --- |
+| `enabled` | `true` | 总开关 |
+| `regionReuse` | `verified` | 范围复用：`off` 只走原生，`shadow` 只记录不返回，`verified` 才复用验证通过的投影/多段合并 |
+| `idlePrepare` / `nextIntentMode` | `true` / `local` | 本地空闲准备；`off` 关闭，`shadow` 只统计不预取 |
+| `proactiveHints` | `false` | 输入区附近显示下一步建议 |
+| `retainCompatibleJobs` | `true` | 同资源在途预取不因新 revision 重启 |
+| `inFlightWaitMs` | `25` | 正式 read 等待匹配在途任务的硬上限（0 关闭） |
+| `searchReuseEnabled` | `false` | 精确 grep 缓存复用（TTL 3s；无工作区版本时默认不启用） |
+| `extraModelCallsPerTurn` | `0` | 每轮额外模型预测调用上限 |
+| `networkPrediction` / `persistentLearning` | `false` / `false` | 预测性联网 / 持久化行为学习，默认都关 |
+| `auditFile` | `''` | 配置后才会写审计等可选本地状态文件 |
+
+## 隐私与可靠性
+
+- 插件本体只执行只读操作，**不写项目文件、不跑 shell、不自动发送消息**。任何预测错了就退回 DSH 原生工具。
+- 意图记忆默认只放在当前会话内存里，30 分钟过期，会话销毁或关闭插件即清空；不保存模型隐藏推理、文件全文或工具结果。
+- Dashboard → `Clear learned preferences` 可清掉本地偏好计数；也提供 `POST /api/speculative/privacy/clear`。
+- 审计只写哈希目标；Diagnostics 导出会递归脱敏路径、内容、参数等字段。
+- 只有显式配置 `auditFile` 才会写插件本地状态；只有显式开 `persistentLearning` 才会写 SQLite 预测历史。
+- 额外模型调用没有捆绑 provider；A4 模型辅助分支默认不可用。
+
+详细说明：[隐私说明](docs/PRIVACY.md) · [FAQ 和故障排查](docs/FAQ.md)
+
+## 现在的能力边界
+
+这是本地轻量实现，不是论文复现实验，也没有训练任何模型：
+
+- 意图预测用规则 + 会话内反馈 + 工具轨迹；覆盖编程、学习、文档、论文、小说、数据、产品、日常 8 类常见需求，不理解时返回空，不硬猜。
+- SWAN 范围策略已有：精确范围、相邻扩展、128 行块、≤96KiB 小文件全读，以及同目录/测试目录相关文件准备（最多 1 个）。
+- 已验证的多个缓存片段可以合并；缺一块或重叠内容冲突时会回退原生读取。
+- 范围层级目前是固定阈值，还没根据历史命中率自适应调层；缺口也不会由插件单独后台补读。
+- 搜索缓存默认关闭（TTL 不是工作区版本保证）。`git.status/diff/show` 等只做预测/精确验证，不把 HEAD 相同当成工作树相同。
+- 真机效果看场景：预取来得及且文件未变才省时间；模型本身耗时远大于本地工具时，感受不会很明显。真机截图和人工视觉评审还没做，目前 UI 由自动化渲染测试 + 独立 `specweb` 真实 HTTP 启动验证覆盖。
+
+## 开发与测试
 
 ```powershell
-node --test "test/*.test.mjs"        # 158 tests
-node tools/release-evidence.mjs      # machine-readable V1 gate -> research/release-evidence.json
-node benchmarks/runner/adaptive-longrun.mjs
-node benchmarks/runner/paired.mjs
+node --test "test/*.test.mjs"      # 158 tests
+node tools/release-evidence.mjs    # 产品发布检查 -> research/release-evidence.json
 ```
 
-The independent headless profile used for live experiments is `speclive`, with overlay [`benchmarks/live/speclive.patch.yml`](benchmarks/live/speclive.patch.yml). A persistent stdio SDK profile `specsdk` + overlay [`benchmarks/live/specsdk.patch.yml`](benchmarks/live/specsdk.patch.yml) is scaffolded for lower-startup multi-turn experiments; `benchmarks/runner/sdk-smoke.mjs` verified initialize/query/status-idle against the real model; set `SDK_PATCH` to select the baseline overlay for paired pilots. The live paired runner enforces per-arm wall time and `--max-tokens` and `--max-tool-calls` budgets while streaming real usage and can price tokens with optional `--input-price`/`--output-price` USD per million.
+发布检查重点看：能装、能启用/关闭/卸载；真实 DSH 能跑；复用正确；意图变化和文件变化会失效；失败自动回退；不产生隐藏费用；缓存有界；UI 可用。300 场景 live 模型实验只是可选性能研究，不是发布门槛。
 
-## Configuration
+目录：
 
-All settings are optional; defaults are conservative. The main switches:
-
-| Key | Default | What it does |
-| --- | --- | --- |
-| `enabled` | `true` | Master switch |
-| `draftEnabled` / `prefetchEnabled` | `true` | Draft ingress and read prefetch/store |
-| `gitPrefetchEnabled` | `true` | Git-log prefetch on draft hints |
-| `streamPrefetchEnabled` | `true` | Model-stream read prefetch + read-only tool previews |
-| `searchReuseEnabled` | `false` | Opt-in exact single-pattern committed grep reuse (TTL 3 s, max 64) |
-| `sequenceEnabled` | `true` | Tool n-gram / trajectory prediction |
-| `retainCompatibleJobs` | `true` | Keep identical in-flight read prefetch across draft revisions |
-| `regionReuse` | `verified` | Range reuse: `off` / `shadow` / `verified` |
-| `nextIntentMode` | `local` | Local next-intent prediction: `off` / `shadow` / `local` / `model` (model falls back when extra calls disabled) |
-| `idlePrepare` | `true` | Low-cost local preparation after 1.5s stable idle |
-| `proactiveHints` | `false` | Composer-dock suggestions; click fills editable draft only |
-| `extraModelCallsPerTurn` | `0` | Hard per-turn extra model predictor budget |
-| `networkPrediction` | `false` | Predictive network requests disabled |
-| `persistentLearning` | `false` | Persist prediction history/counters; session intent memory stays in-memory |
-| `maxPrefetch` / `prefetchTimeoutMs` | `2` / `3000` | Background concurrency and per-job timeout |
-| `inFlightWaitMs` | `25` | Formal read may briefly wait for a matching in-flight prefetch (0 disables; caps at 200ms) |
-| `searchReuseTtlMs` | `3000` | TTL for exact grep reuse |
-| `tokenInputPricePerMillion` / `tokenOutputPricePerMillion` | `0` | USD prices used by `CostAccountant`; 0 leaves cost at 0 |
-| `maxSessionTokens` / `maxSessionCostUsd` | `500000` / `5` | Hard per-session budgets; exceeding forces prediction off for a cooldown |
-| `adaptiveBudget` | calls 2000, concurrent 4, depth 3, time 600000 ms | Adaptive controller budget dimensions |
-
-The full list (31 keys) and ranges live in `readConfig` in [`index.js`](index.js) and the Settings table in [`docs/DETAIL.md`](docs/DETAIL.md). The dashboard's settings endpoint only accepts prototype preferences (`mode`, background concurrency 1–8, network/extra-model/local-learning flags) and never edits host DSH configuration.
-
-## Repository layout
-
-- `index.js` – Host plugin composition, routes, tool wrappers, stream/draft observers, accounting.
-- `client.js` – DSH client extension: composer status and Plugins dashboard.
-- `src/interaction`, `src/prediction`, `src/planning`, `src/execution`, `src/learning`, `src/verification` – core runtime.
-- `test/` – Node test suite (158 tests, no external dependencies).
-- `benchmarks/` – scenario library, runners, reports and the live `speclive` overlay.
-- `docs/` – architecture, detailed behavior, roadmap, version ladder.
-- `research/` – readiness audits, release gate evidence and decisions.
-
-## Honest limits
-
-- The predictive pieces are bounded local heuristics: curated concept groups for semantic ranking, per-tool argument memory for trajectory prediction, order-1..3 name transitions, and short TTL preview caches. They are not neural embeddings, a trained model, or versioned cache invalidation.
-- A4 model-assisted prediction requires an explicitly injected provider. No provider is bundled and the default plugin does not enable A4.
-- Token/cost accounting only records usage the host actually reports. Missing usage is never estimated. Default prices are zero.
-- Engineering tests prove reuse correctness/invalidation/fallback under fixtures; cold no-overlap traces were slower. Real-model latency studies are optional performance research, not a product release blocker.
-- The dashboard settings prototype writes a plugin-local file only when `auditFile` is configured; it does not override DSH host settings.
-- Real live pilots/audit slices exist under `benchmarks/reports/` as supporting evidence. They show large model-run variance; no statistical-significance claim is made and none blocks product release.
-
-## Release gate
-
-The operator-approved product-first release standard is in [`AGENTS.md`](AGENTS.md). `npm run release:gate` writes [`research/release-evidence.json`](research/release-evidence.json) and exits non-zero unless these are real and present:
-
-- package version `1.0.0`, local suite green;
-- product evidence `research/product-release-evidence.json`: install / enable / disable / uninstall, real DSH core use, reuse correctness, intent-change adjustment, file-change invalidation, automatic fallback, no extra fees, bounded memory and usable UI;
-- green hosted CI on Windows and Ubuntu;
-- recorded operator approval for public release and README restyle.
-
-The optional 300-scenario live paired study is research evidence only and is never required for release.
+- `index.js` / `client.js` — Host 组合入口与 DSH 客户端插件。
+- `src/` — 交互、预测、意图记忆、调度、执行、缓存、归因/学习。
+- `test/` — Node 测试。
+- `benchmarks/`、`research/` — 性能/真实宿主实验与发布证据。
+- `docs/` — 架构、细节、FAQ、隐私等文档。
 
 ## License
 
-MIT. See [`LICENSE`](LICENSE).
+MIT
