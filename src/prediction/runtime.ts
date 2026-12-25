@@ -8,6 +8,7 @@ import { SemanticPredictor } from './semantic-predictor.ts';
 import { TrajectoryPredictor } from './trajectory-predictor.ts';
 import { AdaptiveController, adaptiveContextKey } from '../learning/adaptive-controller.ts';
 import type { PredictionCandidate, PredictionContext } from './types.ts';
+import type { Predictor } from './types.ts';
 
 export interface PredictionRuntimeOptions {
   readonly filePath?: string;
@@ -17,6 +18,7 @@ export interface PredictionRuntimeOptions {
   readonly readPaths?: (sessionId: string) => readonly string[];
   readonly adaptive?: AdaptiveController;
   readonly onPredictionWrong?: (sessionId: string) => void;
+  readonly modelPredictor?: Predictor | null;
 }
 
 export interface PredictionRuntime {
@@ -30,6 +32,7 @@ export interface PredictionRuntime {
     errors: number;
     outcomes: Readonly<{ accepted: number; rejected: number }>;
     adaptive: Readonly<{ selections: number; downgrades: number; budgetRejected: number; rewards: number }> | null;
+    modelPredictor?: unknown | null;
     history: 'sqlite' | 'memory';
   }>;
   close(): void;
@@ -84,6 +87,13 @@ export function createPredictionRuntime(options: PredictionRuntimeOptions = {}):
       engine.register(options.trajectoryModel);
     } catch {
       // Keep the engine usable if the optional trajectory model is invalid.
+    }
+  }
+  if (options.modelPredictor) {
+    try {
+      engine.register(options.modelPredictor);
+    } catch {
+      // Model-assisted prediction stays unavailable on invalid/duplicate predictor registration.
     }
   }
   const counters = { predictions: 0, candidates: 0, errors: 0 };
@@ -208,6 +218,9 @@ export function createPredictionRuntime(options: PredictionRuntimeOptions = {}):
         errors: counters.errors,
         outcomes: { accepted: outcomes.accepted, rejected: outcomes.rejected },
         adaptive: options.adaptive ? options.adaptive.stats() : null,
+        modelPredictor: options.modelPredictor && typeof (options.modelPredictor as { stats?: () => unknown }).stats === 'function'
+          ? (options.modelPredictor as { stats: () => unknown }).stats()
+          : null,
         history: persistent ? 'sqlite' as const : 'memory' as const,
       };
     },

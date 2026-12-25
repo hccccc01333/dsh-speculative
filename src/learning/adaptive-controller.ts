@@ -5,7 +5,7 @@ export const STRATEGY_ARMS = Object.freeze({
   A1: Object.freeze({ id: 'A1', predictors: Object.freeze(['rule']) }),
   A2: Object.freeze({ id: 'A2', predictors: Object.freeze(['rule', 'history', 'sequence']) }),
   A3: Object.freeze({ id: 'A3', predictors: Object.freeze(['rule', 'history', 'semantic']) }),
-  A4: Object.freeze({ id: 'A4', predictors: Object.freeze([]) }),
+  A4: Object.freeze({ id: 'A4', predictors: Object.freeze(['rule', 'history', 'semantic', 'trajectory', 'model']) }),
   A5: Object.freeze({ id: 'A5', predictors: Object.freeze(['rule', 'history', 'trajectory']) }),
 });
 
@@ -166,6 +166,22 @@ export class AdaptiveController {
     if (mode === 'off') state.offLeft = this.#cooldownUses;
     else state.conservativeLeft = this.#cooldownUses;
     this.#counters.downgrades += 1;
+  }
+
+  /** Account actual tokens/currency from a model-assisted prediction and enforce hard budgets. */
+  noteUsage(sessionId: string, usage: { tokens?: number; cost?: number } = {}): boolean {
+    if (typeof sessionId !== 'string' || sessionId.length === 0) return false;
+    const tokens = typeof usage.tokens === 'number' && Number.isFinite(usage.tokens) ? Math.max(0, usage.tokens) : 0;
+    const cost = typeof usage.cost === 'number' && Number.isFinite(usage.cost) ? Math.max(0, usage.cost) : 0;
+    if (tokens === 0 && cost === 0) return true;
+    const ok = this.#budget.tryConsume(sessionId, { tokens, cost });
+    if (!ok) {
+      this.#counters.budgetRejected += 1;
+      const state = this.#state(sessionId);
+      state.offLeft = this.#cooldownUses;
+      state.arm = 'A0';
+    }
+    return ok;
   }
 
   clearSession(sessionId: string): void {

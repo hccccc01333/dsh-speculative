@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 1,
+  "kind": "adaptive-longrun-synthetic-evaluation",
+  "generatedAt": "2026-12-25T04:02:41.259Z",
+  "note": "Synthetic paired reward simulation using the real AdaptiveController/UCB1/budget/downgrade code. It is NOT real user traffic or a live DSH/model evaluation.",
+  "steps": 5000,
+  "contexts": 8,
+  "seed": 20261225,
+  "results": {
+    "staticA1Reward": 0.2662,
+    "adaptiveReward": 0.3394,
+    "liftOverStaticA1": 0.0732,
+    "oracleExpectedRewardPerStep": 0.4454580000000108,
+    "cumulativeRegretVsOracleExpected": 530.2900000000541,
+    "armCounts": {
+      "A0": 0,
+      "A1": 2039,
+      "A2": 770,
+      "A3": 1145,
+      "A4": 0,
+      "A5": 1046
+    },
+    "controllerStats": {
+      "selections": 2966,
+      "downgrades": 2712,
+      "budgetRejected": 0,
+      "rewards": 5000
+    },
+    "budgetUsage": {
+      "tokens": 0,
+      "cost": 0,
+      "calls": 0,
+      "concurrent": 0,
+      "depth": 0,
+      "elapsedMs": 0
+    }
+  }
+}

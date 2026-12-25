@@ -31,6 +31,7 @@ import { createPredictionRuntime } from './src/prediction/runtime.ts';
 import { TrajectoryPredictor, SharedTrajectoryGraph } from './src/prediction/trajectory-predictor.ts';
 import { AdaptiveController } from './src/learning/adaptive-controller.ts';
 import { BudgetManager } from './src/learning/adaptive.ts';
+import { CostAccountant, usageFromFrame } from './src/learning/cost-accounting.ts';
 import { createPlanningRuntime } from './src/planning/runtime.ts';
 import { ReadOnlyToolRegistry } from './src/execution/read-only-registry.ts';
 import { DshToolAdapter } from './src/execution/tool-adapter.ts';
@@ -119,6 +120,10 @@ export function readConfig(raw) {
     commandTtlMs: integer(config.commandTtlMs, 300000, 1000, 86400000),
     graphEnabled: config.graphEnabled !== false,
     searchReuseEnabled: config.searchReuseEnabled === true,
+    tokenInputPricePerMillion: numberInRange(config.tokenInputPricePerMillion, 0, 0, 1000000),
+    tokenOutputPricePerMillion: numberInRange(config.tokenOutputPricePerMillion, 0, 0, 1000000),
+    maxSessionTokens: integer(config.maxSessionTokens, 500000, 1, 1000000000),
+    maxSessionCostUsd: numberInRange(config.maxSessionCostUsd, 5, 0, 1000000),
     mcpReadOnlyTools: Array.isArray(config.mcpReadOnlyTools)
       ? config.mcpReadOnlyTools
           .filter((name) => typeof name === 'string' && /^[A-Za-z0-9_.:-]{1,128}$/.test(name))
@@ -377,7 +382,30 @@ export function apply(ctx, rawConfig) {
     shared: sharedTrajectoryGraph
   });
   const adaptiveController = new AdaptiveController({
-    budget: new BudgetManager({ maxCalls: 2000, maxConcurrent: 4, maxDepth: 3, maxTimeMs: 600000 })
+    budget: new BudgetManager({
+      maxCalls: 2000,
+      maxConcurrent: 4,
+      maxDepth: 3,
+      maxTimeMs: 600000,
+      maxTokens: config.maxSessionTokens,
+      maxCost: config.maxSessionCostUsd,
+    })
+  });
+  const costAccountant = new CostAccountant({
+    inputPricePerMillion: config.tokenInputPricePerMillion,
+    outputPricePerMillion: config.tokenOutputPricePerMillion,
+    maxSessions: config.maxDraftSessions,
+  });
+  ctx.on('agent/assistant-stream', ({ agent, frame }) => {
+    if (!agent?.id || frame?.type !== 'end') return;
+    const usage = usageFromFrame(frame);
+    if (!usage) return;
+    const recorded = costAccountant.recordModelUsage(agent.id, usage);
+    try {
+      adaptiveController.noteUsage(agent.id, { tokens: recorded.tokens, cost: recorded.costUsd });
+    } catch {
+      // Accounting must never break the model stream observer.
+    }
   });
   try {
     predictionRuntime = createPredictionRuntime({
@@ -1216,6 +1244,10 @@ export function apply(ctx, rawConfig) {
         graphEnabled: config.graphEnabled,
         searchReuseEnabled: config.searchReuseEnabled,
         searchReuseTtlMs: 3000,
+        tokenInputPricePerMillion: config.tokenInputPricePerMillion,
+        tokenOutputPricePerMillion: config.tokenOutputPricePerMillion,
+        maxSessionTokens: config.maxSessionTokens,
+        maxSessionCostUsd: config.maxSessionCostUsd,
         mcpReadOnlyTools: config.mcpReadOnlyTools,
         adaptiveBudget: {
           maxCalls: 2000,
@@ -1236,6 +1268,7 @@ export function apply(ctx, rawConfig) {
       interaction: { sessions: interactionRevisions.size(), events: interactionBus.count() },
       prediction: predictionRuntime ? predictionRuntime.stats() : null,
       trajectoryShared: sharedTrajectoryGraph.stats(),
+      cost: costAccountant.snapshot(),
       planning: planningRuntime.stats(),
       scheduler: prefetchScheduler ? prefetchScheduler.stats() : null,
       transactions: transactions.stats(),
@@ -1289,6 +1322,7 @@ export function apply(ctx, rawConfig) {
 
   ctx.on('agent/disposed', ({ agent }) => {
     handleFailure('session-switched', agent.id);
+    costAccountant.clearSession(agent.id);
     drafts?.clear(agent.id);
     history.delete(agent.id);
     sequence.delete(agent.id);

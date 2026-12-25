@@ -1,6 +1,17 @@
 # Changelog
 
-This changelog covers the current 0.7.0-dev V0.7 advanced-prediction line and the earlier 0.1.0-dev–0.6.0-dev development baselines plus the 0.2.0 preview/prototype history.
+This changelog covers the current 0.8.0-dev V0.8 adaptive/cost line and the earlier 0.1.0-dev–0.7.0-dev development baselines plus the 0.2.0 preview/prototype history.
+
+## 0.8.0-dev — V0.8 adaptive/cost (unreleased)
+
+### V0.8 completion in this version
+
+- `src/learning/cost-accounting.ts`: `usageFromFrame` parses only actual numeric usage from stream end (`usage`/`outcome.usage`, input/prompt/output/completion/total variants); absent/invalid → null never estimated. `CostAccountant` records per-session modelCalls/input/output/total tokens, costUsd at configurable per-million prices (defaults 0), prediction token/call, speculation jobs/elapsed; aggregate snapshot, bounded sessions, clearSession.
+- Index `agent/assistant-stream` end listener records provided usage and charges `adaptive.noteUsage`; BudgetManager includes maxTokens/maxCost; exceeding forces prediction-off cooldown. Config additions: `tokenInputPricePerMillion`, `tokenOutputPricePerMillion` (0–1e6), `maxSessionTokens` (default 500000), `maxSessionCostUsd` (default 5) → 31 config keys; `stats.cost` aggregate + prices.
+- `ModelPredictor` (`src/prediction/model-predictor.ts`) optional A4 adapter with explicitly injected local provider; filters safe read-only tool names/plain args, clamps confidence, abort/error→[], records actual provider usage never invented, stats. `AdaptiveController` A4 predictors `rule/history/semantic/trajectory/model`; enabled only if availableArms includes A4 and runtime receives predictor. Default plugin controller leaves A4 unavailable; no bundled network provider.
+- `ContextualBandit` remains documented justified UCB1 alternative to LinUCB (no linear algebra dependency); no claim of LinUCB/superiority beyond synthetic eval.
+- Long-run synthetic paired evaluation: `benchmarks/runner/adaptive-longrun.mjs` 5000 steps, 8 context buckets, shared seeded draws, real AdaptiveController/UCB1/budget/downgrade code → `benchmarks/reports/adaptive-longrun.json`: static A1 0.2662 vs adaptive 0.3394, lift +0.0732, selections2966/downgrades2712/budgetRejected0, arms A1 2039/A2 770/A3 1145/A5 1046/A0 0/A4 0. Explicitly synthetic, not real user traffic.
+- Tests: new `test/cost-accounting.test.mjs` 2 tests (usage parsing/pricing; ModelPredictor A4 token-budget off); wiring stream listener invocation updated to invoke all handlers. Full suite **138 tests / 138 passed**. V0.8 exit checklist complete; package bumped **0.7.0-dev → 0.8.0-dev**. V1.0 release gate still NO-GO; unreleased.
 
 ## 0.7.0-dev — V0.7 advanced prediction (unreleased)
 
