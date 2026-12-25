@@ -97,6 +97,15 @@ export class AsyncScheduler {
     this.#historyLimit = positiveInteger(options.historyLimit, 32);
   }
 
+  /** Apply a new concurrency limit at runtime (product preset modes). */
+  setMaxConcurrent(limit: number): number {
+    if (typeof limit === 'number' && Number.isFinite(limit) && limit >= 1) {
+      this.#maxConcurrent = Math.max(1, Math.min(16, Math.floor(limit)));
+      this.#pump();
+    }
+    return this.#maxConcurrent;
+  }
+
   submit<T>(job: ScheduledJob<T>): Promise<T> {
     if (this.#closed) return Promise.reject(new Error('scheduler closed'));
     if (!job || typeof job.run !== 'function') return Promise.reject(new TypeError('job.run is required'));

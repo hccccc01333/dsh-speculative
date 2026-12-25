@@ -460,9 +460,9 @@ window.__ModuleLoader__.load({
           'div',
           { style: { display: 'flex', flexWrap: 'wrap', gap: '6px', alignItems: 'center' } },
           React.createElement('span', null, 'Mode'),
-          option('Conservative', mode === 'conservative', () => setMode('conservative'), 'conservative'),
-          option('Balanced', mode === 'balanced', () => setMode('balanced'), 'balanced'),
-          option('Aggressive', mode === 'aggressive', () => setMode('aggressive'), 'aggressive'),
+          option('Conservative', mode === 'conservative', () => { setMode('conservative'); setProactiveHints(false); }, 'conservative'),
+          option('Balanced', mode === 'balanced', () => { setMode('balanced'); setProactiveHints(false); }, 'balanced'),
+          option('Aggressive', mode === 'aggressive', () => { setMode('aggressive'); setProactiveHints(true); }, 'aggressive'),
         ),
         React.createElement(
           'label',

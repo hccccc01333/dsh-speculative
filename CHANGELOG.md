@@ -39,6 +39,8 @@ This changelog covers the current 0.9.0-dev V0.9 UI/productization line and the 
 
 ## 1.1.0-dev — product interaction upgrade (in progress)
 
+- Three-pane preset modes now apply at runtime: conservative lowers prefetch concurrency to 1 and disables idle preparation; balanced sets concurrency 2 + idle on; aggressive raises concurrency to 4 + idle on and UI toggles proactive hints. Persisted dashboard mode is applied on load; AsyncScheduler gains `setMaxConcurrent`; idle callback now dynamically checks live config flags. Wiring tests assert aggressive POST reflects maxPrefetch4/idle/hints/mode in stats. Suite 155.
+
 - Dashboard four-area productization (baseline): Work overview cards; Current predictions table from nextIntent.latestPredictions with source/confidence/status; Personalization settings; Privacy & learning table showing learned intent accept/reject counts, extra model tokens, persistence/network state, Clear learned preferences. Existing technical tables regrouped under Technical details. Suggestion click now POSTs `/api/speculative/intent-feedback` accepted outcome; new validated feedback route records local preference. Wiring tests cover invalid/unknown feedback. Suite **155 tests**. Mode presets still visual/preferences only until runtime mapping is wired.
 
 - Formal delivery docs: README install rewritten to ordinary `dsh plugin --profile <name> add github:hccccc01333/dsh-speculative` (no personal dev path), disable overlay, uninstall, FAQ and PRIVACY docs. Real clean profile `specinstall` installed from GitHub as 1.1.0-dev and composed enabled:true; evidence `research/v1.1-install-evidence.json`. Screenshots still pending real desktop capture.

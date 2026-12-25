@@ -190,6 +190,11 @@ test('plugin wires reuse, draft route and read-only prefetch together', async (t
   assert.equal(savedSettings.settings.localLearning, false);
   assert.equal(savedSettings.settings.proactiveHints, true);
   assert.equal(Object.hasOwn(savedSettings.settings, 'ignored'), false);
+  const afterModeStats = await (await statsRoute.fetch(new Request('http://localhost/api/speculative/stats'))).json();
+  assert.equal(afterModeStats.settings.maxPrefetch, 4, 'aggressive preset raises runtime prefetch concurrency');
+  assert.equal(afterModeStats.settings.idlePrepare, true);
+  assert.equal(afterModeStats.nextIntent.proactiveHints, true, 'persisted proactiveHints applies to runtime stats');
+  assert.equal(afterModeStats.idlePreparation.mode, 'local');
   const cleared = await (await privacyClearRoute.fetch(new Request('http://localhost/api/speculative/privacy/clear', { method: 'POST' }))).json();
   assert.equal(cleared.cleared, true);
   assert.equal(cleared.learning.learnedKeys, 0);

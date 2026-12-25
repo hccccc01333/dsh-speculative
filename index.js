@@ -435,10 +435,23 @@ export function apply(ctx, rawConfig) {
       proactiveHints: source.proactiveHints === true,
     };
   };
+  const applyRuntimeMode = (mode) => {
+    if (mode === 'conservative') {
+      config.maxPrefetch = Math.min(config.maxPrefetch, 1);
+      config.idlePrepare = false;
+    } else if (mode === 'aggressive') {
+      config.maxPrefetch = Math.max(config.maxPrefetch, 4);
+      config.idlePrepare = true;
+    } else {
+      config.maxPrefetch = Math.max(2, Math.min(4, config.maxPrefetch));
+      config.idlePrepare = true;
+    }
+    try { prefetchScheduler?.setMaxConcurrent?.(config.maxPrefetch); } catch { /* scheduler may not exist yet */ }
+  };
   let dashboardSettingsLoaded = Promise.resolve();
   if (dashboardSettingsPath) {
     dashboardSettingsLoaded = readFile(dashboardSettingsPath, 'utf8')
-      .then((text) => { dashboardSettings = sanitizeDashboardSettings(JSON.parse(text)); })
+      .then((text) => { dashboardSettings = sanitizeDashboardSettings(JSON.parse(text)); config.proactiveHints = dashboardSettings.proactiveHints; applyRuntimeMode(dashboardSettings.mode); })
       .catch(() => {});
   }
   ctx.on('agent/assistant-stream', ({ agent, frame }) => {
@@ -855,6 +868,7 @@ export function apply(ctx, rawConfig) {
           cooldownMs: 5000,
           onIdle: async (sessionId) => {
             try {
+              if (!config.idlePrepare || config.nextIntentMode === 'off') return;
               if (!prefetcher) return;
               // Never prepare over active typing or a running answer.
               const currentDraft = drafts?.get?.(sessionId);
@@ -1405,7 +1419,7 @@ export function apply(ctx, rawConfig) {
         ...performanceStats,
         schedulerTotalDurationMs: typeof prefetchScheduler?.stats === 'function' ? prefetchScheduler.stats().totalDurationMs : 0,
       },
-      idlePreparation: { ...idlePreparation, ...(idlePreparer ? idlePreparer.stats() : {}) },
+      idlePreparation: { ...idlePreparation, ...(idlePreparer ? idlePreparer.stats() : {}), mode: config.idlePrepare ? config.nextIntentMode : 'off' },
       nextIntent: {
         mode: config.nextIntentMode,
         idlePrepare: config.idlePrepare,
@@ -1484,6 +1498,7 @@ export function apply(ctx, rawConfig) {
               if (payload && typeof payload === 'object' && !Array.isArray(payload)) {
                 dashboardSettings = sanitizeDashboardSettings({ ...dashboardSettings, ...payload });
                 config.proactiveHints = dashboardSettings.proactiveHints;
+                applyRuntimeMode(dashboardSettings.mode);
                 if (dashboardSettingsPath) {
                   try {
                     await mkdir(path.dirname(dashboardSettingsPath), { recursive: true });
