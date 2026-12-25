@@ -398,7 +398,9 @@ export function apply(ctx, rawConfig) {
     outputPricePerMillion: config.tokenOutputPricePerMillion,
     maxSessions: config.maxDraftSessions,
   });
-  const dashboardSettingsPath = config.auditFile.length > 0 ? path.resolve(pluginDir, '.state', 'dashboard-settings.json') : null;
+  const dashboardSettingsPath = config.auditFile.length > 0
+    ? path.join(path.dirname(path.resolve(pluginDir, config.auditFile)), 'dashboard-settings.json')
+    : null;
   let dashboardSettings = { mode: 'balanced', backgroundConcurrency: 2, allowNetworkPrediction: false, allowExtraModelPrediction: false, localLearning: true };
   const sanitizeDashboardSettings = (value) => {
     const source = value && typeof value === 'object' && !Array.isArray(value) ? value : {};

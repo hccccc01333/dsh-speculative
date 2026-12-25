@@ -42,7 +42,7 @@ test('workdir resolution stays inside the session cwd', () => {
   assert.equal(resolveGitWorkdir('.', cwd), path.normalize(cwd));
   assert.equal(resolveGitWorkdir('sub', cwd), path.join(cwd, 'sub'));
   assert.equal(resolveGitWorkdir('..', cwd), null);
-  assert.equal(resolveGitWorkdir('..\\outside', cwd), null);
+  assert.equal(resolveGitWorkdir(`..${path.sep}outside`, cwd), null);
   assert.equal(resolveGitWorkdir('/etc', cwd), null);
 });
 

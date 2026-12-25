@@ -42,7 +42,8 @@ export function createGitReuseService({
         realpath(cwd),
         realpath(planned.workdir),
       ]);
-      if (!isInside(realCwd, realWorkdir) || pathKey(realWorkdir) !== pathKey(planned.workdir)) {
+      // Allow Windows 8.3/symlink aliases of the same inside-cwd directory; only containment matters.
+      if (!isInside(realCwd, realWorkdir)) {
         return next();
       }
     } catch {
