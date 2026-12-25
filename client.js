@@ -4,6 +4,7 @@ window.__ModuleLoader__.load({
     const React = require('react');
 
     const DEBOUNCE_MS = 350;
+    const MAX_WAIT_MS = 900;
     const MIN_CHARS = 4;
     const MAX_TEXT = 8192;
     const ROUTE = '/api/speculative/draft';
@@ -47,6 +48,7 @@ window.__ModuleLoader__.load({
       const revision = useInput((state) => state.draftRev);
       const phase = useInput((state) => state.phase);
       const lastSent = React.useRef(null);
+      const burstStart = React.useRef(null);
 
       React.useEffect(() => {
         const text = typeof draft === 'string' ? draft : '';
@@ -63,11 +65,23 @@ window.__ModuleLoader__.load({
           text: eligible ? text.slice(0, MAX_TEXT) : '',
         };
         const signature = JSON.stringify(payload);
-        if (lastSent.current === signature) return undefined;
+        if (lastSent.current === signature) {
+          if (!eligible) burstStart.current = null;
+          return undefined;
+        }
 
         const controller = typeof AbortController === 'function' ? new AbortController() : null;
+        let delay = eligible ? DEBOUNCE_MS : 0;
+        if (eligible) {
+          if (burstStart.current === null || typeof burstStart.current !== 'number') burstStart.current = Date.now();
+          const remaining = burstStart.current + MAX_WAIT_MS - Date.now();
+          delay = Math.max(0, Math.min(DEBOUNCE_MS, remaining));
+        } else {
+          burstStart.current = null;
+        }
         const timer = setTimeout(() => {
           lastSent.current = signature;
+          burstStart.current = null;
           fetch(ROUTE, {
             method: 'POST',
             credentials: 'same-origin',
@@ -82,7 +96,7 @@ window.__ModuleLoader__.load({
               if (lastSent.current === signature) lastSent.current = null;
             },
           );
-        }, eligible ? DEBOUNCE_MS : 0);
+        }, delay);
         return () => {
           clearTimeout(timer);
           if (controller) controller.abort();

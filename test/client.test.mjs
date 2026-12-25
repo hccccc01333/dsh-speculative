@@ -119,3 +119,57 @@ test('status and dashboard components render aggregate stats with a stub React',
     assert.equal(text.includes(expected), true, `missing ${expected}`);
   }
 });
+
+test('continuous typing still sends the latest draft by the 900ms max wait', async () => {
+  const refs = [];
+  let refIndex = 0;
+  let cleanup = null;
+  let scheduled = null;
+  let sent = [];
+  let state = { draft: 'abcd', draftRev: 1, phase: 'plain' };
+  const realNow = Date.now;
+  const realSetTimeout = globalThis.setTimeout;
+  const realClearTimeout = globalThis.clearTimeout;
+  const realFetch = globalThis.fetch;
+  let now = 1000;
+  const fakeReact = {
+    createElement: () => null,
+    useRef(value) { if (!(refIndex in refs)) refs[refIndex] = { current: value }; return refs[refIndex++]; },
+    useEffect(fn) { if (cleanup) cleanup(); cleanup = fn(); },
+  };
+  const mod = captured.factory(() => fakeReact);
+  const registrations = [];
+  mod.apply({ slots: { inject(name, cb) { return cb(); }, register(options, component) { registrations.push({ options, component }); return () => {}; } } });
+  const draft = registrations.find(({ options }) => options.id === 'dsh-speculative-draft');
+  Date.now = () => now;
+  globalThis.setTimeout = (fn, ms) => { scheduled = { fn, ms }; return 1; };
+  globalThis.clearTimeout = () => { scheduled = null; };
+  globalThis.fetch = async (_url, options) => { sent.push(JSON.parse(options.body)); return { ok: true }; };
+  try {
+    const render = () => {
+      refIndex = 0;
+      draft.component({ sessionId: 's1', useInput: (selector) => selector(state) });
+    };
+    render();
+    assert.equal(scheduled.ms, 350);
+    now = 1500;
+    state = { draft: 'abcde', draftRev: 2, phase: 'plain' };
+    render();
+    assert.equal(scheduled.ms, 350, 'debounce still waits for a quiet gap');
+    now = 2000;
+    state = { draft: 'abcdef', draftRev: 3, phase: 'plain' };
+    render();
+    assert.equal(scheduled.ms, 0, 'max wait forces latest draft out at 1000ms');
+    scheduled.fn();
+    await Promise.resolve();
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].text, 'abcdef');
+    assert.equal(sent[0].revision, 3);
+  } finally {
+    if (cleanup) cleanup();
+    Date.now = realNow;
+    globalThis.setTimeout = realSetTimeout;
+    globalThis.clearTimeout = realClearTimeout;
+    globalThis.fetch = realFetch;
+  }
+});
