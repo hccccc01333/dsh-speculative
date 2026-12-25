@@ -20,30 +20,6 @@ window.__ModuleLoader__.load({
     };
     const instanceId = Math.random().toString(36).slice(2) + Date.now().toString(36);
     const instanceStartedAt = Date.now();
-    const turnTailSubscribers = new Map();
-
-    function registerTurnTail(sessionId, turnNumber, notify) {
-      if (typeof sessionId !== 'string' || !sessionId || !Number.isInteger(turnNumber)) return () => {};
-      let map = turnTailSubscribers.get(sessionId);
-      if (!map) { map = new Map(); turnTailSubscribers.set(sessionId, map); }
-      map.set(turnNumber, notify);
-      for (const fn of map.values()) fn((value) => value + 1);
-      return () => {
-        const current = turnTailSubscribers.get(sessionId);
-        if (!current || current.get(turnNumber) !== notify) return;
-        current.delete(turnNumber);
-        if (current.size === 0) turnTailSubscribers.delete(sessionId);
-        else for (const fn of current.values()) fn((value) => value + 1);
-      };
-    }
-
-    function isLatestTurnTail(sessionId, turnNumber) {
-      const map = turnTailSubscribers.get(sessionId);
-      if (!map || map.size === 0 || !Number.isInteger(turnNumber)) return true;
-      let max = -Infinity;
-      for (const key of map.keys()) if (key > max) max = key;
-      return turnNumber >= max;
-    }
 
     function countOf(value) {
       return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0;
@@ -229,16 +205,19 @@ window.__ModuleLoader__.load({
       const summary = summarizeStats(rawStats);
       const [dismissed, setDismissed] = React.useState(false);
       const sessionId = props && typeof props.sessionId === 'string' ? props.sessionId : '';
-      const turnNumber = props && props.turn && Number.isInteger(props.turn.turn) ? props.turn.turn : null;
-      const [, forceTurnTailRender] = React.useState(0);
       const [intentState, setIntentState] = React.useState({ sessionId: '', predictions: [], plans: [], revision: -1 });
+      const [draftPreview, setDraftPreview] = React.useState({ sessionId: '', predictions: [], pending: false });
       const insertionRef = React.useRef(null);
+      const lastDraftPostRef = React.useRef(null);
+      const draftBurstStartRef = React.useRef(null);
       let draftText = '';
       let inputPhase = 'plain';
+      let draftRevision = 0;
       try {
         if (props && typeof props.useInput === 'function') {
           draftText = props.useInput((state) => state.draft) || '';
           inputPhase = props.useInput((state) => state.phase) || 'plain';
+          draftRevision = props.useInput((state) => state.draftRev) || 0;
         }
       } catch {
         draftText = '';
@@ -247,9 +226,35 @@ window.__ModuleLoader__.load({
       const currentIntentState = intentState && intentState.sessionId === sessionId ? intentState : { sessionId, predictions: [], plans: [], revision: -1 };
       const latest = Array.isArray(currentIntentState.predictions) ? currentIntentState.predictions : [];
       const recordedCount = rawStats && rawStats.nextIntent && rawStats.nextIntent.sessions && typeof rawStats.nextIntent.sessions.recorded === 'number' ? rawStats.nextIntent.sessions.recorded : 0;
-      const latestTurn = isLatestTurnTail(sessionId, turnNumber);
-      React.useEffect(() => registerTurnTail(sessionId, turnNumber, forceTurnTailRender), [sessionId, turnNumber]);
-      React.useEffect(() => { setDismissed(false); }, [sessionId, turnNumber]);
+      React.useEffect(() => { setDismissed(false); }, [sessionId]);
+      // The hero composer has no composer.dock entry yet; this overlay publishes its draft so live prediction works before the first message.
+      React.useEffect(() => {
+        if (!sessionId || typeof fetch !== 'function') return undefined;
+        const text = typeof draftText === 'string' ? draftText : '';
+        const trimmed = text.trim();
+        const active = inputPhase === 'plain';
+        const eligible = active && trimmed.length >= MIN_CHARS;
+        const payload = { sessionId, instanceId, revision: Number.isInteger(draftRevision) ? draftRevision : 0, instanceStartedAt, phase: active ? 'plain' : 'busy', rawPhase: typeof inputPhase === 'string' ? inputPhase : 'plain', text: eligible ? text.slice(0, MAX_TEXT) : '' };
+        const signature = JSON.stringify(payload);
+        if (lastDraftPostRef.current === signature) {
+          if (!eligible) draftBurstStartRef.current = null;
+          return undefined;
+        }
+        const controller = typeof AbortController === 'function' ? new AbortController() : null;
+        let delay = eligible ? DEBOUNCE_MS : 0;
+        if (eligible) {
+          if (draftBurstStartRef.current === null || typeof draftBurstStartRef.current !== 'number') draftBurstStartRef.current = Date.now();
+          delay = Math.max(0, Math.min(DEBOUNCE_MS, draftBurstStartRef.current + MAX_WAIT_MS - Date.now()));
+        } else draftBurstStartRef.current = null;
+        const timer = setTimeout(() => {
+          lastDraftPostRef.current = signature;
+          draftBurstStartRef.current = null;
+          fetch(ROUTE, { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: signature, ...(controller ? { signal: controller.signal } : {}) })
+            .then((response) => { if (!response.ok && lastDraftPostRef.current === signature) lastDraftPostRef.current = null; })
+            .catch(() => { if (lastDraftPostRef.current === signature) lastDraftPostRef.current = null; });
+        }, delay);
+        return () => { clearTimeout(timer); if (controller) controller.abort(); };
+      }, [sessionId, draftText, draftRevision, inputPhase]);
       React.useEffect(() => {
         setIntentState({ sessionId, predictions: [], plans: [], revision: -1 });
         insertionRef.current = null;
@@ -270,6 +275,27 @@ window.__ModuleLoader__.load({
           }).catch(() => {});
         return () => { active = false; if (controller) controller.abort(); };
       }, [sessionId, recordedCount]);
+      // Live draft interpretation: server-side preview memory is temporary and never affects confirmed intent or learning.
+      const trimmedDraft = String(draftText || '').trim();
+      const commandLike = trimmedDraft.startsWith('/') || trimmedDraft.startsWith('@');
+      React.useEffect(() => {
+        if (!sessionId || typeof fetch !== 'function' || trimmedDraft.length < 4 || commandLike) {
+          setDraftPreview({ sessionId, predictions: [], pending: false });
+          return undefined;
+        }
+        setDraftPreview({ sessionId, predictions: [], pending: true });
+        let active = true;
+        const controller = typeof AbortController === 'function' ? new AbortController() : null;
+        const timer = setTimeout(() => {
+          fetch(`/api/speculative/next-intents?sessionId=${encodeURIComponent(sessionId)}`, { credentials: 'same-origin', headers: { accept: 'application/json' }, ...(controller ? { signal: controller.signal } : {}) })
+            .then((response) => (response && response.ok ? response.json() : null))
+            .then((data) => {
+              if (!active || !data || data.sessionId !== sessionId) return;
+              setDraftPreview({ sessionId, predictions: Array.isArray(data.draftPreview?.predictions) ? data.draftPreview.predictions.slice(0, 2) : [], pending: false });
+            }).catch(() => {});
+        }, 950);
+        return () => { active = false; clearTimeout(timer); if (controller) controller.abort(); };
+      }, [sessionId, trimmedDraft, commandLike]);
       React.useEffect(() => {
         const pending = insertionRef.current;
         if (!pending || pending.sessionId !== sessionId) return;
@@ -285,12 +311,33 @@ window.__ModuleLoader__.load({
           postSuggestionEvent(sessionId, pending.intentId, 'edited');
         }
       }, [sessionId, draftText, inputPhase]);
-      const suggestions = rawStats && rawStats.nextIntent && rawStats.nextIntent.proactiveHints === true && !dismissed && latestTurn && inputPhase === 'plain' && String(draftText || '').trim().length === 0
+      const suggestions = rawStats && rawStats.nextIntent && rawStats.nextIntent.proactiveHints === true && !dismissed && inputPhase === 'plain' && String(draftText || '').trim().length === 0
         ? latest.filter((item) => item && typeof item.description === 'string' && Number(item.confidence) >= 0.6).slice(0, 3)
         : [];
       React.useEffect(() => {
         for (const item of suggestions) postSuggestionEvent(sessionId, String(item.id || ''), 'displayed');
       }, [sessionId, suggestions.map((item) => item.id).join('|')]);
+      if (inputPhase !== 'plain') return null;
+      const wrapperStyle = { position: 'absolute', left: 0, right: 0, top: '-10px', transform: 'translateY(-100%)', display: 'flex', justifyContent: 'flex-end', padding: '0 8px', boxSizing: 'border-box', pointerEvents: 'none', zIndex: 20 };
+      if (trimmedDraft.length >= 4 && !commandLike) {
+        const freshPreview = draftPreview && draftPreview.sessionId === sessionId ? draftPreview : { predictions: [], pending: true };
+        if (!freshPreview.pending && freshPreview.predictions.length === 0) return null;
+        const preview = freshPreview.predictions.filter((item) => item && typeof item.description === 'string');
+        return React.createElement(
+          'div',
+          { style: wrapperStyle },
+          React.createElement(
+            'div',
+            { role: 'status', 'aria-live': 'polite', style: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', justifyContent: 'center', maxWidth: '100%', padding: '7px 13px', borderRadius: '999px', border: `1px solid ${COLORS.border}`, background: COLORS.surface, boxShadow: '0 4px 16px rgba(15, 23, 42, 0.08)', pointerEvents: 'auto', boxSizing: 'border-box' } },
+            React.createElement('span', { style: { display: 'inline-flex', alignItems: 'center', gap: '6px', color: COLORS.accent, fontSize: '12px', fontWeight: 600, whiteSpace: 'nowrap' } },
+              React.createElement('span', { style: { fontSize: '13px', lineHeight: 1 } }, '✦'),
+              freshPreview.pending ? 'Understanding your request…' : 'Likely next',
+            ),
+            !freshPreview.pending && preview.length > 0 ? React.createElement('span', { style: { width: '1px', height: '14px', background: COLORS.border } }) : null,
+            preview.map((item, index) => React.createElement('span', { key: item.id || `draft-preview-${index}`, style: { fontSize: '12px', fontWeight: 500, color: COLORS.text, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '260px' } }, item.description)),
+          ),
+        );
+      }
       const statusParts = [];
       if (summary) {
         if (summary.hits > 0) statusParts.push(`Reused ${summary.hits} result${summary.hits === 1 ? '' : 's'}`);
@@ -299,34 +346,16 @@ window.__ModuleLoader__.load({
       }
       if (suggestions.length === 0) return null;
       return React.createElement(
-        'section',
-        { role: 'group', 'aria-label': 'Next-step suggestions', style: { display: 'flex', flexDirection: 'column', gap: '10px', padding: '12px 14px', borderRadius: '16px', border: `1px solid ${COLORS.border}`, background: COLORS.surface, boxShadow: '0 6px 20px rgba(15, 23, 42, 0.08)', pointerEvents: 'auto', width: '100%', boxSizing: 'border-box' } },
+        'div',
+        { style: wrapperStyle },
         React.createElement(
-          'div',
-          { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', minHeight: '24px' } },
-          React.createElement('div', { style: { display: 'inline-flex', alignItems: 'center', gap: '7px', fontSize: '12px', fontWeight: 600, color: COLORS.text, letterSpacing: '0.01em' } },
-            React.createElement('span', { style: { color: COLORS.accent, fontSize: '14px', lineHeight: 1 } }, '✦'),
+          'section',
+          { role: 'group', 'aria-label': 'Next-step suggestions', style: { display: 'flex', alignItems: 'center', gap: '7px', flexWrap: 'wrap', justifyContent: 'flex-end', width: 'fit-content', maxWidth: '100%', padding: '7px 9px 7px 12px', borderRadius: '15px', border: `1px solid ${COLORS.border}`, background: COLORS.surface, boxShadow: '0 6px 20px rgba(15, 23, 42, 0.08)', pointerEvents: 'auto', boxSizing: 'border-box' } },
+          React.createElement('span', { style: { display: 'inline-flex', alignItems: 'center', gap: '5px', fontSize: '12px', fontWeight: 600, color: COLORS.text, whiteSpace: 'nowrap' } },
+            React.createElement('span', { style: { color: COLORS.accent, fontSize: '13px', lineHeight: 1 } }, '✦'),
             'Next steps',
           ),
-          React.createElement('div', { style: { display: 'inline-flex', alignItems: 'center', gap: '8px' } },
-            statusParts.length > 0 ? React.createElement('span', { role: 'status', 'aria-live': 'polite', 'aria-atomic': 'true', style: { display: 'inline-flex', alignItems: 'center', gap: '5px', color: COLORS.muted, fontSize: '11px', lineHeight: 1.4, whiteSpace: 'nowrap' } },
-              React.createElement('span', { style: { width: '5px', height: '5px', borderRadius: '50%', background: COLORS.accent, display: 'inline-block' } }),
-              statusParts.join(' · '),
-            ) : null,
-            React.createElement('button', {
-              key: 'dismiss', type: 'button', title: 'Hide suggestions for now', 'aria-label': 'Dismiss suggestions',
-              onClick: () => {
-                if (suggestions[0]) postSuggestionEvent(sessionId, String(suggestions[0].id || ''), 'dismissed');
-                insertionRef.current = null;
-                setDismissed(true);
-              },
-              style: { width: '24px', height: '24px', padding: 0, borderRadius: '7px', border: 'none', background: 'transparent', color: COLORS.muted, cursor: 'pointer', fontSize: '16px', lineHeight: '22px' },
-            }, '×'),
-          ),
-        ),
-        React.createElement(
-          'div',
-          { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: '8px' } },
+          React.createElement('span', { style: { width: '1px', height: '18px', background: COLORS.border } }),
           suggestions.map((item, index) => {
             const plan = (Array.isArray(currentIntentState.plans) ? currentIntentState.plans : []).find((candidate) => candidate && candidate.intentId === item.id);
             const planTasks = plan && Array.isArray(plan.tasks) ? plan.tasks : [];
@@ -362,11 +391,24 @@ window.__ModuleLoader__.load({
                   postSuggestionEvent(sessionId, intentId, 'failed');
                 }
               },
-              style: { display: 'flex', flexDirection: 'column', alignItems: 'flex-start', justifyContent: 'center', gap: '3px', width: '100%', minHeight: '56px', padding: '9px 11px', borderRadius: '10px', border: `1px solid ${COLORS.border}`, background: COLORS.surface, color: COLORS.text, cursor: 'pointer', textAlign: 'left', fontFamily: 'inherit', boxSizing: 'border-box' },
+              style: { display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '5px 9px', borderRadius: '9px', border: `1px solid ${COLORS.border}`, background: COLORS.surface, color: COLORS.text, cursor: 'pointer', fontFamily: 'inherit', boxSizing: 'border-box', maxWidth: '100%' },
             },
-            React.createElement('span', { style: { fontSize: '13px', fontWeight: 500, color: COLORS.text, lineHeight: 1.35 } }, item.description),
-            progressLabel ? React.createElement('span', { style: { display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '11px', color: ready ? COLORS.accent : COLORS.muted, lineHeight: 1.3 } }, progressLabel) : null);
+            React.createElement('span', { style: { fontSize: '12.5px', fontWeight: 500, color: COLORS.text, lineHeight: 1.35 } }, item.description),
+            progressLabel ? React.createElement('span', { style: { display: 'inline-flex', alignItems: 'center', fontSize: '10.5px', color: ready ? COLORS.accent : COLORS.muted, lineHeight: 1.3, whiteSpace: 'nowrap' } }, progressLabel) : null);
           }),
+          statusParts.length > 0 ? React.createElement('span', { role: 'status', 'aria-live': 'polite', 'aria-atomic': 'true', style: { display: 'inline-flex', alignItems: 'center', gap: '5px', color: COLORS.muted, fontSize: '11px', lineHeight: 1.4, whiteSpace: 'nowrap' } },
+            React.createElement('span', { style: { width: '5px', height: '5px', borderRadius: '50%', background: COLORS.accent, display: 'inline-block' } }),
+            statusParts.join(' · '),
+          ) : null,
+          React.createElement('button', {
+            key: 'dismiss', type: 'button', title: 'Hide suggestions for now', 'aria-label': 'Dismiss suggestions',
+            onClick: () => {
+              if (suggestions[0]) postSuggestionEvent(sessionId, String(suggestions[0].id || ''), 'dismissed');
+              insertionRef.current = null;
+              setDismissed(true);
+            },
+            style: { width: '22px', height: '22px', padding: 0, borderRadius: '6px', border: 'none', background: 'transparent', color: COLORS.muted, cursor: 'pointer', fontSize: '15px', lineHeight: '20px', flexShrink: 0 },
+          }, '×'),
         ),
       );
     }
@@ -886,12 +928,12 @@ window.__ModuleLoader__.load({
             DraftProbe,
           ),
         );
-        ctx.slots.inject('conversation.chat.turnTail', () =>
+        ctx.slots.inject('conversation.input.overlay', () =>
           ctx.slots.register(
             {
-              name: 'conversation.chat.turnTail',
-              id: 'dsh-speculative-next-steps',
-              order: 50,
+              name: 'conversation.input.overlay',
+              id: 'dsh-speculative-predictive',
+              order: 20,
             },
             SpeculativeStatus,
           ),

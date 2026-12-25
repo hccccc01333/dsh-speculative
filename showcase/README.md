@@ -7,7 +7,8 @@ This directory contains public diagrams and cropped real UI captures. Captures c
 - `banner.svg` — README hero banner / README 顶部横幅
 - `workflow.svg` — Chinese workflow diagram / 中文工作流程图
 - `workflow-en.svg` — English workflow diagram / 英文工作流程图
-- `dsh-speculative-suggestions.png` — Real isolated DSH composer dock showing three context-aware next-step suggestions with real plan states (`Preparing 0/1`) / 真实隔离 DSH 输入区显示三条上下文相关建议及真实计划状态
-- `dsh-speculative-draft-filled.png` — Same isolated session after clicking the first suggestion; the exact text is inserted into the editable composer and nothing is auto-sent / 点击第一条建议后的状态：文本填入可编辑输入框，未自动发送
+- `dsh-speculative-draft-live.png` — Real isolated DSH: typing a partial request shows a right-aligned floating predictive strip directly above the composer with the live inferred next needs / 真实隔离 DSH：输入尚未完成时，输入框右上方浮动条即时显示对下一步需求的预测
+- `dsh-speculative-suggestions.png` — Idle after a completed answer: compact `Next steps` bar above the composer with short suggestions and real plan states (`Preparing 0/1`, `Prepared 1 resource`) / 回答完成后的空闲状态：输入框上方紧凑的下一步预测条及真实准备状态
+- `dsh-speculative-draft-filled.png` — After clicking a suggestion, the exact text is inserted into the editable composer and the floating strip switches to draft-driven predictions; nothing is auto-sent / 点击建议后文本填入可编辑输入框，浮动条切换为当前草稿驱动的预测，不自动发送
 
-The two PNGs are cropped to the conversation/composer center column so sidebars and the environment path panel are not retained. Temporary full captures were deleted after cropping. The screenshots show a real light-theme render; dark theme remains covered by automated client tests.
+The PNGs are cropped to the composer center column so sidebars, account text and the environment path panel are not retained. Temporary full captures were deleted after cropping. The screenshots show a real light-theme render; dark theme remains covered by automated client tests.

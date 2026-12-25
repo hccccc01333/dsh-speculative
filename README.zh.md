@@ -102,16 +102,22 @@ dsh plugin --profile my-profile remove '@local/dsh-speculative'
 ## 效果图
 
 <p align="center">
-  <img src="showcase/dsh-speculative-suggestions.png" alt="真实隔离 DSH 窗口：根据确认目标与文件生成下一步建议，并显示 Preparing 0/1 真实计划状态" width="760">
+  <img src="showcase/dsh-speculative-draft-live.png" alt="真实隔离 DSH：输入过程中，输入框右上方浮动预测条即时显示下一步需求" width="860">
 </p>
 
-<p align="center"><sub>真实隔离 DSH 渲染：三条建议来自确认目标与命名文件，状态来自真实准备计划。</sub></p>
+<p align="center"><sub><strong>输入中的预测式交互：</strong>紧凑浮动条贴在输入框右上方，根据当前草稿实时更新预测（本地临时预览，不调用模型）。</sub></p>
 
 <p align="center">
-  <img src="showcase/dsh-speculative-draft-filled.png" alt="点击建议后：精确文本填入 DSH 可编辑输入框，未自动发送" width="760">
+  <img src="showcase/dsh-speculative-suggestions.png" alt="回答完成后的空闲状态：输入框上方紧凑 Next steps 预测条与真实 Preparing/Prepared 状态" width="860">
 </p>
 
-<p align="center"><sub>真实鼠标点击第一条建议后：文本精确填入可编辑输入框，没有自动发送。</sub></p>
+<p align="center"><sub><strong>跨轮预测式交互：</strong>回答完成后，同一条贴着输入框的预测条提供下一步选项与真实准备状态，不覆盖回答正文。</sub></p>
+
+<p align="center">
+  <img src="showcase/dsh-speculative-draft-filled.png" alt="点击建议后：文本填入输入框，预测条切换为当前草稿的即时预测，未自动发送" width="860">
+</p>
+
+<p align="center"><sub>真实鼠标点击后：草稿填入，预测条立即切换为针对该草稿的预测，不自动发送。</sub></p>
 
 更多素材说明：[showcase/README.md](showcase/README.md)。
 

@@ -102,16 +102,22 @@ Uninstalling does not automatically delete optional `.state` data files; remove 
 ## Preview
 
 <p align="center">
-  <img src="showcase/dsh-speculative-suggestions.png" alt="Real isolated DSH window: context-aware next-step suggestions with Preparing 0/1 plan state" width="760">
+  <img src="showcase/dsh-speculative-draft-live.png" alt="Real isolated DSH: while typing, a floating predictive strip directly above the composer shows inferred next needs" width="860">
 </p>
 
-<p align="center"><sub>Real isolated DSH render: three suggestions derived from the confirmed goal and named file; the pill state comes from the real preparation plan.</sub></p>
+<p align="center"><sub><strong>Predictive interaction while typing:</strong> a compact strip floats above the right side of the composer and updates from the draft (local temporary preview; no model call).</sub></p>
 
 <p align="center">
-  <img src="showcase/dsh-speculative-draft-filled.png" alt="After clicking a suggestion: exact text inserted into the editable DSH composer; not auto-sent" width="760">
+  <img src="showcase/dsh-speculative-suggestions.png" alt="Idle after an answer: compact Next steps bar above the composer with real Preparing/Prepared states" width="860">
 </p>
 
-<p align="center"><sub>After a real mouse click on the first suggestion: exact text is inserted into the editable composer; nothing is auto-sent.</sub></p>
+<p align="center"><sub><strong>Predictive interaction across turns:</strong> after an answer, the same composer-attached strip offers next-step chips with real preparation states instead of covering the transcript.</sub></p>
+
+<p align="center">
+  <img src="showcase/dsh-speculative-draft-filled.png" alt="After clicking a suggestion: text inserted into the composer and the strip switches to live draft predictions; not auto-sent" width="860">
+</p>
+
+<p align="center"><sub>After a real click: the draft is filled, the strip switches to predictions for that draft, and nothing is auto-sent.</sub></p>
 
 More captures/diagrams: [showcase/README.md](showcase/README.md).
 

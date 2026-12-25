@@ -168,6 +168,7 @@ export function apply(ctx, rawConfig) {
   });
   const planningRuntime = createPlanningRuntime({ maxSessions: config.maxDraftSessions });
   const intentMemory = new IntentMemoryStore({ maxSessions: config.maxDraftSessions });
+  const draftPreviewMemory = new IntentMemoryStore({ maxSessions: 16 });
   const sessionPredictions = new SessionPredictionStore({ maxSessions: config.maxDraftSessions });
   const suggestionFeedback = new SuggestionFeedbackTracker();
   const intentEngine = new IntentPreparationEngine({ maxPlansPerSession: 3, maxEvidence: 512 });
@@ -1214,9 +1215,12 @@ export function apply(ctx, rawConfig) {
             if (snapshot.text.trim().length > 0) {
               pendingDraftText.set(snapshot.sessionId, snapshot.text);
               intentMemory.observeDraft(snapshot.sessionId, snapshot.text);
+              if (snapshot.text.trim().length >= 4) draftPreviewMemory.observeUserText(snapshot.sessionId, snapshot.text);
+              else draftPreviewMemory.clear(snapshot.sessionId);
             } else {
               pendingDraftText.delete(snapshot.sessionId);
               intentMemory.cancelDraft(snapshot.sessionId);
+              draftPreviewMemory.clear(snapshot.sessionId);
             }
           } else if (rawPhase === 'submitting' || rawPhase === 'sending') {
             const pendingText = pendingDraftText.get(snapshot.sessionId) ?? intentMemory.draftText(snapshot.sessionId);
@@ -1225,6 +1229,7 @@ export function apply(ctx, rawConfig) {
               intentMemory.confirmSubmission(snapshot.sessionId, pendingText);
               lastConfirmedDraft.set(snapshot.sessionId, { revision: snapshot.revision, text: pendingText });
               pendingDraftText.delete(snapshot.sessionId);
+              draftPreviewMemory.clear(snapshot.sessionId);
               // Natural-language hit: user typed a predicted need without clicking a suggestion.
               try {
                 const entry = sessionPredictions.query(snapshot.sessionId);
@@ -1542,15 +1547,17 @@ export function apply(ctx, rawConfig) {
             if (!sessionId || sessionId.length > 160 || !activeSessionIds.has(sessionId)) {
               return new Response(JSON.stringify(empty), { status: 200, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
             }
+            const liveDraft = pendingDraftText.get(sessionId) ?? '';
+            const draftPreview = { predictions: liveDraft.trim().length >= 4 ? draftPreviewMemory.predict(sessionId).slice(0, 2).map((item) => ({ id: item.id, type: item.type, description: item.description, confidence: item.confidence, source: item.source })) : [] };
             const revisionParam = url.searchParams.get('revision');
             const entry = sessionPredictions.query(sessionId, { instanceId: instanceId ?? null, turnId: url.searchParams.get('turnId') ?? null, revision: revisionParam !== null && revisionParam !== '' && Number.isInteger(Number(revisionParam)) ? Number(revisionParam) : null });
-            if (!entry) return new Response(JSON.stringify(empty), { status: 200, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
+            if (!entry) return new Response(JSON.stringify({ ...empty, draftPreview }), { status: 200, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
             const plans = intentEngine.plans(sessionId).map((plan) => ({
               id: plan.id, intentId: plan.intentId, goal: plan.goal, status: plan.status, revision: plan.revision, expiresAt: plan.expiresAt,
               requirements: plan.requirements.map((req) => ({ id: req.id, type: req.type, target: req.target, required: req.required, coverage: req.coverage, existingEvidenceIds: req.existingEvidenceIds })),
               tasks: plan.tasks.map((task) => ({ id: task.id, capability: task.capability, arguments: task.arguments, status: task.status, relatedIntentIds: task.relatedIntentIds, utility: task.utility })),
             }));
-            return new Response(JSON.stringify({ sessionId: entry.sessionId, agentId: entry.agentId, workspaceId: entry.workspaceId, instanceId: entry.instanceId, turnId: entry.turnId, revision: entry.revision, createdAt: entry.createdAt, expiresAt: entry.expiresAt, predictions: entry.predictions, plans }), {
+            return new Response(JSON.stringify({ sessionId: entry.sessionId, agentId: entry.agentId, workspaceId: entry.workspaceId, instanceId: entry.instanceId, turnId: entry.turnId, revision: entry.revision, createdAt: entry.createdAt, expiresAt: entry.expiresAt, predictions: entry.predictions, plans, draftPreview }), {
               status: 200, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
             });
           },
@@ -1701,6 +1708,7 @@ export function apply(ctx, rawConfig) {
     handleFailure('session-switched', agent.id);
     costAccountant.clearSession(agent.id);
     intentMemory.clear(agent.id);
+    draftPreviewMemory.clear(agent.id);
     sessionPredictions.clear(agent.id);
     suggestionFeedback.clearSession(agent.id);
     activeSessionIds.delete(agent.id);

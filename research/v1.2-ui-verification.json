@@ -34,10 +34,13 @@
       "settled": 0
     },
     "readiness": "Suggestions showed Preparing 0/1 and Context ready from real plan task states; no prepared claim appeared for a task without stored evidence.",
-    "placement": "Rendered in official conversation.chat.turnTail: card rect x392 y564 w829 h150 directly below the completed assistant answer and above its action row. With three completed turns in the session, only one Next-step suggestions section existed (latest turn gating). Composer dock no longer renders suggestions/status."
+    "placement": "conversation.input.overlay floating strip immediately above the composer: draft HUD rect x835 y396 w512 h40, composer top446 (10px gap), right-aligned leaving workspace controls at left unobscured; idle Next steps bar rect x384 y687 w845 h81, composer top778; no turnTail card.",
+    "draftHud": "While typing partial draft in the hero composer, overlay-published draft reached backend (draftUpdates>0) and strip showed Likely next with two concrete predictions: 检查 prefetch.js 的相关测试与边界行为; 整理 prefetch.js 的修改或修复方案.",
+    "afterClick": "Strip switched to Likely next showing two predictions for the filled draft; feedback displayed3 clicked1 inserted1 submitted0; no auto-send."
   },
-  "visualReview": "Turn-tail card reviewed in isolated own DSH at 1576x908: answer -> compact themed Next steps panel -> copy/feedback actions -> composer. Header has accent sparkle/title and small real status Prepared 1 resource plus dismiss. Three equal-width chips in an auto-fit grid show short titles and real Preparing 0/1 states. On click, card hides because draft is non-empty and editor shows exact text; no auto-send.",
-  "screenshots": "Sanitized center-column crops retained as public README showcase assets; raw captures, isolated DSH_HOME, copied credential and browser profile deleted after use.",
+  "visualReview": "Composer-attached predictive HUD reviewed in isolated DSH at 1576x908: draft state shows a right-aligned compact pill above composer, workspace/default controls unobstructed; idle state shows compact two-line Next steps bar directly above composer with short chips and real plan states; post-click shows filled draft plus draft-driven predictions in the same strip.",
+  "screenshots": "Three sanitized composer crops retained as showcase assets: draft-live, suggestions, draft-filled. Raw full-window captures, isolated DSH_HOME, copied credential and browser profile deleted after use.",
   "redesignVerifiedAt": "2026-12-25T23:50:00+08:00",
-  "turnTailVerifiedAt": "2026-12-26T01:45:00+08:00"
+  "turnTailVerifiedAt": "2026-12-26T01:45:00+08:00",
+  "predictiveOverlayVerifiedAt": "2026-12-26T02:28:00+08:00"
 }

@@ -42,7 +42,7 @@ test('client module registers draft probe and speculative status in the composer
 
   assert.deepEqual(injectedSlots, [
     'conversation.composer.dock',
-    'conversation.chat.turnTail',
+    'conversation.input.overlay',
     'plugins.tab',
   ]);
   assert.equal(registrations.length, 3);
@@ -53,10 +53,10 @@ test('client module registers draft probe and speculative status in the composer
   assert.equal(draft.options.order, 100);
   assert.equal(typeof draft.component, 'function');
 
-  const status = registrations.find(({ options }) => options.id === 'dsh-speculative-next-steps');
+  const status = registrations.find(({ options }) => options.id === 'dsh-speculative-predictive');
   assert.ok(status);
-  assert.equal(status.options.name, 'conversation.chat.turnTail');
-  assert.equal(status.options.order, 50);
+  assert.equal(status.options.name, 'conversation.input.overlay');
+  assert.equal(status.options.order, 20);
   assert.equal(typeof status.component, 'function');
 
   const dashboard = registrations.find(({ options }) => options.id === 'dsh-speculative-dashboard');
@@ -110,7 +110,7 @@ test('status and dashboard components render aggregate stats with a stub React',
     return textOf(node.children);
   };
 
-  const status = registrations.find(({ options }) => options.id === 'dsh-speculative-next-steps');
+  const status = registrations.find(({ options }) => options.id === 'dsh-speculative-predictive');
   assert.equal(status.component(), null, 'status/next-steps area stays hidden with no active suggestions');
 
   const dashboard = registrations.find(({ options }) => options.id === 'dsh-speculative-dashboard');
@@ -214,7 +214,7 @@ test('proactive hints stay session-scoped and report event lifecycle without pre
     const mod = captured.factory(() => fakeReact);
     const registrations = [];
     mod.apply({ slots: { inject(name, cb) { return cb(); }, register(options, component) { registrations.push({ options, component }); return () => {}; } } });
-    const status = registrations.find(({ options }) => options.id === 'dsh-speculative-next-steps');
+    const status = registrations.find(({ options }) => options.id === 'dsh-speculative-predictive');
     slots[0] = stats;
     const flush = async () => { for (let i = 0; i < 8; i += 1) await Promise.resolve(); };
     const render = async (props) => {
