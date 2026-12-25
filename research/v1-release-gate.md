@@ -5,7 +5,7 @@ Decision: **NO-GO — V1.0 is not released.** Package version remains `0.9.0-dev
 
 ## Evidence used
 
-- Local suite: `node --test "test/*.test.mjs"` → **140 tests / 140 passed / 0 failed** (Node v24.19.0, Windows local).
+- Local suite: `node --test "test/*.test.mjs"` → **141 tests / 141 passed / 0 failed** (Node v24.19.0, Windows local).
 - **Hosted CI GREEN:** GitHub Actions run `51724719409` on commit `818bf77` — `Node 24 on windows-latest`: success; `Node 24 on ubuntu-latest`: success. Evidence: [`research/ci-evidence.json`](ci-evidence.json). Earlier runs failed on a POSIX path separator assertion and Windows 8.3 temp-path alias rejection in git-reuse; both fixed (`test/git-log.test.mjs`, `src/git-reuse.js`).
 - File-backed dashboard settings persistence verified: [`test/dashboard-settings.test.mjs`](../test/dashboard-settings.test.mjs) writes to `dashboard-settings.json` beside an absolute configured audit path, reloads in a fresh plugin instance, verifies exact on-disk JSON, and verifies malformed JSON falls back to defaults. Memory-only mode remains covered in `test/wiring.test.mjs`.
 - Paired in-process pilot: `benchmarks/reports/paired-inprocess.json` — 90/300 scenarios (B01–B03), fixture tools; NOT live DSH+model evidence.
@@ -16,7 +16,7 @@ Decision: **NO-GO — V1.0 is not released.** Package version remains `0.9.0-dev
 
 | Gate | Required for V1.0 | Observed | Status |
 |---|---|---|---|
-| Implementation V0.1–V0.9 dev | Features implemented and tested | V0.1–V0.9 implementation milestones complete in dev per VERSION_LADDER; 140 local tests and hosted Windows/Ubuntu CI green; known bounded heuristics (concept semantic, argument memory, SpecBox/stream preview TTL, UCB1 alternative) | **PASS for dev implementation scope** |
+| Implementation V0.1–V0.9 dev | Features implemented and tested | V0.1–V0.9 implementation milestones complete in dev per VERSION_LADDER; 141 local tests and hosted Windows/Ubuntu CI green; known bounded heuristics (concept semantic, argument memory, SpecBox/stream preview TTL, UCB1 alternative) | **PASS for dev implementation scope** |
 | Settings persistence | File-backed save/reload/fallback | Verified by `dashboard-settings.test.mjs` | **PASS** |
 | Hosted CI/compatibility | Hosted cross-platform CI green | GitHub Actions run 51724719409 success on windows-latest + ubuntu-latest Node 24; Node 22/DSH host matrix not covered | **PASS for Node24 Windows/Ubuntu; broader matrix not done** |
 | Live browser/desktop verification | Real click/copy/download + long real-session diagnostics export | Not performed. CUA capability check only: Windows accessibility/screenshot true, systemInput false, browser false; user's active DSH conversation was not driven. | **FAIL / not done** |
@@ -37,3 +37,7 @@ Decision: **NO-GO — V1.0 is not released.** Package version remains `0.9.0-dev
 5. Re-evaluate cold-start regression and conservative auto-downgrade on real overlap traces; do not report the in-process pilot as §14 passed.
 
 Until then this repository is a **development prototype**, version `0.9.0-dev` unreleased, V1.0 NO-GO.
+
+## Machine-readable gate
+
+Run `npm run release:gate` (or `node tools/release-evidence.mjs`). It writes [`research/release-evidence.json`](release-evidence.json) and currently reports **NO-GO**, missing: final `1.0.0` version, live DSH+model 300-scenario paired evidence, live browser verification. Passing checks: local tests **141/141**, hosted CI green, operator approval recorded (`operator-approval.json`). In-process and synthetic reports are rejected as live evidence. Independent headless profile `speclive` installed `@local/dsh-speculative`; overlay at `benchmarks/live/speclive.patch.yml`; real smoke test blocked only by missing `OPENDESIGN_GO_API_KEY` in CLI credentials.

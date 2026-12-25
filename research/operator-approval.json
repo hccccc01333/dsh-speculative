@@ -1,0 +1,9 @@
+{
+  "approved": true,
+  "publicRelease": true,
+  "readmeRestyle": true,
+  "liveInteractionAndModelCollection": true,
+  "ownDshInstance": true,
+  "approvedAt": "2026-12-25T16:05:00+08:00",
+  "note": "Operator authorized live interaction/model collection, independent DSH instance, README rewrite and public release in chat; repo still private until final evidence passes."
+}

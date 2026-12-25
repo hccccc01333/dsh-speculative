@@ -1,0 +1,50 @@
+{
+  "schemaVersion": 1,
+  "kind": "v1-release-evidence-gate",
+  "generatedAt": "2026-12-25T08:16:55.430Z",
+  "packageVersion": "0.9.0-dev",
+  "ready": false,
+  "decision": "NO-GO",
+  "missing": [
+    "final-version-1.0.0",
+    "live-dsh-model-paired-300",
+    "live-browser-click-copy-download-diagnostics"
+  ],
+  "checks": [
+    {
+      "id": "final-version-1.0.0",
+      "ok": false,
+      "detail": "version=0.9.0-dev"
+    },
+    {
+      "id": "local-test-suite",
+      "ok": true,
+      "detail": "pass=141 fail=0"
+    },
+    {
+      "id": "live-dsh-model-paired-300",
+      "ok": false,
+      "detail": "file=missing distinctScenarios=0 suites=none"
+    },
+    {
+      "id": "live-browser-click-copy-download-diagnostics",
+      "ok": false,
+      "detail": "file=missing"
+    },
+    {
+      "id": "hosted-ci-green-cross-platform",
+      "ok": true,
+      "detail": "conclusion=success"
+    },
+    {
+      "id": "operator-approval-public-release-and-readme-restyle",
+      "ok": true,
+      "detail": "file=present"
+    }
+  ],
+  "notes": [
+    "Dev versions, in-process fixtures, synthetic rewards and self-attestation never pass the V1.0 gate.",
+    "paired-inprocess.json is fixture/in-process evidence only; not live evidence.",
+    "adaptive-longrun.json is synthetic reward evaluation; not live evidence."
+  ]
+}

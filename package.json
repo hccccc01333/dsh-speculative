@@ -36,7 +36,8 @@
     "CONTRIBUTING.md"
   ],
   "scripts": {
-    "test": "node --test \"test/*.test.mjs\""
+    "test": "node --test \"test/*.test.mjs\"",
+    "release:gate": "node tools/release-evidence.mjs"
   },
   "dsh": {
     "bundle": {

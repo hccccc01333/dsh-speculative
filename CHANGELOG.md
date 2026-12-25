@@ -13,6 +13,8 @@ This changelog covers the current 0.9.0-dev V0.9 UI/productization line and the 
 - Honest limit: live desktop/browser click/copy/download and long real-session diagnostics export NOT performed; CUA capabilities checked only (Windows background window; systemInput false, browser false), the user's active DSH conversation was not driven. File-backed settings persistence not exercised in configured isolated test. Recorded as V1.0 release-gate evidence.
 - Tests: added planning lifecycle/detail test; fixed v04 polling race (wait nativeGreps>=1, staged>=3, scheduler idle); full suite **139/139 pass**. Package bumped **0.8.0-dev → 0.9.0-dev**; V1.0 remains NO-GO/unreleased. No dev tags.
 
+- Machine-readable V1.0 release gate: `tools/release-evidence.mjs` + `npm run release:gate` + `test/release-evidence.test.mjs`; writes `research/release-evidence.json` and returns NO-GO unless final version, passing suite, 300 distinct live DSH+model scenarios with confidence intervals/cost, live browser verification, green cross-platform hosted CI and operator approval are all present. In-process/synthetic evidence rejected. Full suite **141 tests**; operator approval recorded in `research/operator-approval.json`; independent headless profile scaffold + overlay in `benchmarks/live/speclive.patch.yml` (live credential pending).
+
 ## 0.8.0-dev — V0.8 adaptive/cost (unreleased)
 
 ### V0.8 completion in this version

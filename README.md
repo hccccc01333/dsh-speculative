@@ -499,7 +499,7 @@ Run one test file:
 node --test test/reuse.test.mjs
 ```
 
-The 0.9.0-dev suite contains 140 tests, including dedicated `fs-version` hit verification and `prefetch-race` provider-version/stat read-window race tests, `fs-identity` candidate-skip coverage, draft `stale-instance` ordering, per-session feedback isolation / `maxSessions` eviction / `delete` coverage, feedback weighting, the learned-threshold neutral/tighten/loosen and session-isolation formula test, the snapshot-dependent `minWeightedConfidence` prefetcher test, bounded `git.log` draft limit extraction and per-limit prefetch scheduling/allow-list assertions, git-log/git-reuse/git-prefetch, realpath containment, graph-redaction, store-freezing, bounded-digest, n-gram pruning, hard-cap, and Client stub-React rendering tests for the status indicator and dashboard. Validation on Node v24.19.0 ran the command above with **74 tests, 74 passed, 0 failed**. Tests use temporary directories and synthetic fixtures only. CI runs the same command on `ubuntu-latest` and `windows-latest` with Node 24. This is a test-suite result, not a performance benchmark. See [CONTRIBUTING.md](CONTRIBUTING.md) for change guidelines.
+The 0.9.0-dev suite contains 141 tests, including dedicated `fs-version` hit verification and `prefetch-race` provider-version/stat read-window race tests, `fs-identity` candidate-skip coverage, draft `stale-instance` ordering, per-session feedback isolation / `maxSessions` eviction / `delete` coverage, feedback weighting, the learned-threshold neutral/tighten/loosen and session-isolation formula test, the snapshot-dependent `minWeightedConfidence` prefetcher test, bounded `git.log` draft limit extraction and per-limit prefetch scheduling/allow-list assertions, git-log/git-reuse/git-prefetch, realpath containment, graph-redaction, store-freezing, bounded-digest, n-gram pruning, hard-cap, and Client stub-React rendering tests for the status indicator and dashboard. Validation on Node v24.19.0 ran the command above with **74 tests, 74 passed, 0 failed**. Tests use temporary directories and synthetic fixtures only. CI runs the same command on `ubuntu-latest` and `windows-latest` with Node 24. This is a test-suite result, not a performance benchmark. See [CONTRIBUTING.md](CONTRIBUTING.md) for change guidelines.
 
 ## Documentation
 
@@ -515,3 +515,7 @@ The 0.9.0-dev suite contains 140 tests, including dedicated `fs-version` hit ver
 ## License
 
 MIT. See [LICENSE](LICENSE). Copyright (c) 2026 dsh-speculative contributors.
+
+### V1.0 release gate tooling
+
+`npm run release:gate` (or `node tools/release-evidence.mjs`) runs the test suite and writes `research/release-evidence.json`. It returns **NO-GO** unless package is `1.0.0`, tests pass, live `v1-live-paired.json` covers 300 distinct B01–B10 scenarios with confidence intervals/token cost and identical results, live browser verification records click/copy/download/diagnostics, hosted CI is green on Windows/Ubuntu, and `research/operator-approval.json` records approval. In-process/synthetic reports are explicitly excluded.
