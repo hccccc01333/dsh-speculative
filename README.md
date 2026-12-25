@@ -21,7 +21,7 @@ Foreground tool calls preempt background speculation. Predicted results never be
 ## What's in the box
 
 - **Interaction tracking:** draft revisions, intent parsing, model/tool lifecycle events, and revision-aware cancellation.
-- **Prediction:** rules, history, tool n-grams, local concept-expanded semantic matching, and a trajectory predictor with per-tool argument memory.
+- **Prediction:** rules, history, tool n-grams, local concept-expanded semantic matching, a trajectory predictor with per-tool argument memory, and local low-cost idle preparation (`src/interaction/idle-preparer.ts`, stable 1.5s after idle, cancelled by new typing/tool/model activity, one task per idle, cooldown 5s, no extra model call).
 - **Planning & scheduling:** bounded task graphs, one shared scheduler for foreground/background work, budgets, and cooperative preemption.
 - **Transactions:** staged results are committed only when final intent, revision, authorization and capabilities match. `committedResults` is consumed directly for read and git.log with fresh version/HEAD checks.
 - **Caches:** read/git result reuse, opt-in exact grep reuse (`searchReuseEnabled`, off by default), short-lived stream preview cache, and budgeted `SpecBox` prewarm.
@@ -48,7 +48,7 @@ and lists it in `dsh.profile.bundles`:
 After changing plugin code, re-enable or reload it in the DSH plugin manager. Typical development commands:
 
 ```powershell
-node --test "test/*.test.mjs"        # 146 tests
+node --test "test/*.test.mjs"        # 148 tests
 node tools/release-evidence.mjs      # machine-readable V1 gate -> research/release-evidence.json
 node benchmarks/runner/adaptive-longrun.mjs
 node benchmarks/runner/paired.mjs
@@ -81,7 +81,7 @@ The full list (31 keys) and ranges live in `readConfig` in [`index.js`](index.js
 - `index.js` – Host plugin composition, routes, tool wrappers, stream/draft observers, accounting.
 - `client.js` – DSH client extension: composer status and Plugins dashboard.
 - `src/interaction`, `src/prediction`, `src/planning`, `src/execution`, `src/learning`, `src/verification` – core runtime.
-- `test/` – Node test suite (146 tests, no external dependencies).
+- `test/` – Node test suite (148 tests, no external dependencies).
 - `benchmarks/` – scenario library, runners, reports and the live `speclive` overlay.
 - `docs/` – architecture, detailed behavior, roadmap, version ladder.
 - `research/` – readiness audits, release gate evidence and decisions.

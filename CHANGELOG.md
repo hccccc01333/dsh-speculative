@@ -39,6 +39,8 @@ This changelog covers the current 0.9.0-dev V0.9 UI/productization line and the 
 
 ## Product-first repositioning (2026-12-25)
 
+- **Default local idle preparation wired:** new `src/interaction/idle-preparer.ts` reacts to interaction bus `agent.finished` after 1.5s stable idle, cancels on non-empty draft/submitted/tool/model/session activity, fires at most once per idle and per 5s cooldown, swallows failures. Index uses existing TrajectoryPredictor at idle (no extra model calls), prepares at most one predicted `read` candidate through existing prefetcher; `stats.idlePreparation` counters. Unit tests `test/idle-preparer.test.mjs` (stable fire/cancel/repeated idle/error isolation). Suite **148 tests**.
+
 - Added `AGENTS.md` carrying operator-approved positioning: installable product plugin first; papers as idea sources, no model training/academic benchmark reproduction. Release gate rewritten (`tools/release-evidence.mjs` schema v2) to require version/tests/CI/operator approval + product lifecycle/core/reuse/intent/file invalidation/fallback/cost/memory/UI evidence; 300-scenario paired study optional.
 - Default product flags added: `retainCompatibleJobs` default ON (resource-keyed read prefetch attaches to identical in-flight work instead of cancel/restart), `regionReuse=verified`, `nextIntentMode=local`, `idlePrepare=true`, `proactiveHints=false`, `extraModelCallsPerTurn=0`, `networkPrediction=false`, `persistentLearning=false` (SQLite prediction history only when explicit persistentLearning + auditFile); verified-only attribution remains. Added `test/product-defaults.test.mjs`; suite **146 tests**.
 

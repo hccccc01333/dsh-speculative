@@ -26,6 +26,7 @@ import { InteractionEventBus } from './src/interaction/events.ts';
 import { InteractionRevisionManager } from './src/interaction/revision-manager.ts';
 import { createToolInteractionObserver } from './src/interaction/tool-observer.ts';
 import { createInteractionLifecycleObservers } from './src/interaction/lifecycle-observer.ts';
+import { createIdlePreparer } from './src/interaction/idle-preparer.ts';
 import { createModelStreamObserver } from './src/interaction/model-observer.ts';
 import { createPredictionRuntime } from './src/prediction/runtime.ts';
 import { TrajectoryPredictor, SharedTrajectoryGraph } from './src/prediction/trajectory-predictor.ts';
@@ -474,6 +475,8 @@ export function apply(ctx, rawConfig) {
   };
   let sequencePrefetcher = null;
   let streamPrefetcher = null;
+  let idlePreparer = null;
+  const idlePreparation = { candidates: 0, queued: 0, errors: 0 };
   let gitPrefetcher = null;
   let prefetchScheduler = null;
   let sequenceRevision = 0;
@@ -833,11 +836,48 @@ export function apply(ctx, rawConfig) {
           const taskId = taskIdFor('git.log', { limit });
           transactions.registerTasks(tx.id, [taskId]);
           transactions.stageResult(tx.id, taskId, result?.value, { kind: 'git.log', limit, cwd, head, planKey });
-          transactions.stageResult(tx.id, taskId, result?.value, { kind: 'git.log', limit, cwd, head, planKey });
         },
         onFailure: ({ failure, sessionId }) => handleFailure(failure, sessionId),
         timeoutMs: config.prefetchTimeoutMs
       });
+    }
+    idlePreparer = config.idlePrepare && config.nextIntentMode === 'local'
+      ? createIdlePreparer({
+          delayMs: 1500,
+          cooldownMs: 5000,
+          onIdle: async (sessionId) => {
+            try {
+              if (!prefetcher || typeof trajectoryPredictor?.predict !== 'function') return;
+              // Never prepare over active typing or a running answer.
+              const currentDraft = drafts?.get?.(sessionId);
+              if (currentDraft && (currentDraft.phase !== 'plain' || (currentDraft.text ?? '').trim().length > 0)) return;
+              const recent = trajectoryPredictor.recentTools?.(sessionId) ?? [];
+              if (recent.length === 0) return;
+              const revision = interactionRevisions.get(sessionId)?.revision ?? 0;
+              const predicted = await trajectoryPredictor.predict(
+                { sessionId, revision, text: '', recentTools: recent },
+                AbortSignal.timeout(config.prefetchTimeoutMs),
+              );
+              const reads = (Array.isArray(predicted) ? predicted : [])
+                .filter((item) => item?.toolName === 'read' && typeof item.arguments?.file_path === 'string' && item.arguments.file_path.length > 0)
+                .slice(0, 1)
+                .map((item) => ({ intentId: item.intentId, capability: 'file.read', arguments: { path: item.arguments.file_path }, confidence: item.confidence, source: 'next-intent' }));
+              if (reads.length === 0) return;
+              const latestDraft = drafts?.get?.(sessionId);
+              if (latestDraft && (latestDraft.phase !== 'plain' || (latestDraft.text ?? '').trim().length > 0)) return;
+              idlePreparation.candidates += reads.length;
+              prefetcher.schedule({ sessionId, revision, instanceId: 'idle-prepare', phase: 'plain', rawPhase: 'plain', text: '' }, reads);
+              idlePreparation.queued += reads.length;
+            } catch {
+              idlePreparation.errors += 1;
+            }
+          },
+        })
+      : null;
+    let unsubscribeIdlePreparer = null;
+    if (idlePreparer) {
+      unsubscribeIdlePreparer = interactionBus.subscribe((event) => idlePreparer.notify(event));
+      ctx.effect(() => () => { unsubscribeIdlePreparer?.(); idlePreparer.dispose(); });
     }
     const guard = createSpeculationGuard();
     ctx.on('tools/pre-execute', (exec, next) => guard.preExecute(exec, next), { prepend: true });
@@ -1337,6 +1377,7 @@ export function apply(ctx, rawConfig) {
         ...performanceStats,
         schedulerTotalDurationMs: typeof prefetchScheduler?.stats === 'function' ? prefetchScheduler.stats().totalDurationMs : 0,
       },
+      idlePreparation: { ...idlePreparation, ...(idlePreparer ? idlePreparer.stats() : {}) },
       dashboardSettings: { ...dashboardSettings },
       planning: planningRuntime.stats(),
       planningDetails: planningRuntime.details(),
