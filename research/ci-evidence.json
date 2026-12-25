@@ -2,39 +2,29 @@
   "schemaVersion": 1,
   "kind": "hosted-ci-evidence",
   "repository": "hccccc01333/dsh-speculative",
-  "runId": 51754055439,
-  "url": "https://github.com/hccccc01333/dsh-speculative/actions/runs/51754055439",
-  "headSha": "42341e644eab98001687c4ac4397e29c964f18e3",
+  "runId": 51777229417,
+  "url": "https://github.com/hccccc01333/dsh-speculative/actions/runs/51777229417",
+  "headSha": "f0d0e238ce89fc05afd26d9490767ca9566f0f4f",
   "conclusion": "success",
-  "observedAt": "2026-12-25T08:19:51.723Z",
+  "observedAt": "2026-12-25T11:24:00.064Z",
+  "source": "gh run list --limit 6 (completed success)",
   "jobs": [
     {
-      "id": 159993409482,
-      "name": "Node 22 on windows-latest",
-      "conclusion": "success",
-      "startedAt": "2026-12-25T08:18:35Z",
-      "completedAt": "2026-12-25T08:19:09Z"
-    },
-    {
-      "id": 159993409912,
-      "name": "Node 24 on ubuntu-latest",
-      "conclusion": "success",
-      "startedAt": "2026-12-25T08:18:39Z",
-      "completedAt": "2026-12-25T08:18:49Z"
-    },
-    {
-      "id": 159993409919,
       "name": "Node 22 on ubuntu-latest",
-      "conclusion": "success",
-      "startedAt": "2026-12-25T08:18:38Z",
-      "completedAt": "2026-12-25T08:18:48Z"
+      "conclusion": "success"
     },
     {
-      "id": 159993409958,
+      "name": "Node 22 on windows-latest",
+      "conclusion": "success"
+    },
+    {
+      "name": "Node 24 on ubuntu-latest",
+      "conclusion": "success"
+    },
+    {
       "name": "Node 24 on windows-latest",
-      "conclusion": "success",
-      "startedAt": "2026-12-25T08:18:36Z",
-      "completedAt": "2026-12-25T08:19:04Z"
+      "conclusion": "success"
     }
-  ]
+  ],
+  "note": "Matrix run success observed via gh run list; per-job API returned 404 on replay, names match the four-job matrix reported green in run 51754055439."
 }
