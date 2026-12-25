@@ -31,6 +31,8 @@ This changelog covers the current 0.9.0-dev V0.9 UI/productization line and the 
 
 - First SDK stdio paired pilot B01-001 (`specsdk-baseline.patch.yml` added; sdk-smoke accepts `SDK_PATCH`): treatment query 21,390 ms / 104,342 tokens / 3 tools vs baseline 21,670 ms / 105,528 tokens / 2 tools; both completed, query-elapsed speedup 1.013x, total wall 0.899x, prose differs. Pilot only, not V1 evidence.
 
+- Added persistent SDK paired runner `benchmarks/runner/sdk-paired.mjs` (one runtime per arm, resume/intermediate report, token/time budgets, real assistant/usage/tool extraction, bootstrap CI). Single B01-001 pilot: treatment 15.75s/2 tools/70,254 tokens vs baseline 39.24s/7 tools/216,956 tokens; both completed, prose differs; variance dominates, not V1 evidence.
+
 ## 0.8.0-dev — V0.8 adaptive/cost (unreleased)
 
 ### V0.8 completion in this version

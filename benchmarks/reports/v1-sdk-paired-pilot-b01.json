@@ -1,0 +1,134 @@
+{
+  "schemaVersion": 1,
+  "kind": "v1-live-paired",
+  "transport": "live-dsh-model",
+  "harness": "sdk-stdio-persistent",
+  "synthetic": false,
+  "generatedAt": "2026-12-25T09:01:28.554Z",
+  "generator": "benchmarks/runner/sdk-paired.mjs",
+  "runConfig": {
+    "profile": "specsdk",
+    "treatment": "D:\\Projects\\dsh-speculative\\benchmarks\\live\\specsdk.patch.yml",
+    "baseline": "D:\\Projects\\dsh-speculative\\benchmarks\\live\\specsdk-baseline.patch.yml",
+    "timeoutMs": 120000,
+    "maxTotalTokens": 400000,
+    "maxOutputTokens": 4096,
+    "suffix": "",
+    "provider": "opendesign-go",
+    "model": "deepseek-v4.1-flash-eco-1214"
+  },
+  "coverage": {
+    "scenariosRun": 1,
+    "distinctScenarios": 1,
+    "coveredSuites": [
+      "B01"
+    ],
+    "totalTarget": 300
+  },
+  "success": {
+    "treatmentCompleted": 1,
+    "baselineCompleted": 1,
+    "total": 1,
+    "allCompleted": true,
+    "allTasksIdentical": false,
+    "identicalCount": 0
+  },
+  "latency": {
+    "treatmentMedianMs": 15754,
+    "baselineMedianMs": 39235,
+    "treatmentP95Ms": 15754,
+    "baselineP95Ms": 39235,
+    "pairedSpeedupMedian": 2.490478608607338,
+    "pairedSpeedupCI95": [
+      2.490478608607338,
+      2.490478608607338
+    ]
+  },
+  "primaryMedianSpeedup": 2.490478608607338,
+  "confidenceIntervals": {
+    "pairedSpeedupMedian": [
+      2.490478608607338,
+      2.490478608607338
+    ]
+  },
+  "tokenCost": {
+    "treatment": {
+      "inputTokens": 2678,
+      "outputTokens": 1016,
+      "totalTokens": 70254,
+      "cacheReadTokens": 66560,
+      "cacheWriteTokens": 0
+    },
+    "baseline": {
+      "inputTokens": 4557,
+      "outputTokens": 2479,
+      "totalTokens": 216956,
+      "cacheReadTokens": 209920,
+      "cacheWriteTokens": 0
+    },
+    "pricing": "actual reported usage tokens; USD prices not configured in SDK events"
+  },
+  "scenarios": [
+    {
+      "id": "B01-001",
+      "suite": "B01",
+      "input": "帮我看看这个项目最近的提交",
+      "order": [
+        "treatment",
+        "baseline"
+      ],
+      "treatment": {
+        "wallMs": 15754,
+        "completed": true,
+        "turnReason": {
+          "kind": "completed"
+        },
+        "finalText": "项目最近提交都集中在 **2026-12-25 16:07–16:59**，共 15 条，位于 `main` 分支并与 `origin/main` 同步。最新提交是 `a301a40`。\n\n### 1. SDK stdio 实测实验（最新三条）\n- `a301a40` — 记录首轮 SDK stdio 配对 pilot 与 baseline overlay，新增 `benchmarks/live/specsdk-baseline.patch.yml`、`benchmarks/reports/v1-sdk-pilot-b01.json`\n- `8487270` — 从 SDK stdio 会话事件中提取真实 assistant 文本与 usage\n- `495f0a3` — 新增 SDK stdio 实时 profile overlay 和真实模型 smoke 驱动 `benchmarks/runner/sdk-smoke.mjs`\n\n### 2. Live paired runner 与 pilot 数据\n- `1b65cb7` — 新增 live DSH+模型 paired runner，并记录首个真实 pilot 的实际 token 用量\n- `41cd9f1` — 记录首个 live paired pilot，V1 发布门保持 NO-GO\n- `f0cd89d` — 修复 live runner 工具统计，记录第二轮 pilot 的方差/超时发现\n- `0dbf52c` — 强制执行 token 预算、支持可选成本计价，修复 `identicalFinal` 门控\n- `f0b4478` — 保留真实 headless 审计切片，显示通用流式预览命中\n- `e6b19da` — 按每个实验组限制最大工具调用次数\n\n### 3. CI、发布门与文档\n- `42341e6` — CI 矩阵扩展到 Node 22/24 × Windows/Ubuntu\n- `fd5e7e3`、`dbca004` — 记录扩展后的托管 CI 全绿证据\n- `fbfc463` — 新增机器可读的 V1 release gate、测试与操作者批准记录（含 `tools/release-evidence.mjs`、`research/operator-approval.json`）\n- `8f80bea` — 将 README 重写为面向操作者的精简指南\n\n### 当前状态\n- 工作区有一个**未跟踪文件**：`benchmarks/runner/sdk-paired.mjs`，尚未提交。\n- 发布状态仍为 **V1 gate NO-GO**，近期工作重点是把实测证据补进发布门评估。",
+        "usage": {
+          "inputTokens": 2678,
+          "outputTokens": 1016,
+          "totalTokens": 70254,
+          "cacheReadTokens": 66560,
+          "cacheWriteTokens": 0
+        },
+        "toolNames": [
+          "pwsh",
+          "pwsh"
+        ],
+        "toolResults": 2,
+        "usageExceeded": false,
+        "timedOut": false,
+        "initMs": 9778
+      },
+      "baseline": {
+        "wallMs": 39235,
+        "completed": true,
+        "turnReason": {
+          "kind": "completed"
+        },
+        "finalText": "## 最近 10 条提交（`main`，均为 2026-12-25，作者 hccccc01333）\n\n| 提交 | 时间 | 说明 |\n|---|---|---|\n| `a301a40` | 16:59 | 记录首个 SDK stdio 配对试验与基线 overlay |\n| `8487270` | 16:54 | 从 SDK stdio 会话事件中提取真实助手文本与用量 |\n| `495f0a3` | 16:49 | 新增 SDK stdio 实时 profile overlay 与真实模型冒烟驱动 |\n| `e6b19da` | 16:38 | 为实时 runner 的每个实验组限制最多工具调用次数 |\n| `f0b4478` | 16:37 | 保留真实 headless 审计切片，显示通用 stream preview 命中 |\n| `0dbf52c` | 16:36 | 强制实时 runner 的 token 预算与可选成本计价，修复 `identicalFinal` 判定逻辑 |\n| `f0cd89d` | 16:34 | 修复实时 runner 工具计数，记录第二次 pilot 的方差或超时发现 |\n| `41cd9f1` | 16:27 | 记录首次实时配对 pilot，并维持 V1 门禁为 NO-GO |\n| `1b65cb7` | 16:26 | 新增实时 DSH 与模型配对 runner，记录首个真实 pilot 及实际 token 用量 |\n| `dbca004` | 16:20 | 用 Node 22/24 CI 证据刷新 V1 发布门禁报告 |\n\n**要点**\n\n- 今天的工作集中在两件事：为发布门禁补充证据；搭建并校准 SDK stdio 实时配对运行器，以及带真实模型的 pilot 试验。\n- 最新提交 `a301a40` 记录首个 SDK stdio 配对 pilot：与基线相比，治疗组的查询耗时加速为 **1.013x**，总耗时加速为 **0.899x**；总耗时加速低于 1 主要是初始化耗时不同造成的。明细见 [v1-release-gate.md](D:/Projects/dsh-speculative/research/v1-release-gate.md) 和 [v1-sdk-pilot-b01.json](D:/Projects/dsh-speculative/benchmarks/reports/v1-sdk-pilot-b01.json)。发布门禁仍维持 **NO-GO**。\n- 仓库共 **138** 个提交，当前分支 `main` 与 `origin/main` 保持同步。\n- 工作区还有 **1 个未跟踪文件**：[sdk-paired.mjs](D:/Projects/dsh-speculative/benchmarks/runner/sdk-paired.mjs)（185 行，13,161 字节，SDK 配对 runner），尚未纳入版本控制。",
+        "usage": {
+          "inputTokens": 4557,
+          "outputTokens": 2479,
+          "totalTokens": 216956,
+          "cacheReadTokens": 209920,
+          "cacheWriteTokens": 0
+        },
+        "toolNames": [
+          "pwsh",
+          "pwsh",
+          "pwsh",
+          "pwsh",
+          "pwsh",
+          "pwsh",
+          "read"
+        ],
+        "toolResults": 7,
+        "usageExceeded": false,
+        "timedOut": false,
+        "initMs": 8611
+      }
+    }
+  ],
+  "note": "Real persistent DSH SDK stdio runtimes with real configured model; query elapsed excludes one-time initialize. Baseline disables dsh-speculative. Assistant outputs are nondeterministic prose."
+}
