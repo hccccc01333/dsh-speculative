@@ -80,3 +80,8 @@ The independent headless treatment run appended real plugin audit events recorde
 - B01-002: treatment hit token budget at 186,604 tokens in 29,630 ms; baseline at 229,124 tokens in 31,544 ms; both marked usageExceeded/completed=false (re-run report `v1-sdk-budget-pilot-b01-002.json` records accurate elapsed/usage).
 - B01-003: treatment 17,126 ms / 2 tools / 102,622 tokens; baseline 15,247 ms / 2 tools / 103,585 tokens; both completed.
 - Coverage 3/300; only 2/3 paired completed. Two-sample median speedup 1.514x with bootstrap CI [0.890, 2.139], too small/wide; prose outputs differ. Runner now preserves elapsed/usage/tool data on budget/timeout failure rows. Reports `v1-sdk-paired-b01-3.json`, `v1-sdk-budget-pilot-b01-002.json`.
+
+## Own specweb startup check (live UI reachability only)
+
+- Created independent profile `specweb` from web template, installed `@local/dsh-speculative`; overlay `benchmarks/live/specweb.patch.yml` (credentials/model route). Started `dsh --profile specweb ... --no-open --host 127.0.0.1 --port 53921`; server printed authenticated URL; HTTP GET returned **200**, HTML length 51,726 bytes, correct content-type. Temp server stopped after check. Report `benchmarks/reports/v1-specweb-startup.json` (token omitted).
+- Live browser click/copy/download/diagnostics still false: CUA `browser:false`; only visible Edge window is the user's active multi-tab window, not ours, so it was not driven. Startup check is NOT browser verification.

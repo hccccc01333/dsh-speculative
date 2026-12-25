@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "kind": "specweb-startup-check",
+  "transport": "live-dsh-web-http",
+  "verifiedAt": "2026-12-25T17:15:00+08:00",
+  "profile": "specweb",
+  "patch": "benchmarks/live/specweb.patch.yml",
+  "startCommand": "dsh --profile specweb --patch benchmarks/live/specweb.patch.yml --no-open --host 127.0.0.1 --port 53921",
+  "serverStart": true,
+  "authenticatedUiGet": { "status": 200, "contentLength": 51726, "contentType": "text/html; charset=utf-8", "tokenOmitted": true },
+  "browserChecks": { "click": false, "copy": false, "download": false, "diagnosticsExport": false },
+  "limitation": "Own specweb server started and authenticated HTML loaded via HTTP. CUA reported browser:false and the only Edge window is the user's active window with existing tabs; it was not driven. This is NOT live-browser click/copy/download verification.",
+  "tempServerStopped": true
+}

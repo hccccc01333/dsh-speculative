@@ -35,6 +35,8 @@ This changelog covers the current 0.9.0-dev V0.9 UI/productization line and the 
 
 - SDK three-scenario pilot B01-001..003: 2/3 completed both arms, B01-002 both arms exceeded 180k token budget (actual 186,604/229,124 tokens); two-sample median speedup 1.514x CI [0.890,2.139], wide/unreliable. Failure rows now preserve elapsed/usage/tool data.
 
+- Created independent `specweb` web profile with plugin + `benchmarks/live/specweb.patch.yml`; launched local server, authenticated HTML GET 200 (51,726 bytes). Report `v1-specweb-startup.json`. Browser clicks still not verified (only user window available).
+
 ## 0.8.0-dev — V0.8 adaptive/cost (unreleased)
 
 ### V0.8 completion in this version
