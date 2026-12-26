@@ -1,21 +1,21 @@
 {
   "schemaVersion": 2,
   "kind": "v1-product-release-evidence-gate",
-  "generatedAt": "2026-12-26T08:33:40.183Z",
-  "packageVersion": "1.3.1",
+  "generatedAt": "2026-12-26T10:56:00.455Z",
+  "packageVersion": "1.4.0",
   "ready": true,
   "decision": "GO",
   "missing": [],
   "checks": [
     {
-      "id": "final-version-1.3.1",
+      "id": "final-version-1.4.0",
       "ok": true,
-      "detail": "version=1.3.1"
+      "detail": "version=1.4.0"
     },
     {
       "id": "local-test-suite",
       "ok": true,
-      "detail": "tests=217 pass=217 fail=0"
+      "detail": "tests=231 pass=231 fail=0"
     },
     {
       "id": "hosted-ci-green",
@@ -25,12 +25,12 @@
     {
       "id": "tested-candidate",
       "ok": true,
-      "detail": "ci=0a5bd5204ba80a84d687ad2606af7cef1b9c79f3 product=0a5bd5204ba80a84d687ad2606af7cef1b9c79f3"
+      "detail": "ci=a220961bdacd26bd2f3aa47b6384955a2f0e83a0 product=a220961bdacd26bd2f3aa47b6384955a2f0e83a0"
     },
     {
       "id": "product-evidence-version",
       "ok": true,
-      "detail": "evidence=1.3.1 package=1.3.1"
+      "detail": "evidence=1.4.0 package=1.4.0"
     },
     {
       "id": "product-install",
@@ -95,7 +95,7 @@
     {
       "id": "product-evidence-fresh",
       "ok": true,
-      "detail": "verifiedAt=2026-12-26T08:33:37.028Z"
+      "detail": "verifiedAt=2026-12-26T10:55:54.778Z"
     },
     {
       "id": "operator-approval-public-release-and-readme-restyle",
