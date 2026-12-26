@@ -39,6 +39,39 @@ function readValue(filePath, text) {
   };
 }
 
+test('a compatible draft takes ownership while a retained read is being recorded', async () => {
+  const recording = Promise.withResolvers();
+  const resume = Promise.withResolvers();
+  const staged = [];
+  const file = path.resolve('test/fixtures/demo.txt');
+  const prefetcher = createPrefetcher({
+    retainCompatibleJobs: true,
+    maxRelated: 0,
+    getAgent: id => ({ id }),
+    workingDirectory: { ensure: async () => path.dirname(file) },
+    tools: {
+      get: () => definition,
+      execute: async () => ({ results: [{ result: readValue(file, 'alpha') }] }),
+    },
+    recordResult: async ({ onRecorded }) => {
+      recording.resolve();
+      await resume.promise;
+      onRecorded(42);
+      return true;
+    },
+    onStored: ({ snapshot, resultRef }) => staged.push([snapshot.revision, resultRef]),
+  });
+  const draft = { sessionId: 's1', instanceId: 'tab', revision: 4 };
+  const targets = [{ capability: 'file.read', arguments: { path: file }, confidence: 1 }];
+  const pending = prefetcher.schedule(draft, targets);
+  await Promise.race([recording.promise, pending.then(() => assert.fail('read never started'))]);
+  prefetcher.schedule({ ...draft, revision: 9 }, targets);
+  resume.resolve();
+  await pending;
+  assert.equal(prefetcher.stats().scheduled, 1);
+  assert.deepEqual(staged, [[9, 42]]);
+});
+
 test('prefetch writes carry pre-read provider-version and stat guards', async (t) => {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'dsh-prefetch-race-'));
   t.after(() => rm(dir, { recursive: true, force: true }));

@@ -110,7 +110,7 @@ export function createPrefetcher({
 
   function schedule(snapshot, candidates) {
     const sessionId = snapshot?.sessionId;
-    if (typeof sessionId !== 'string' || sessionId.length === 0) return;
+    if (typeof sessionId !== 'string' || sessionId.length === 0 || snapshot.signal?.aborted) return;
     const requestedJobKey = typeof snapshot.jobKey === 'string' && snapshot.jobKey.length > 0 ? snapshot.jobKey : sessionId;
 
     const configuredThreshold =
@@ -153,8 +153,13 @@ export function createPrefetcher({
     if (!snapshot.taskId && retainCompatibleJobs && requestedJobKey === sessionId) {
       const resourceKey = targets.map((candidate) => path.normalize(candidate.arguments.path)).sort().join('\u001f');
       jobKey = `${sessionId}:retain:${resourceKey}`;
-      // Same resources as an in-flight job: attach to the existing work instead of restarting it.
-      if (active.has(jobKey)) return;
+      // The read can outlive the transaction that requested it. Stage its
+      // result for the latest compatible draft, even during recordResult().
+      const retained = active.get(jobKey);
+      if (retained) {
+        retained.snapshot = snapshot;
+        return;
+      }
       for (const activeKey of [...active.keys()]) {
         if (typeof activeKey === 'string' && active.get(activeKey)?.sessionId === sessionId && activeKey.startsWith(`${sessionId}:retain:`)) cancel(activeKey);
       }
@@ -169,7 +174,7 @@ export function createPrefetcher({
     const controller = new AbortController();
     let resolveDone;
     const done = new Promise((resolve) => { resolveDone = resolve; });
-    active.set(jobKey, { controller, revision: snapshot.revision, instanceId: snapshot.instanceId, sessionId, targets: [], requestedPaths: targets.map((candidate) => path.normalize(candidate.arguments.path)), completed: false, done, resolveDone });
+    active.set(jobKey, { controller, snapshot, sessionId, targets: [], requestedPaths: targets.map((candidate) => path.normalize(candidate.arguments.path)), completed: false, done, resolveDone });
     counters.scheduled += 1;
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(timeoutMs), ...(snapshot.signal ? [snapshot.signal] : [])]);
     const abort = () => {
@@ -375,11 +380,12 @@ export function createPrefetcher({
       } catch {
         stored = false;
       }
-      if (stored && !snapshot.taskId && typeof onStored === 'function') {
+      if (stored && !snapshot.taskId && typeof onStored === 'function' &&
+          activeState?.controller === controller && !signal.aborted && !activeState.snapshot.signal?.aborted) {
         try {
           await onStored({
             agent,
-            snapshot,
+            snapshot: activeState.snapshot,
             resultRef,
             absolute,
             args: { file_path: absolute, ...readable[index].readArgs },
