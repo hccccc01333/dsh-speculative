@@ -11,7 +11,7 @@ globalThis.window = {
 };
 await import('../client.js');
 
-test('client module registers draft probe and speculative status in the composer dock', () => {
+test('client module uses one input dock for both drafts and suggestions', () => {
   assert.equal(captured.id, '@local/dsh-speculative');
   const fakeReact = {
     createElement: () => null,
@@ -41,21 +41,14 @@ test('client module registers draft probe and speculative status in the composer
   mod.apply(ctx);
 
   assert.deepEqual(injectedSlots, [
-    'conversation.composer.dock',
-    'conversation.input.overlay',
+    'conversation.input.dock',
     'plugins.tab',
   ]);
-  assert.equal(registrations.length, 3);
-
-  const draft = registrations.find(({ options }) => options.id === 'dsh-speculative-draft');
-  assert.ok(draft);
-  assert.equal(draft.options.name, 'conversation.composer.dock');
-  assert.equal(draft.options.order, 100);
-  assert.equal(typeof draft.component, 'function');
+  assert.equal(registrations.length, 2);
 
   const status = registrations.find(({ options }) => options.id === 'dsh-speculative-predictive');
   assert.ok(status);
-  assert.equal(status.options.name, 'conversation.input.overlay');
+  assert.equal(status.options.name, 'conversation.input.dock');
   assert.equal(status.options.order, 20);
   assert.equal(typeof status.component, 'function');
 
@@ -116,7 +109,12 @@ test('status and dashboard components render aggregate stats with a stub React',
   assert.equal(status.component(), null, 'status/next-steps area stays hidden with no active suggestions');
 
   const dashboard = registrations.find(({ options }) => options.id === 'dsh-speculative-dashboard');
-  const text = textOf(dashboard.component());
+  const page = dashboard.component();
+  const diagnostics = page.children.find(c => c?.type === 'details');
+  assert.equal(diagnostics.props.open, undefined);
+  assert.match(textOf(diagnostics), /Download diagnostics/);
+  const text = textOf(page);
+  assert.doesNotMatch(text, /Extra model tokens/);
   assert.match(text, /Tracked saved ms 12\.500/);
   assert.match(text, /Scheduler work ms 981/);
   for (const expected of ['Speculative acceleration', 'v0.9.0-dev', 'Download diagnostics', 'Work overview', 'Current predictions', 'Next-step predictions', 'Personalization settings', 'Privacy & learning', 'Learned preferences', 'Technical details', 'Reuse caches', 'Prefetch jobs', 'Adaptive feedback', 'Prediction & adaptive control', 'Planning, scheduler & transactions', 'Recent scheduler jobs', 'Recent scheduler duration chart (ms, latest 8)', 'Task details (sanitized)', 'Tracked saved ms', 'Scheduler work ms', 'rule', '1.250']) {
@@ -124,164 +122,328 @@ test('status and dashboard components render aggregate stats with a stub React',
   }
 });
 
-test('continuous typing still sends the latest draft by the 900ms max wait', async () => {
-  const refs = [];
-  let refIndex = 0;
-  let cleanup = null;
-  let scheduled = null;
-  let sent = [];
-  let state = { draft: 'abcd', draftRev: 1, phase: 'plain' };
-  const realNow = Date.now;
-  const realSetTimeout = globalThis.setTimeout;
-  const realClearTimeout = globalThis.clearTimeout;
-  const realFetch = globalThis.fetch;
-  let now = 1000;
-  const fakeReact = {
-    createElement: () => null,
-    useRef(value) { if (!(refIndex in refs)) refs[refIndex] = { current: value }; return refs[refIndex++]; },
-    useEffect(fn) { if (cleanup) cleanup(); cleanup = fn(); },
+// Run the real hook effects against a deterministic DSH editor and clock.
+function composer(t, { enabled = true, placeholder = true } = {}) {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 10000 });
+  const events = [], posts = [], insertions = [], bindings = new Map(), hooks = [];
+  let cursor, effects, dirty, tree;
+  const react = {
+    createElement: (type, props, ...children) => ({ type, props: props || {}, children: children.flat(Infinity) }),
+    useRef(value) { return hooks[cursor++] ??= { current: value }; },
+    useState(value) {
+      const cell = hooks[cursor++] ??= { value };
+      return [cell.value, next => {
+        const result = typeof next === 'function' ? next(cell.value) : next;
+        if (!Object.is(result, cell.value)) { cell.value = result; dirty = true; }
+      }];
+    },
+    useEffect(fn, deps) {
+      const i = cursor++, old = hooks[i];
+      if (deps && old && deps.every((v, j) => Object.is(v, old.deps[j]))) return;
+      effects.push(() => { old?.cleanup?.(); hooks[i] = { deps, cleanup: fn() }; });
+    },
   };
-  const mod = captured.factory(() => fakeReact);
-  const registrations = [];
-  mod.apply({ slots: { inject(name, cb) { return cb(); }, register(options, component) { registrations.push({ options, component }); return () => {}; } } });
-  const draft = registrations.find(({ options }) => options.id === 'dsh-speculative-draft');
-  Date.now = () => now;
-  globalThis.setTimeout = (fn, ms) => { scheduled = { fn, ms }; return 1; };
-  globalThis.clearTimeout = () => { scheduled = null; };
-  globalThis.fetch = async (_url, options) => { sent.push(JSON.parse(options.body)); return { ok: true }; };
-  try {
-    const render = () => {
-      refIndex = 0;
-      draft.component({ sessionId: 's1', useInput: (selector) => selector(state) });
-    };
-    render();
-    assert.equal(scheduled.ms, 350);
-    now = 1500;
-    state = { draft: 'abcde', draftRev: 2, phase: 'plain' };
-    render();
-    assert.equal(scheduled.ms, 350, 'debounce still waits for a quiet gap');
-    now = 2000;
-    state = { draft: 'abcdef', draftRev: 3, phase: 'plain' };
-    render();
-    assert.equal(scheduled.ms, 0, 'max wait forces latest draft out at 1000ms');
-    scheduled.fn();
-    await Promise.resolve();
-    assert.equal(sent.length, 1);
-    assert.equal(sent[0].text, 'abcdef');
-    assert.equal(sent[0].revision, 3);
-  } finally {
-    if (cleanup) cleanup();
-    Date.now = realNow;
-    globalThis.setTimeout = realSetTimeout;
-    globalThis.clearTimeout = realClearTimeout;
-    globalThis.fetch = realFetch;
-  }
+  captured.factory(() => react).apply({ slots: {
+    inject(name, cb) { if (placeholder || !name.endsWith('placeholder')) return cb(); },
+    register(options, component) {
+      bindings.set(options.name, { options, component });
+      return () => bindings.delete(options.name);
+    },
+  } });
+  const input = { phase: 'plain', draftRev: 1, draft: '', queue: [], attachmentIds: [], occurrences: [] };
+  const session = { running: false };
+  const fixture = { events, posts, insertions, bindings, input, session, enabled, id: 'alpha', data: {} };
+  const actions = {
+    captureInsertion() {
+      const end = fixture.caret ?? input.draft.length;
+      return { start: fixture.start ?? end, end, draftRev: fixture.rev ?? input.draftRev };
+    },
+    insertText(suffix, span) {
+      if (fixture.fail) return false;
+      insertions.push({ suffix, span });
+      input.draft += suffix;
+      input.draftRev++;
+      return true;
+    },
+    submit() { assert.fail('automatic submit'); },
+    setDraft() { assert.fail('whole-draft replacement'); },
+    addAttachments() { assert.fail('automatic upload'); },
+  };
+  fixture.actions = actions;
+  const original = globalThis.fetch;
+  globalThis.fetch = async (target, options = {}) => {
+    const url = new URL(String(target), 'http://test');
+    const path = url.pathname.split('/').pop();
+    const payload = options.body && JSON.parse(options.body);
+    let result;
+    if (path === 'stats') result = { nextIntent: { proactiveHints: fixture.enabled } };
+    if (path === 'draft') {
+      posts.push(payload);
+      result = { ok: true, revision: payload.revision };
+    }
+    if (path === 'intent-feedback') events.push(payload.event);
+    if (path === 'next-intents') {
+      const params = url.searchParams;
+      result = { sessionId: params.get('sessionId'), revision: 7, expiresAt: Date.now() + 30000,
+        predictions: [], ...fixture.data, draftPreview: { instanceId: params.get('draftInstance'),
+          revision: Number(params.get('draftRevision')), ...fixture.preview } };
+      if (fixture.delay) await fixture.delay.promise;
+    }
+    return { ok: true, json: async () => result };
+  };
+  t.after(() => {
+    for (const hook of hooks) hook?.cleanup?.();
+    globalThis.fetch = original;
+  });
+  fixture.render = async (ms = 0) => {
+    for (let pass = 0; pass < 20; pass++) {
+      cursor = 0; effects = []; dirty = false;
+      tree = bindings.get('conversation.input.dock').component({
+        sessionId: fixture.id, useInput: select => select(input), useSession: select => select(session),
+        inputActions: fixture.actions, useSessionStatus: select => select(new Map([[fixture.id, { pendingInteraction: fixture.pending }]])),
+        useSessions: select => select({ byId: { [fixture.id]: { cwd: fixture.cwd } } }),
+      });
+      effects.forEach(fn => fn());
+      t.mock.timers.tick(pass === 0 ? ms : 0);
+      for (let i = 0; i < 12; i++) await Promise.resolve();
+      if (!dirty) return tree;
+    }
+    assert.fail('composer render loop');
+  };
+  fixture.type = async (text, ms = 360) => {
+    input.draftRev++;
+    input.draft = text;
+    return fixture.render(ms);
+  };
+  fixture.button = () => tree?.children.find(c => c?.type === 'button' && c.props.className === 'body');
+  fixture.dismiss = () => tree.children.at(-1).props.onClick();
+  fixture.placeholder = () => bindings.get('conversation.input.placeholder');
+  fixture.hint = () => tree?.props['data-kind'];
+  return fixture;
+}
+
+test('continuous typing publishes once by the 900 ms deadline and never publishes a stale draft', async t => {
+  const c = composer(t);
+  await c.type('abcd', 320);
+  await c.type('abcde', 320);
+  await c.type('abcdef', 259);
+  assert.equal(c.posts.length, 0);
+  await c.render(1);
+  assert.deepEqual(c.posts.map(p => [p.text, p.revision]), [['abcdef', 4]]);
 });
 
-test('proactive hints stay session-scoped and report event lifecycle without premature acceptance', async () => {
-  const stats = { nextIntent: { proactiveHints: true }, reuse: { exactHits: 1, rangeHits: 0 } };
-  const sessions = {
-    s1: { sessionId: 's1', revision: 7, predictions: [
-      { id: 'n1', description: '继续创作德雷尔与奥古斯特的决战', confidence: 0.82, source: ['fiction'] },
-      { id: 'n2', description: '低置信度建议', confidence: 0.3, source: ['fiction'] },
-    ] },
-    s2: { sessionId: 's2', revision: 3, predictions: [
-      { id: 'c1', description: '检查 regionReuse 关闭后的回退行为', confidence: 0.79, source: ['coding'] },
-    ], plans: [{ id: 'plan-2', intentId: 'c1', status: 'ready', tasks: [{ id: 't1', status: 'ready' }, { id: 't2', status: 'ready' }] }] },
-  };
-  const events = [];
-  const originalFetch = globalThis.fetch;
-  globalThis.fetch = async (url, options = {}) => {
-    const target = String(url);
-    if (target === '/api/speculative/stats') return { ok: false };
-    if (target.startsWith('/api/speculative/next-intents')) {
-      const sid = new URL('http://x' + target).searchParams.get('sessionId');
-      return { ok: true, json: async () => sessions[sid] ?? { sessionId: sid, revision: null, predictions: [] } };
-    }
-    if (target === '/api/speculative/intent-feedback') {
-      events.push(JSON.parse(options.body));
-      return { ok: true, json: async () => ({ recorded: true }) };
-    }
-    return { ok: false };
-  };
-  try {
-    let slots = [];
-    let cursor = 0;
-    let pendingEffects = [];
-    let dirty = false;
-    const fakeReact = {
-      createElement(type, props, ...children) { return { type, props: props || {}, children: children.flat(Infinity) }; },
-      useState(initial) { const i = cursor++; if (!(i in slots)) slots[i] = typeof initial === 'function' ? initial() : initial; return [slots[i], (value) => { slots[i] = typeof value === 'function' ? value(slots[i]) : value; dirty = true; }]; },
-      useRef(initial) { const i = cursor++; if (!(i in slots)) slots[i] = { current: initial }; return slots[i]; },
-      useEffect(fn, deps) { const i = cursor++; const prev = slots[i]; const same = prev && deps && prev.deps && deps.length === prev.deps.length && deps.every((value, index) => Object.is(value, prev.deps[index])); if (!same) pendingEffects.push({ i, fn, deps, prevCleanup: prev && prev.cleanup }); },
-    };
-    const mod = captured.factory(() => fakeReact);
-    const registrations = [];
-    mod.apply({ slots: { inject(name, cb) { return cb(); }, register(options, component) { registrations.push({ options, component }); return () => {}; } } });
-    const status = registrations.find(({ options }) => options.id === 'dsh-speculative-predictive');
-    slots[0] = stats;
-    const flush = async () => { for (let i = 0; i < 8; i += 1) await Promise.resolve(); };
-    const render = async (props) => {
-      for (let attempt = 0; attempt < 6; attempt += 1) {
-        cursor = 0; pendingEffects = []; dirty = false;
-        const tree = status.component(props);
-        for (const pending of pendingEffects) {
-          if (pending.i === 1) { slots[1] = { deps: pending.deps, cleanup: undefined }; continue; }
-          if (typeof pending.prevCleanup === 'function') pending.prevCleanup();
-          const cleanup = pending.fn();
-          slots[pending.i] = { deps: pending.deps, cleanup };
-        }
-        await flush();
-        if (!dirty) return tree;
-      }
-      throw new Error('render did not settle');
-    };
-    const buttonsOf = (node) => !node ? [] : typeof node !== 'object' ? [] : node.type === 'button' ? [node] : (node.children || []).flatMap(buttonsOf);
-    const textOf = (node) => !node ? '' : typeof node !== 'object' ? String(node) : Array.isArray(node) ? node.map(textOf).join(' ') : (node.type === 'button' || node.type === 'span' || node.type === 'section' || node.type === 'div' ? textOf(node.children || []) : '');
-    const propsFor = (sessionId, inputState, inputActions) => ({ sessionId, useInput: (selector) => selector(inputState), inputActions });
-    let drafted = null;
-    const input = { draft: '', phase: 'plain' };
-    let active = await render(propsFor('s1', input, { setDraft: (text) => { drafted = text; } }));
-    let buttons = buttonsOf(active);
-    assert.ok(textOf(active).includes('Next steps'), 'redesigned suggestion card has a clear heading');
-    assert.ok(buttons.some((b) => textOf(b).includes('继续创作德雷尔与奥古斯特的决战')));
-    assert.equal(buttons.some((b) => textOf(b).includes('低置信度建议')), false);
-    assert.equal(buttons.some((b) => b.props['aria-label'] === 'Dismiss suggestions'), true);
-    buttons.find((b) => textOf(b).includes('继续创作德雷尔与奥古斯特的决战')).props.onClick();
-    assert.equal(drafted, '继续创作德雷尔与奥古斯特的决战');
-    assert.deepEqual(events.map((e) => e.event), ['displayed', 'clicked', 'inserted']);
-    assert.equal(events.some((e) => e.outcome === 'accepted'), false, 'click/insert must not submit accepted outcome');
+function suggest(c) {
+  c.data.predictions = [
+    { id: 'ignored', description: '低置信度建议', confidence: 0.3 },
+    { id: 'n1', description: '检查相关测试与验收方式', confidence: 0.82 },
+  ];
+}
 
-    input.draft = drafted;
-    await render(propsFor('s1', input, { setDraft: () => { drafted = 'SHOULD_NOT_SET'; } }));
-    input.draft = `${drafted}，请写得更克制`;
-    await render(propsFor('s1', input, {}));
-    input.phase = 'submitting';
-    await render(propsFor('s1', input, {}));
-    assert.deepEqual(events.map((e) => e.event), ['displayed', 'clicked', 'inserted', 'edited', 'submitted']);
+test('one session-scoped question stays a placeholder until explicitly accepted', async t => {
+  const c = composer(t);
+  suggest(c);
+  await c.render();
+  const slot = c.placeholder();
+  assert.ok(slot.options.select({ sessionId: 'alpha' }));
+  assert.equal(slot.options.select({ sessionId: 'beta' }), null);
+  assert.match(slot.component().children[0], /检查相关测试/);
+  assert.equal(c.input.draft, '');
+  assert.deepEqual(c.events, ['displayed']);
+  const accept = c.button().props.onClick;
+  accept(); accept();
+  await c.render();
+  assert.equal(c.insertions.length, 1);
+  assert.equal(c.placeholder(), undefined);
+  await c.type(c.input.draft + '，分两步');
+  c.input.phase = 'sending';
+  await c.render();
+  c.input.phase = 'plain'; c.session.promptError = { message: 'rejected' };
+  assert.equal(await c.render(), null);
+  assert.deepEqual(c.events, ['displayed', 'clicked', 'inserted', 'edited']);
+});
 
-    input.phase = 'plain'; input.draft = '';
-    const switched = await render(propsFor('s2', input, { setDraft: (text) => { drafted = text; } }));
-    buttons = buttonsOf(switched);
-    assert.equal(buttons.some((b) => textOf(b).includes('继续创作德雷尔与奥古斯特的决战')), false, 'session A suggestion must not leak into session B');
-    const codeButton = buttons.find((b) => textOf(b).includes('检查 regionReuse 关闭后的回退行为'));
-    assert.ok(codeButton);
-    assert.ok(textOf(codeButton).includes('Prepared 2/2'), 'progress comes from real plan task states');
-    sessions.s2.plans[0].tasks.unshift({ capability: 'file.glob', status: 'discovered' });
-    slots[0] = { ...stats };
-    assert.match(textOf(await render(propsFor('s2', input, {}))), /Prepared 2\/2/);
-    sessions.s2.plans = [{ ...sessions.s2.plans[0], status: 'expired' }];
-    slots[0] = { ...stats };
-    assert.doesNotMatch(textOf(await render(propsFor('s2', input, {}))), /Prepared|Preparing/);
+test('native placeholder fallback, insert refusal, dismissal and expiry are quiet', async t => {
+  const c = composer(t, { placeholder: false });
+  suggest(c);
+  await c.render();
+  assert.equal(c.button().children[0], '检查相关测试与验收方式');
+  c.fail = true;
+  c.button().props.onClick();
+  assert.deepEqual(c.events, ['displayed', 'clicked', 'failed']);
+  assert.equal(await c.render(), null);
+  c.id = 'beta';
+  c.data.expiresAt = Date.now() + 180;
+  await c.render();
+  const stale = c.button().props.onClick;
+  assert.equal(await c.render(200), null);
+  stale();
+  assert.equal(c.insertions.length, 0);
+  c.id = 'gamma'; c.data.expiresAt = Date.now() + 30000;
+  await c.render();
+  c.dismiss();
+  assert.equal(await c.render(5000), null);
+  assert.equal(c.events.at(-1), 'dismissed');
+});
 
-    events.length = 0;
-    const noHostActions = await render(propsFor('s2', input, {}));
-    buttons = buttonsOf(noHostActions);
-    buttons.find((b) => textOf(b).includes('检查 regionReuse 关闭后的回退行为')).props.onClick();
-    const before = drafted;
-    assert.deepEqual(events.map((e) => e.event), ['clicked', 'failed'], 'host without setDraft must not report inserted/accepted');
-    assert.equal(drafted, before);
-  } finally {
-    globalThis.fetch = originalFetch;
+test('an edit immediately removes the empty suggestion, partial predictions only insert their missing suffix', async t => {
+  const c = composer(t);
+  suggest(c);
+  await c.render();
+  const late = c.button().props.onClick;
+  await c.type('检查相关', 1);
+  assert.equal(c.placeholder(), undefined);
+  late();
+  assert.equal(c.insertions.length, 0);
+  await c.render(360);
+  assert.equal(c.hint(), 'completion');
+  c.button().props.onClick();
+  assert.deepEqual(c.insertions[0], { suffix: '测试与验收方式', span: { start: 4, end: 4, draftRev: 2 } });
+  await c.type('检查相关');
+  assert.equal(c.button(), undefined, 'undo should not immediately resurface the same suffix');
+});
+
+test('stale caret, stale revision, range selection and unavailable editor cannot replace text', async t => {
+  const c = composer(t);
+  await c.render();
+  await c.type('请用一个生活');
+  assert.equal(c.button().children[0], '中的例子解释');
+  c.caret = 1;
+  c.button().props.onClick();
+  c.caret = null; c.rev = 1;
+  assert.equal(await c.type('并补充对应'), null);
+  c.rev = null; c.start = 0;
+  assert.equal(await c.type('请用一个生活'), null);
+  c.start = null; c.actions = {};
+  assert.equal(await c.type('请帮我分'), null);
+  assert.equal(c.insertions.length, 0);
+});
+
+test('off by default and silent for IME, commands, attachments, chips, pending approval and queued prompts', async t => {
+  const c = composer(t, { enabled: false });
+  suggest(c);
+  assert.equal(await c.render(), null);
+  assert.equal(await c.type('请用一个生活'), null);
+  c.enabled = true;
+  await c.render(5001);
+  for (const [field, value] of Object.entries({ composing: true, menuOpen: true, attachmentIds: ['attachment'],
+      occurrences: [{ offset: 1 }], queue: ['queued'], claim: { name: 'command' }, phase: 'sending' })) {
+    const before = c.input[field]; c.input[field] = value;
+    assert.equal(await c.render(380), null, field);
+    c.input[field] = before;
   }
+  for (const draft of ['/请用一个生活', ' @请用一个生活', 'hello @file']) assert.equal(await c.type(draft), null);
+  c.session.running = true;
+  assert.equal(await c.type('请用一个生活'), null);
+  assert.equal(c.insertions.length, 0);
+});
+
+test('late prediction cannot cross a session switch or update a newer draft', async t => {
+  const c = composer(t);
+  suggest(c);
+  const deferred = c.delay = Promise.withResolvers();
+  await c.render();
+  c.delay = null; c.data = {}; c.id = 'beta';
+  await c.render();
+  deferred.resolve();
+  assert.equal(await c.render(), null);
+  c.preview = { revision: 1, state: 'ready' };
+  assert.equal(await c.type('已经明确的问题。'), null);
+});
+
+test('real preparation states only, no readiness from queued, expired or partial work', async t => {
+  const c = composer(t);
+  suggest(c);
+  const task = { capability: 'file.read', status: 'preparing' };
+  const plan = { intentId: 'n1', revision: 7, status: 'preparing', tasks: [task], expiresAt: Date.now() + 60000 };
+  c.data.plans = [plan];
+  const status = async () => (await c.render(5000)).children[2].children[0];
+  assert.equal(await status(), '');
+  task.started = true;
+  assert.equal(await status(), 'Preparing');
+  plan.status = task.status = 'ready';
+  assert.equal(await status(), 'Prepared');
+  plan.status = 'expired';
+  assert.equal(await status(), '');
+  c.preview = { state: 'ready' };
+  assert.equal((await c.type('请读取 demo.txt')).children[2].children[0], 'Prepared');
+});
+
+test('one actionable refinement for learning, fiction, office work and coding, no forced attachments', async t => {
+  const c = composer(t);
+  await c.render();
+  for (const [draft, match] of [['请解释递归原理', /例子/], ['续写这个故事', /视角/],
+    ['帮我写一份周报', /团队/], ['修复登录问题', /回归测试/]]) {
+    await c.type(draft);
+    assert.equal(c.hint(), 'refine');
+    assert.match(c.button().children[0], match);
+  }
+  await c.type('请上传附件 sales.csv');
+  assert.equal(c.hint(), 'attachment');
+  assert.equal(c.button(), undefined);
+  assert.equal(c.insertions.length, 0);
+  assert.equal(await c.type('你好，今天好吗？'), null);
+});
+
+test('complex goals expose constraints and meaningful changes without inventing task cancellation', async t => {
+  const c = composer(t);
+  await c.render();
+  const tree = await c.type('分析结构与性能，保留原有功能');
+  assert.equal(c.hint(), 'intent');
+  assert.match(JSON.stringify(tree), /保留原有功能/);
+  assert.match(JSON.stringify(await c.type('分析结构，保留原有功能')), /Removed 性能/);
+  await c.type('重新设计软件，保留原有流程');
+  assert.equal(c.hint(), 'question');
+  assert.match(c.button().props['aria-label'], /只调整视觉/);
+  await c.type('请不要修改文件，直接修改文件');
+  assert.equal(c.hint(), 'question');
+  assert.equal(c.button(), undefined);
+});
+
+test('keyboard acceptance restores only the initiating editor and never owns a Tab key binding', async t => {
+  const c = composer(t);
+  await c.render();
+  const view = await c.type('请用一个生活');
+  let focused = 0;
+  view.props.onFocusCapture({
+    currentTarget: { contains: () => false },
+    relatedTarget: { isContentEditable: true, isConnected: true,
+      hasAttribute: name => name === 'data-composer-input', focus: () => { focused++; } },
+  });
+  assert.equal(c.button().props.onKeyDown, undefined);
+  assert.match(JSON.stringify(view), /prefers-reduced-motion/);
+  assert.match(JSON.stringify(view), /focus-visible/);
+  c.button().props.onClick();
+  assert.equal(focused, 1);
+  assert.equal(c.input.draft, '请用一个生活中的例子解释');
+});
+
+test('workspace changes and pending permission revoke visible actions even at an identical revision', async t => {
+  const c = composer(t);
+  await c.render();
+  c.cwd = '/alpha';
+  await c.type('请用一个生活');
+  const click = c.button().props.onClick;
+  c.cwd = '/beta';
+  assert.equal(await c.render(), null);
+  click();
+  await c.render(200);
+  assert.ok(c.button());
+  c.pending = true;
+  assert.equal(await c.render(), null);
+  assert.equal(c.insertions.length, 0);
+});
+
+test('a suggestion disappears on the next keystroke and on opt-out without changing the draft', async t => {
+  const c = composer(t);
+  await c.render();
+  await c.type('请用一个生活');
+  const accept = c.button().props.onClick;
+  assert.equal(await c.type('请用一个生活中', 1), null);
+  accept();
+  await c.render(200);
+  assert.equal(c.button().children[0], '的例子解释');
+  c.enabled = false;
+  assert.equal(await c.render(5001), null);
+  assert.equal(c.input.draft, '请用一个生活中');
+  assert.equal(c.insertions.length, 0);
 });

@@ -99,27 +99,13 @@ dsh plugin --profile my-profile remove '@local/dsh-speculative'
 
 Uninstalling does not automatically delete optional `.state` data files; remove them manually if desired. See [FAQ](docs/FAQ.md) for troubleshooting.
 
-## Preview
+## 1.3.0 development preview · Predictive Input
 
-<p align="center">
-  <img src="showcase/dsh-speculative-draft-live.png" alt="Real isolated DSH: while typing, a floating predictive strip directly above the composer shows inferred next needs" width="860">
-</p>
+In **Plugins → Speculative**, enable **Completions and next-step hints** and save. An empty composer may show one unsent next question. While typing, you can accept a short suffix, refine the request or review a clarification. Every insertion is editable and undoable. You send the message yourself.
 
-<p align="center"><sub><strong>Predictive interaction while typing:</strong> a compact strip floats above the right side of the composer and updates from the draft (local temporary preview; no model call).</sub></p>
+Try typing “Explain with a concrete” to see a continuation. Complex requests can show goals and constraints. Attachment reminders only suggest filenames already mentioned in the draft.
 
-<p align="center">
-  <img src="showcase/dsh-speculative-suggestions.png" alt="Idle after an answer: compact Next steps bar above the composer with real Preparing/Prepared states" width="860">
-</p>
-
-<p align="center"><sub><strong>Predictive interaction across turns:</strong> after an answer, the same composer-attached strip offers next-step chips with real preparation states instead of covering the transcript.</sub></p>
-
-<p align="center">
-  <img src="showcase/dsh-speculative-draft-filled.png" alt="After clicking a suggestion: text inserted into the composer and the strip switches to live draft predictions; not auto-sent" width="860">
-</p>
-
-<p align="center"><sub>After a real click: the draft is filled, the strip switches to predictions for that draft, and nothing is auto-sent.</sub></p>
-
-More captures/diagrams: [showcase/README.md](showcase/README.md).
+[Earlier interface screenshots](showcase/README.md).
 
 ## Main capabilities
 
@@ -139,10 +125,10 @@ More captures/diagrams: [showcase/README.md](showcase/README.md).
 | **Intent → evidence planning** | Idle work shares one bounded read per named file. Code, documents, papers and tables use 128, 96, 192 and 1 leading lines respectively. Conversation alone needs no tool call. Estimated benefit guides scheduling and is excluded from measured savings. |
 | **Evidence pool & metadata** | Stores bounded references only. Real stored reads derive document heading index, paper section index, code symbol index, or CSV/TSV field schema; raw file text is not copied into the pool. |
 | **Idle preparation** | After 1.5s stable idle, predicts and prepares bounded low-cost tasks (budget follows the active mode); cancels immediately on typing, submission, tool/model or session activity. |
-| **Proactive next-step hints** | Off by default. When enabled, shows up to 3 suggestions only on an empty composer, bound to the current session. Buttons show real plan progress (`Preparing n/n`, `Prepared n/n`, `Context ready`). Click fills an editable draft via `inputActions.setDraft`; never auto-sends. |
+| **Input assistance** | Off by default. One native placeholder or adjacent hint at a time, with session and draft checks before showing progress. |
 | **Feedback lifecycle** | `displayed/clicked/inserted/edited/submitted/dismissed/abandoned/failed` are tracked separately. Click/insert are telemetry only; actual submit earns full weight, edited+submit partial, dismiss negative, failed/abandoned zero; a terminal outcome settles once. |
 | **Attribution & learning** | Formal call id snapshots candidates; only a successful call actually served by verified evidence earns reward. Native/tool-failure/wrong/expired never rewarded. Accepted suggestion feedback updates local preference counts. |
-| **Dashboard** | Work overview, current predictions with source and status, personalization settings, privacy/learning controls, scheduler/task diagnostics and duration chart. |
+| **Dashboard** | Input preferences, privacy and learning controls, usage summary and expandable diagnostics. |
 | **Safety & rollback** | Read-only adapter, budgets, timeouts, cancellation, version/HEAD checks, explicit cleanup and automatic native fallback. |
 
 ## Modes
@@ -151,9 +137,9 @@ Dashboard presets apply to the running plugin immediately:
 
 | Mode | Prefetch concurrency | Idle preparation | Proactive hints |
 | --- | ---: | --- | --- |
-| Conservative | 1 | off | off |
-| Balanced (default) | 2 | on | off |
-| Aggressive | 4 | on | turned on in UI |
+| Conservative | 1 | off | User choice |
+| Balanced (default) | 2 | on | User choice |
+| Aggressive | 4 | on | User choice |
 
 Extra model calls, network prediction and cross-session persistent learning stay off by default; Aggressive never enables them behind your back.
 
@@ -166,7 +152,7 @@ All optional. Full list and defaults live in `readConfig` in [`index.js`](index.
 | `enabled` | `true` | Master switch |
 | `regionReuse` | `verified` | `off` native only · `shadow` audit only · `verified` serve validated ranges |
 | `idlePrepare` / `nextIntentMode` | `true` / `local` | Local idle preparation; `off` disables, `shadow` counts only, `model` falls back local without budget |
-| `proactiveHints` | `false` | Composer next-step suggestions |
+| `proactiveHints` | `false` | Completions and next-step hints |
 | `retainCompatibleJobs` | `true` | Keep identical in-flight read work across revisions |
 | `inFlightWaitMs` | `25` | Hard cap for a formal read waiting on matching in-flight work |
 | `searchReuseEnabled` | `false` | Controls streamed and committed grep reuse. Both require a verified query version even when enabled. Retention is 3 seconds. |
@@ -186,7 +172,7 @@ All optional. Full list and defaults live in `readConfig` in [`index.js`](index.
 
 Read the full [Privacy Notice](docs/PRIVACY.md).
 
-## Verification for 1.2.1
+## Verification for the published 1.2.1 release
 
 - All **198 tests** passed on Windows and Ubuntu with Node 22 and 24. [CI results](research/ci-evidence.json)
 - All 19 [release checks](research/release-evidence.json) passed.
@@ -198,7 +184,7 @@ Read the full [Privacy Notice](docs/PRIVACY.md).
 - In 1.2.1 the first dependency chain covers explicit requests to inspect tests for a single named JS/TS source file. It searches `test/<stem>.test.*` and reads at most one match. Other layouts and general cross-file dependency graphs remain unsupported.
 - Range tiers use fixed size/hint thresholds today; they are not yet adapted from historical hit rate or resource pressure.
 - Multi-segment reuse only joins verified cached pieces. A missing gap falls back to native, whose result is then cached; there is no separate background gap-fetch before fallback.
-- Proactive hints use confidence ≥ 0.6, empty-draft and enable-switch gating, with session isolation and real plan-progress labels; full timing/evidence proof and per-N-turn throttling remain partial.
+- Completions use an adjacent action. Native inline decoration and Tab arbitration remain unverified in DSH.
 - Personalized feedback is local; cross-session persistent learning stays off by default and is not fully built out.
 - Dashboard overview counters are cumulative/session-scoped, not reset by calendar day.
 - Light-theme UI was visually reviewed in isolated real browser; screenshots were deleted per operator instruction and not retained. Dark-theme browser re-capture and human multi-session click walkthrough remain unverified beyond automated tests.

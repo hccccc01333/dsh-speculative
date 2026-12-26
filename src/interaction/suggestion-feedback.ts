@@ -47,7 +47,7 @@ export class SuggestionFeedbackTracker {
     const current = this.#pending.get(key);
     let state: SuggestionState;
     if (current) {
-      state = { ...current, seen: [...current.seen, event.event], weight: SUGGESTION_EVENT_WEIGHTS[event.event], settled: current.settled, updatedAt: this.#now() };
+      state = { ...current, seen: [...new Set([...current.seen, event.event])], weight: SUGGESTION_EVENT_WEIGHTS[event.event], settled: current.settled, updatedAt: this.#now() };
     } else {
       if (this.#pending.size >= this.#maxPending) {
         // Bound pending telemetry: drop the oldest unfinished record and replace it with the new event.
@@ -84,7 +84,8 @@ export class SuggestionFeedbackTracker {
 
   /** Natural-language hit where the user typed the predicted need without clicking a suggestion. */
   naturalHit(sessionId: string, intentId: string): { recorded: boolean; weight: number } {
-    const result = this.record({ sessionId, intentId, event: 'submitted', natural: true });
+    const inserted = this.#pending.get(`${sessionId}\u001f${intentId}`)?.seen.includes('inserted');
+    const result = this.record({ sessionId, intentId, event: 'submitted', natural: !inserted });
     return { recorded: result.recorded, weight: result.weight };
   }
 

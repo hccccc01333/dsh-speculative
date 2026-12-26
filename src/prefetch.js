@@ -109,6 +109,12 @@ export function createPrefetcher({
     current.controller.abort();
   }
 
+  function cancelDraft(sessionId) {
+    for (const [key, job] of active) {
+      if (job.sessionId === sessionId && !job.snapshot.taskId && !job.snapshot.jobKey) cancel(key);
+    }
+  }
+
   function schedule(snapshot, candidates) {
     const sessionId = snapshot?.sessionId;
     if (typeof sessionId !== 'string' || sessionId.length === 0 || snapshot.signal?.aborted) return;
@@ -134,7 +140,10 @@ export function createPrefetcher({
       .sort((a, b) => b.weight - a.weight)
       .slice(0, typeof maxPerDraft === 'function' ? maxPerDraft() : maxPerDraft)
       .map((item) => item.candidate);
-    if (targets.length === 0) return;
+    if (targets.length === 0) {
+      if (!snapshot.taskId && !snapshot.jobKey) cancelDraft(sessionId);
+      return;
+    }
     if (!snapshot.taskId && maxRelated > 0) {
       const seenPaths = new Set(targets.map((candidate) => path.normalize(candidate.arguments.path)));
       const related = [];
@@ -321,7 +330,7 @@ export function createPrefetcher({
                 adapter.execute(
                   { name: call.name, arguments: JSON.parse(call.arguments) },
                   signal,
-                  { agent },
+                  { agent, onStart: () => { activeState.started = true; snapshot.onStart?.(); } },
                 ),
               ),
             );
@@ -332,6 +341,7 @@ export function createPrefetcher({
             return { results };
           })();
         }
+        activeState.started = true;
         return tools.execute({ calls, signal, maxParallelToolCalls: 1, agent });
       });
     } catch (error) {
@@ -396,6 +406,7 @@ export function createPrefetcher({
           await onStored({
             agent,
             snapshot: activeState.snapshot,
+            cwd,
             resultRef,
             absolute,
             args: { file_path: absolute, ...readable[index].readArgs },
@@ -449,11 +460,14 @@ export function createPrefetcher({
   return {
     schedule,
     cancel,
+    cancelDraft,
     cancelSession(sessionId) {
       for (const [key, job] of active) if (job.sessionId === sessionId) cancel(key);
     },
     cancelAll() { for (const key of active.keys()) cancel(key); },
     waitFor,
+    pendingFor: snapshot => [...active.values()].some(job => job.snapshot === snapshot),
+    runningFor: snapshot => [...active.values()].some(job => job.snapshot === snapshot && job.started && !job.controller.signal.aborted),
     size: () => active.size,
     stats: () => ({ ...counters, active: active.size }),
   };

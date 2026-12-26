@@ -4,7 +4,8 @@ DSH Speculative is a local read-only plugin. It does not have its own network se
 
 ## What is processed locally
 
-- Draft text, revision and phase while you type, to predict read-only tool work.
+- Draft text, revision and phase while you type, to predict read-only tool work. The optional input assistant uses local phrases and session predictions. It can suggest a mentioned filename but cannot attach or upload files.
+- A claimed user message confirms its goal. Typing, clicking, insertion and a failed send do not grant positive preference feedback. The plugin does not auto-send suggestions.
 - Model-stream tool-call fragments (name/argument pieces for supported read-only tools).
 - File contents / git output / search output for the duration of a session cache, validated against file versions or HEAD.
 - Formal tool names, call ids, success/failure flags, timing and cache-hit attribution.

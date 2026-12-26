@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.3.0 — Predictive Input (unreleased)
+
+- Offer one optional next question in the native placeholder or an adjacent completion for a draft. Explicit acceptance checks the active selection and revision and supports undo.
+- Show verified preparation state, complex goals and constraints, changes of direction, optional refinements, ambiguities and attachment reminders.
+- Leave Tab, IME, commands, uploads and submission under DSH control. Confirm intent when the host claims a user message.
+- Keep local prediction settings, privacy and usage visible. Collapse technical diagnostics and distinguish measured savings from missing samples.
+
 ## 1.2.1 — Verified idle preparation (2026-12-26)
 
 - Bind plans to live, bounded read records by session, workspace, task generation, file identity, version and range. Recheck them when showing progress and independently on formal calls.

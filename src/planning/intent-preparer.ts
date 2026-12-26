@@ -28,6 +28,7 @@ export interface PreparationTask {
   readonly estimatedDurationMs: number;
   readonly priority: number;
   readonly cancellable: boolean;
+  started?: boolean;
   status: 'pending' | 'preparing' | 'ready' | 'failed' | 'cancelled' | 'expired' | 'cancelling' | 'discovered';
   utility?: number;
 }

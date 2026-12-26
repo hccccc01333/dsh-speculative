@@ -5,7 +5,7 @@ window.__ModuleLoader__.load({
 
     const DEBOUNCE_MS = 350;
     const MAX_WAIT_MS = 900;
-    const MIN_CHARS = 4;
+    const MIN_CHARS = 3;
     const MAX_TEXT = 8192;
     const ROUTE = '/api/speculative/draft';
     const STATS_ROUTE = '/api/speculative/stats';
@@ -23,70 +23,6 @@ window.__ModuleLoader__.load({
 
     function countOf(value) {
       return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0;
-    }
-
-    function DraftProbe(props) {
-      const { useInput, sessionId } = props;
-      const draft = useInput((state) => state.draft);
-      const revision = useInput((state) => state.draftRev);
-      const phase = useInput((state) => state.phase);
-      const lastSent = React.useRef(null);
-      const burstStart = React.useRef(null);
-
-      React.useEffect(() => {
-        const text = typeof draft === 'string' ? draft : '';
-        const trimmed = text.trim();
-        const active = phase === 'plain';
-        const eligible = active && trimmed.length >= MIN_CHARS;
-        const payload = {
-          sessionId,
-          instanceId,
-          revision: Number.isInteger(revision) ? revision : 0,
-          instanceStartedAt,
-          phase: active ? 'plain' : 'busy',
-          rawPhase: typeof phase === 'string' ? phase : 'plain',
-          text: eligible ? text.slice(0, MAX_TEXT) : '',
-        };
-        const signature = JSON.stringify(payload);
-        if (lastSent.current === signature) {
-          if (!eligible) burstStart.current = null;
-          return undefined;
-        }
-
-        const controller = typeof AbortController === 'function' ? new AbortController() : null;
-        let delay = eligible ? DEBOUNCE_MS : 0;
-        if (eligible) {
-          if (burstStart.current === null || typeof burstStart.current !== 'number') burstStart.current = Date.now();
-          const remaining = burstStart.current + MAX_WAIT_MS - Date.now();
-          delay = Math.max(0, Math.min(DEBOUNCE_MS, remaining));
-        } else {
-          burstStart.current = null;
-        }
-        const timer = setTimeout(() => {
-          lastSent.current = signature;
-          burstStart.current = null;
-          fetch(ROUTE, {
-            method: 'POST',
-            credentials: 'same-origin',
-            headers: { 'content-type': 'application/json' },
-            body: signature,
-            ...(controller ? { signal: controller.signal } : {}),
-          }).then(
-            (response) => {
-              if (!response.ok && lastSent.current === signature) lastSent.current = null;
-            },
-            () => {
-              if (lastSent.current === signature) lastSent.current = null;
-            },
-          );
-        }, delay);
-        return () => {
-          clearTimeout(timer);
-          if (controller) controller.abort();
-        };
-      }, [sessionId, draft, revision, phase]);
-
-      return null;
     }
 
     function useStatsPoll() {
@@ -115,14 +51,14 @@ window.__ModuleLoader__.load({
 
           Promise.resolve(request)
             .then((response) => {
-              if (!response || !response.ok) return undefined;
+              if (!response || !response.ok) return null;
               return response.json();
             })
             .then((data) => {
               if (disposed || controller !== current || data === undefined) return;
               setStats(data);
             })
-            .catch(() => {});
+            .catch(() => { if (!disposed && controller === current) setStats(null); });
         };
 
         const schedule = () => {
@@ -183,220 +119,382 @@ window.__ModuleLoader__.load({
       }
     }
 
-    function SpeculativeStatus(props) {
-      const rawStats = useStatsPoll();
-      const [dismissed, setDismissed] = React.useState(false);
-      const sessionId = props && typeof props.sessionId === 'string' ? props.sessionId : '';
-      const [intentState, setIntentState] = React.useState({ sessionId: '', predictions: [], plans: [], revision: -1 });
-      const [draftPreview, setDraftPreview] = React.useState({ sessionId: '', predictions: [], pending: false });
-      const insertionRef = React.useRef(null);
-      const lastDraftPostRef = React.useRef(null);
-      const draftBurstStartRef = React.useRef(null);
-      let draftText = '';
-      let inputPhase = 'plain';
-      let draftRevision = 0;
+    // DSH loads this entry as an isolated browser module.
+    const h = React.createElement;
+    const tr = (zh, en) => /^zh/i.test(globalThis.document?.documentElement?.lang || 'en') ? zh : en;
+    const controls = new Set();
+    let slots;
+
+    function plainInput(input) {
+      return input?.phase === 'plain' && typeof input.draft === 'string' && input.draft.length <= MAX_TEXT &&
+        Number.isSafeInteger(input.draftRev) && !input.claim && !input.attachmentIds?.length &&
+        !input.occurrences?.length && !input.queue?.length && !input.composing &&
+        !input.menuOpen && !/^\s*[/!]|(?:^|\s)[@#][^\s]*$/u.test(input.draft);
+    }
+
+    function capture(actions, draft, revision) {
       try {
-        if (props && typeof props.useInput === 'function') {
-          draftText = props.useInput((state) => state.draft) || '';
-          inputPhase = props.useInput((state) => state.phase) || 'plain';
-          draftRevision = props.useInput((state) => state.draftRev) || 0;
-        }
-      } catch {
-        draftText = '';
+        const span = actions?.captureInsertion?.();
+        if (typeof actions.insertText === 'function' && span?.draftRev === revision &&
+            span.start === span.end && span.end === draft.length) return { ...span };
+      } catch { /* The editor may already be disposed. */ }
+      return null;
+    }
+
+    function interpret(text) {
+      const pieces = text.split(/[，。；！？\n,;!?]/u).map(p => p.trim()).filter(Boolean);
+      const constraints = pieces.filter(p => /^(?:但|并且|请)?(?:不|只|保留|限制|禁止|必须|最多|至少|避免|without\b|keep\b|only\b|do not\b)/i.test(p));
+      const goal = pieces.find(p => !constraints.includes(p)) || '';
+      const topics = ['性能','结构','兼容性','交互','视觉','测试','风险','预算','时间线','人物','结局','原理','例子',
+        'performance','structure','tests','budget','risks'].filter(t => text.toLowerCase().includes(t));
+      return { goal: goal.slice(0, 52), constraints, topics, complex: !!(goal && (constraints.length || topics.length >= 2 || pieces.length >= 3)) };
+    }
+
+    function difference(before, now) {
+      if (!before || !(before.complex || now.complex)) return '';
+      if (!now.complex && !before.topics.some(t => now.topics.includes(t)) && !before.goal.startsWith(now.goal) && !now.goal.startsWith(before.goal)) return '';
+      const old = [...before.topics, ...before.constraints];
+      const next = [...now.topics, ...now.constraints];
+      const removed = old.filter(t => !next.includes(t));
+      const added = next.filter(t => !old.includes(t));
+      if (!removed.length && !added.length && before.goal && now.goal &&
+          !now.goal.startsWith(before.goal) && !before.goal.startsWith(now.goal) && before.goal !== now.goal) {
+        return before.goal.slice(0, 22) + ' → ' + now.goal.slice(0, 22);
       }
-      // Never read another session's state, even before the effect clears it.
-      const currentIntentState = intentState && intentState.sessionId === sessionId ? intentState : { sessionId, predictions: [], plans: [], revision: -1 };
-      const latest = Array.isArray(currentIntentState.predictions) && (!currentIntentState.expiresAt || currentIntentState.expiresAt > Date.now())
-        ? currentIntentState.predictions : [];
-      const recordedCount = rawStats && rawStats.nextIntent && rawStats.nextIntent.sessions && typeof rawStats.nextIntent.sessions.recorded === 'number' ? rawStats.nextIntent.sessions.recorded : 0;
-      React.useEffect(() => { setDismissed(false); }, [sessionId]);
-      // The hero composer has no composer.dock entry yet; this overlay publishes its draft so live prediction works before the first message.
-      React.useEffect(() => {
-        if (!sessionId || typeof fetch !== 'function') return undefined;
-        const text = typeof draftText === 'string' ? draftText : '';
-        const trimmed = text.trim();
-        const active = inputPhase === 'plain';
-        const eligible = active && trimmed.length >= MIN_CHARS;
-        const payload = { sessionId, instanceId, revision: Number.isInteger(draftRevision) ? draftRevision : 0, instanceStartedAt, phase: active ? 'plain' : 'busy', rawPhase: typeof inputPhase === 'string' ? inputPhase : 'plain', text: eligible ? text.slice(0, MAX_TEXT) : '' };
-        const signature = JSON.stringify(payload);
-        if (lastDraftPostRef.current === signature) {
-          if (!eligible) draftBurstStartRef.current = null;
-          return undefined;
+      return [removed.length && tr('移除 ', 'Removed ') + removed.join('、').slice(0, 34),
+        added.length && tr('新增 ', 'Added ') + added.join('、').slice(0, 34)].filter(Boolean).join(' · ');
+    }
+
+    const phrases = [
+      '请用一个生活中的例子解释', '用一个具体的例子说明', '请一步一步解释', '请帮我分析',
+      '请检查相关的回归测试', '并补充对应的回归测试', '并给出具体的修改建议',
+      '保留原有功能', '不改变现有交互流程', '请将以下内容整理成表格', '并列出下一步行动',
+      '请续写下一段', '保持原有的叙述视角', 'Explain with a concrete example',
+      'Please summarize the key points', 'and add regression tests', 'without changing the public API',
+    ];
+
+    function draftHint(text, context, delta) {
+      const say = (cn, en) => /[\u3400-\u9fff]/u.test(text) ? cn : en;
+      const intent = interpret(text);
+      const details = intent.complex ? [
+        tr('目标 ', 'Goal ') + intent.goal,
+        ...intent.constraints.slice(0, 3).map(c => tr('约束 ', 'Constraint ') + c.slice(0, 48)),
+        delta,
+      ].filter(Boolean) : [];
+      const inference = context.find(p => p.confidence >= 0.65 && p.description && !text.includes(p.description));
+      if (intent.complex && inference) details.push(tr('可能还需要 ', 'Possible next step · ') + inference.description.slice(0, 54));
+      const make = (kind, label, insert = '') => ({ kind, label, insert, details: [...new Set(details)] });
+      const clean = text.trim();
+      if (clean.length < 3 || /(?:https?:\/\/|password\s*=|api[_-]?key\s*=|\x60{3})/i.test(text)) return null;
+      if (/重新设计|改版|redesign/i.test(clean) && /不改.*交互|保留.*流程|keep.*flow/i.test(clean) && !/只调整视觉|visual changes only/i.test(clean))
+        return make('question', say('保留原有流程，只调整视觉吗？', 'Keep the existing flow and change only the visuals?'),
+          say('，只调整视觉样式', ', visual changes only'));
+      if (/不(?:要)?修改|禁止修改|do not (?:edit|change)/i.test(clean) && /直接修改|直接改写|apply changes/i.test(clean))
+        return make('question', say('修改要求有冲突。需要直接改动文件吗？', 'The editing instructions conflict. Should files be changed?'));
+      if (/^(帮我|请|请帮我)?(优化|改进|分析|修改)(一下)?(这个|它)?[。？]?$/u.test(clean))
+        return make('question', '想处理哪个对象，期望得到什么结果？');
+      const file = clean.replace(/(?:附件|上传|附上|总结|分析|对比|提取|阅读)(?:一下)?/g, ' ').match(/(?:^|[\/\\\s"'“《:：])([^\s\/\\<>:"'“”《》,，。]{1,64}\.(?:pdf|docx?|xlsx?|csv|pptx?|png|jpe?g|txt|md|js|ts|py))(?=$|[\s"'”》，。]|[\u4e00-\u9fa5])/i);
+      if (file && /附件|上传|附上|attach|upload|总结|分析|对比|提取|阅读|summarize|compare/i.test(clean) && !/不要上传|无需附件|do not upload/i.test(clean))
+        return make('attachment', say('可用附件按钮选择 ', 'Use Attach to select ') + file[1]);
+
+      let best = '';
+      let length = 0;
+      for (const description of [...context.map(p => p.description), ...phrases]) {
+        if (!description || description.length > 96 || text.includes(description)) continue;
+        for (let n = Math.min(text.length, description.length - 1); n >= 3 && n > length; n--) {
+          if (text.slice(-n).toLowerCase() === description.slice(0, n).toLowerCase()) {
+            best = description.slice(n);
+            length = n;
+            break;
+          }
         }
-        const controller = typeof AbortController === 'function' ? new AbortController() : null;
-        let delay = eligible ? DEBOUNCE_MS : 0;
+      }
+      if (best) return make('completion', best, best);
+      if (delta) return make('change', delta);
+      if (intent.complex) return make('intent', intent.goal + (intent.constraints.length ? ' · ' + intent.constraints[0] : ''));
+      if (/[。！？.!?]$/.test(clean) || clean.length < 5) return null;
+      let refinement;
+      if (/解释|讲解|教我|原理|explain/i.test(clean) && !/例子|举例|example|类比/i.test(clean))
+        refinement = say('，用一个生活中的例子说明', ', with an everyday example');
+      else if (/续写|小说|故事|continue (the|this) story/i.test(clean) && !/视角|人称|point of view/i.test(clean))
+        refinement = say('，保持原有的叙述视角', ', keeping the same point of view');
+      else if (/周报|月报|汇报|会议纪要|weekly report|meeting notes/i.test(clean) && !/受众|面向|读者|audience|团队|经理|领导|客户/i.test(clean))
+        refinement = say('，面向团队，列出结论和下一步行动', ' for the team, with decisions and next steps');
+      else if (/修复|重构|fix (the |a )?bug|refactor/i.test(clean) && !/测试|用例|test/i.test(clean))
+        refinement = say('，并补充对应的回归测试', ' and add regression tests');
+      return refinement ? make('refine', refinement, refinement) : null;
+    }
+
+    function chooseHint(text, data, delta) {
+      const now = Date.now();
+      const predictions = data?.expiresAt > now && Array.isArray(data.predictions)
+        ? data.predictions.filter(p => p?.confidence >= 0.6 && typeof p.description === 'string' &&
+          p.description.trim() && p.id && (!p.expiresAt || p.expiresAt > now)) : [];
+      if (text) {
+        const preview = data?.draftPreview;
+        const relevant = (preview?.predictions || []).filter(p => p?.confidence >= 0.6);
+        const hint = draftHint(text, relevant.concat(predictions.filter(p => p.description.startsWith(text))), delta);
+        if (hint?.kind === 'completion') hint.id = predictions.find(p => p.description === text + hint.insert)?.id;
+        const state = preview?.state;
+        return state === 'preparing' || state === 'ready' ? { ...(hint || { kind: 'status', label: '' }), state } : hint;
+      }
+      const item = predictions.sort((a, b) => b.confidence - a.confidence)[0];
+      if (!item || item.description.length > 96) return null;
+      const plan = data.plans?.find(p => p.intentId === item.id && p.revision === data.revision && p.expiresAt > now);
+      const reads = plan?.tasks?.filter(t => t.capability === 'file.read') || [];
+      const ready = plan?.status === 'ready' && reads.length && reads.every(t => t.status === 'ready');
+      const running = plan?.status === 'preparing' && plan.tasks.some(t => t.status === 'preparing' && t.started);
+      return { kind: 'next', label: item.description, insert: item.description, id: item.id,
+        state: ready ? 'ready' : running ? 'preparing' : '', until: Math.min(data.expiresAt, item.expiresAt || Infinity, plan?.expiresAt || Infinity) };
+    }
+
+    function useDraft(sessionId, draft, revision, phase) {
+      const burst = React.useRef(null);
+      const [published, setPublished] = React.useState('');
+      const active = phase === 'plain';
+      const eligible = active && draft.trim().length >= MIN_CHARS;
+      const signature = JSON.stringify({ sessionId, instanceId, instanceStartedAt, revision,
+        phase: active ? 'plain' : 'busy', rawPhase: phase, text: eligible ? draft : '' });
+      React.useEffect(() => {
+        if (!sessionId || !Number.isSafeInteger(revision) || phase === 'adjudicating') return;
+        const controller = new AbortController();
+        let delay = 0;
         if (eligible) {
-          if (draftBurstStartRef.current === null || typeof draftBurstStartRef.current !== 'number') draftBurstStartRef.current = Date.now();
-          delay = Math.max(0, Math.min(DEBOUNCE_MS, draftBurstStartRef.current + MAX_WAIT_MS - Date.now()));
-        } else draftBurstStartRef.current = null;
+          if (burst.current?.id !== sessionId) burst.current = { id: sessionId, start: Date.now() };
+          delay = Math.max(0, Math.min(DEBOUNCE_MS, burst.current.start + MAX_WAIT_MS - Date.now()));
+        } else burst.current = null;
+        const post = async () => {
+          burst.current = null;
+          try {
+            const response = await fetch(ROUTE, { method: 'POST', credentials: 'same-origin',
+              headers: { 'content-type': 'application/json' }, body: signature, signal: controller.signal });
+            const data = response.ok && await response.json();
+            if (active && !controller.signal.aborted && data?.ok && data.revision === revision) setPublished(signature);
+          } catch { /* Host editing remains available. */ }
+        };
+        if (!active) { post(); return; }
+        const timer = setTimeout(post, delay);
+        return () => { clearTimeout(timer); controller.abort(); };
+      }, [signature]);
+      return published === signature;
+    }
+
+    function usePrediction(sessionId, revision, enabled, refresh, cwd) {
+      const [response, setResponse] = React.useState(null);
+      React.useEffect(() => {
+        if (!enabled) { setResponse(null); return; }
+        const controller = new AbortController();
+        let timer;
+        const query = new URLSearchParams({ sessionId, draftInstance: instanceId, draftRevision: String(revision) });
+        const update = async () => {
+          let data;
+          try {
+            const res = await fetch('/api/speculative/next-intents?' + query, { credentials: 'same-origin', signal: controller.signal });
+            if (res.ok) data = await res.json();
+          } catch { /* A failed refresh revokes the previous status. */ }
+          if (controller.signal.aborted) return;
+          const valid = data?.sessionId === sessionId && data.draftPreview?.instanceId === instanceId &&
+            data.draftPreview?.revision === revision;
+          setResponse(valid ? { ...data, cwd } : null);
+          if (valid && (data.draftPreview.state === 'preparing' || data.draftPreview.pending ||
+            data.plans?.some(p => p.status === 'preparing'))) timer = setTimeout(update, 350);
+        };
+        update();
+        return () => { controller.abort(); clearTimeout(timer); };
+      }, [sessionId, revision, enabled, refresh, cwd]);
+      return enabled && response?.cwd === cwd && response?.sessionId === sessionId && response.draftPreview?.revision === revision ? response : null;
+    }
+
+    function usePlaceholder(sessionId, question) {
+      const [mounted, setMounted] = React.useState('');
+      React.useEffect(() => {
+        if (!question) { setMounted(''); return; }
+        let live = true;
+        let dispose;
+        try {
+          dispose = slots.inject('conversation.input.placeholder', () => {
+            if (!live) return;
+            const remove = slots.register({
+              name: 'conversation.input.placeholder', id: 'speculative-' + sessionId, order: 90,
+              select: owner => live && owner.sessionId === sessionId ? owner : null,
+            }, () => h('span', null, tr('建议 · ', 'Suggestion · ') + question));
+            setMounted(question);
+            return () => { remove(); if (live) setMounted(''); };
+          });
+        } catch { setMounted(''); }
+        return () => { live = false; if (typeof dispose === 'function') dispose(); };
+      }, [sessionId, question]);
+      return !!question && mounted === question;
+    }
+
+    const hintCSS = [
+      '.dsh-predict {display:flex;align-items:center;gap:8px;min-width:0;max-width:100%;margin-inline:clamp(0px,4%,38px);font:inherit;font-size:13px;line-height:1.45;padding:4px 2px;color:var(--dsw-alias-label-secondary,inherit);container-type:inline-size}',
+      '.dsh-predict button,.dsh-predict summary{color:inherit;font:inherit;cursor:pointer;background:none;border:0;padding:4px 6px;border-radius:6px;text-align:start}',
+      '.dsh-predict button:hover,.dsh-predict summary:hover{background:color-mix(in srgb,currentColor 8%,transparent)}',
+      '.dsh-predict :focus-visible{outline:2px solid currentColor;outline-offset:2px}',
+      '.dsh-predict .body{min-width:0;flex:0 1 auto;overflow-wrap:anywhere;color:var(--dsw-alias-label-primary,inherit)}',
+      '.dsh-predict button[aria-label]:last-child{margin-inline-start:auto;min-width:28px;font-size:16px;text-align:center}',
+      '.dsh-predict button.body::after{content:" ＋";opacity:.65}',
+      '.dsh-predict .category{flex:none}',
+      '.dsh-predict .line{height:2px;width:22px;background:currentColor;flex:none;border-radius:2px}',
+      '.dsh-predict .proposed{background:none;border-top:2px dashed currentColor;height:0}',
+      '.dsh-predict .ready{background:light-dark(#5755bd,#b5b3ff)}',
+      '.dsh-predict .preparing{background:#7584d4;animation:dsh-breathe 1.6s ease-in-out infinite alternate}',
+      '@keyframes dsh-breathe{from{opacity:.35}to{opacity:1}}',
+      '@media(prefers-reduced-motion:reduce){.dsh-predict .line{animation:none}}',
+      '@container(max-width:390px){.dsh-predict .category{display:none}.dsh-predict .line{width:12px}}',
+    ].join('\n');
+
+    function SpeculativeStatus(props = {}) {
+      const { sessionId, inputActions } = props;
+      const state = props.useInput?.(s => s);
+      const session = props.useSession?.(s => s) ?? props.session;
+      const pending = props.useSessionStatus?.(s => s.get(sessionId)?.pendingInteraction);
+      const cwd = props.useSessions?.(s => s.byId[sessionId]?.cwd);
+      const text = state?.draft ?? '';
+      const revision = state?.draftRev;
+      const [composing, setComposing] = React.useState(false);
+      const [override, setOverride] = React.useState(null);
+      const stats = useStatsPoll();
+      const [hidden, setHidden] = React.useState(null);
+      const [stable, setStable] = React.useState(null);
+      const [delta, setDelta] = React.useState('');
+      const previous = React.useRef(null);
+      const current = React.useRef(null);
+      const insertion = React.useRef(null);
+      const displayed = React.useRef('');
+      const composingNow = React.useRef(false);
+      const returnFocus = React.useRef(null);
+      React.useEffect(() => {
+        controls.add(setOverride);
+        const start = () => { composingNow.current = true; setComposing(true); };
+        const end = () => { composingNow.current = false; setComposing(false); };
+        globalThis.document?.addEventListener('compositionstart', start, true);
+        globalThis.document?.addEventListener('compositionend', end, true);
+        return () => {
+          controls.delete(setOverride);
+          globalThis.document?.removeEventListener('compositionstart', start, true);
+          globalThis.document?.removeEventListener('compositionend', end, true);
+          current.current = null;
+        };
+      }, []);
+      React.useEffect(() => { if (stats) setOverride(null); }, [stats]);
+      const ordinary = plainInput(state) && !composing && !pending;
+      const published = useDraft(sessionId, ordinary ? text : '', revision, state?.phase);
+      const enabled = !!sessionId && !pending && ordinary && (override ?? stats?.nextIntent?.proactiveHints) === true &&
+        !session?.running && !session?.removed && !session?.promptError && !session?.lastAgentError &&
+        !session?.pendingSubmissions?.length && !session?.subagent && !session?.awaitingFirstTurn;
+      const data = usePrediction(sessionId, revision, enabled && published, stats, cwd);
+
+      React.useEffect(() => {
+        if (!enabled || !text) { previous.current = null; setDelta(''); setStable(null); return; }
         const timer = setTimeout(() => {
-          lastDraftPostRef.current = signature;
-          draftBurstStartRef.current = null;
-          fetch(ROUTE, { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: signature, ...(controller ? { signal: controller.signal } : {}) })
-            .then((response) => { if (!response.ok && lastDraftPostRef.current === signature) lastDraftPostRef.current = null; })
-            .catch(() => { if (lastDraftPostRef.current === signature) lastDraftPostRef.current = null; });
-        }, delay);
-        return () => { clearTimeout(timer); if (controller) controller.abort(); };
-      }, [sessionId, draftText, draftRevision, inputPhase]);
+          const intent = interpret(text);
+          const diff = difference(previous.current?.sessionId === sessionId && previous.current.cwd === cwd ? previous.current.intent : null, intent);
+          previous.current = { sessionId, cwd, intent };
+          setDelta(diff);
+          setStable({ sessionId, cwd, revision, text });
+        }, 165);
+        return () => clearTimeout(timer);
+      }, [enabled, sessionId, cwd, revision, text]);
       React.useEffect(() => {
-        setIntentState({ sessionId, predictions: [], plans: [], revision: -1 });
-        insertionRef.current = null;
-      }, [sessionId]);
-      // Refresh visible plans on the existing stats tick, even if the prediction count is unchanged.
-      const refreshPlans = rawStats?.nextIntent?.proactiveHints && !dismissed && inputPhase === 'plain' && !draftText ? rawStats : null;
+        if (!delta) return;
+        const timer = setTimeout(() => setDelta(''), 4000);
+        return () => clearTimeout(timer);
+      }, [delta]);
       React.useEffect(() => {
-        if (!sessionId || typeof fetch !== 'function') return undefined;
-        let active = true;
-        const controller = typeof AbortController === 'function' ? new AbortController() : null;
-        const url = `/api/speculative/next-intents?sessionId=${encodeURIComponent(sessionId)}`;
-        fetch(url, { credentials: 'same-origin', headers: { accept: 'application/json' }, ...(controller ? { signal: controller.signal } : {}) })
-          .then((response) => (response && response.ok ? response.json() : null))
-          .then((data) => {
-            if (!active || !data || data.sessionId !== sessionId) return;
-            setIntentState((current) => {
-              if (!current || current.sessionId !== sessionId) return current;
-              const incomingRevision = Number.isInteger(data.revision) ? data.revision : -1;
-              if (data.revision !== null && Number.isInteger(current.revision) && incomingRevision < current.revision) return current;
-              return { sessionId, predictions: Array.isArray(data.predictions) ? data.predictions : [], plans: Array.isArray(data.plans) ? data.plans : [], revision: incomingRevision, expiresAt: data.expiresAt };
-            });
-          }).catch(() => {});
-        return () => { active = false; if (controller) controller.abort(); };
-      }, [sessionId, recordedCount, refreshPlans]);
-      // Live draft interpretation: server-side preview memory is temporary and never affects confirmed intent or learning.
-      const trimmedDraft = String(draftText || '').trim();
-      const commandLike = trimmedDraft.startsWith('/') || trimmedDraft.startsWith('@');
-      React.useEffect(() => {
-        if (!sessionId || typeof fetch !== 'function' || trimmedDraft.length < 4 || commandLike) {
-          setDraftPreview({ sessionId, predictions: [], pending: false });
-          return undefined;
+        const item = insertion.current;
+        if (!item) return;
+        if (item.sessionId !== sessionId) { insertion.current = null; return; }
+        if (state?.phase !== 'plain') { item.sending = true; return; }
+        if (revision === item.revision) return;
+        if (!text || text === item.base) {
+          if (!item.sending && item.id) postSuggestionEvent(sessionId, item.id, 'abandoned');
+          insertion.current = null;
+        } else if (item.id && item.result !== text && !item.edited) {
+          item.edited = true;
+          postSuggestionEvent(sessionId, item.id, 'edited');
         }
-        setDraftPreview({ sessionId, predictions: [], pending: true });
-        let active = true;
-        const controller = typeof AbortController === 'function' ? new AbortController() : null;
-        const timer = setTimeout(() => {
-          fetch(`/api/speculative/next-intents?sessionId=${encodeURIComponent(sessionId)}`, { credentials: 'same-origin', headers: { accept: 'application/json' }, ...(controller ? { signal: controller.signal } : {}) })
-            .then((response) => (response && response.ok ? response.json() : null))
-            .then((data) => {
-              if (!active || !data || data.sessionId !== sessionId) return;
-              setDraftPreview({ sessionId, predictions: Array.isArray(data.draftPreview?.predictions) ? data.draftPreview.predictions.slice(0, 2) : [], pending: false });
-            }).catch(() => {});
-        }, 950);
-        return () => { active = false; clearTimeout(timer); if (controller) controller.abort(); };
-      }, [sessionId, trimmedDraft, commandLike]);
+      }, [sessionId, revision, state?.phase, text]);
+
+      const settled = !text || (stable?.sessionId === sessionId && stable.cwd === cwd && stable.revision === revision && stable.text === text);
+      const choice = enabled && settled ? chooseHint(text, data, delta) : null;
+      const key = JSON.stringify([sessionId, cwd, revision, data?.turnId, choice?.id, choice?.kind, choice?.label]);
+      const ignored = hidden?.sessionId === sessionId && (hidden.key === key ||
+        (choice?.id && choice.id === hidden.id) || (hidden.until > Date.now() && choice?.kind === hidden.kind));
+      const hint = ignored ? null : choice;
+      const span = hint?.insert && capture(inputActions, text, revision);
+      const actionable = hint?.insert && !!span;
+      const visible = !!hint && (!hint.insert || actionable) && (!hint.insert || text.length + hint.insert.length <= MAX_TEXT);
+      const next = visible && hint.kind === 'next';
+      const placeholder = usePlaceholder(sessionId, next && hint.label.length <= 48 ? hint.label : '');
+      current.current = visible ? { key, text, revision, sessionId, inputActions } : null;
       React.useEffect(() => {
-        const pending = insertionRef.current;
-        if (!pending || pending.sessionId !== sessionId) return;
-        const trimmed = String(draftText || '').trim();
-        if (inputPhase === 'submitting' || inputPhase === 'sending') {
-          postSuggestionEvent(sessionId, pending.intentId, 'submitted');
-          insertionRef.current = null;
-        } else if (trimmed.length === 0) {
-          postSuggestionEvent(sessionId, pending.intentId, 'abandoned');
-          insertionRef.current = null;
-        } else if (trimmed !== pending.text && !pending.edited) {
-          pending.edited = true;
-          postSuggestionEvent(sessionId, pending.intentId, 'edited');
+        if (!visible || !hint.until) return;
+        const timer = setTimeout(() => setHidden({ sessionId, key }), Math.max(0, hint.until - Date.now()));
+        return () => clearTimeout(timer);
+      }, [key, visible, hint?.until]);
+      React.useEffect(() => {
+        if (visible && hint.id && displayed.current !== key) {
+          displayed.current = key;
+          postSuggestionEvent(sessionId, hint.id, 'displayed');
         }
-      }, [sessionId, draftText, inputPhase]);
-      const suggestions = rawStats && rawStats.nextIntent && rawStats.nextIntent.proactiveHints === true && !dismissed && inputPhase === 'plain' && String(draftText || '').trim().length === 0
-        ? latest.filter((item) => item && typeof item.description === 'string' && Number(item.confidence) >= 0.6).slice(0, 3)
-        : [];
-      React.useEffect(() => {
-        for (const item of suggestions) postSuggestionEvent(sessionId, String(item.id || ''), 'displayed');
-      }, [sessionId, suggestions.map((item) => item.id).join('|')]);
-      if (inputPhase !== 'plain') return null;
-      const wrapperStyle = { position: 'absolute', left: 0, right: 0, top: '-10px', transform: 'translateY(-100%)', display: 'flex', justifyContent: 'flex-end', padding: '0 8px', boxSizing: 'border-box', pointerEvents: 'none', zIndex: 20 };
-      if (trimmedDraft.length >= 4 && !commandLike) {
-        const freshPreview = draftPreview && draftPreview.sessionId === sessionId ? draftPreview : { predictions: [], pending: true };
-        if (!freshPreview.pending && freshPreview.predictions.length === 0) return null;
-        const preview = freshPreview.predictions.filter((item) => item && typeof item.description === 'string');
-        return React.createElement(
-          'div',
-          { style: wrapperStyle },
-          React.createElement(
-            'div',
-            { role: 'status', 'aria-live': 'polite', style: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', justifyContent: 'center', maxWidth: '100%', padding: '7px 13px', borderRadius: '999px', border: `1px solid ${COLORS.border}`, background: COLORS.surface, boxShadow: '0 4px 16px rgba(15, 23, 42, 0.08)', pointerEvents: 'auto', boxSizing: 'border-box' } },
-            React.createElement('span', { style: { display: 'inline-flex', alignItems: 'center', gap: '6px', color: COLORS.accent, fontSize: '12px', fontWeight: 600, whiteSpace: 'nowrap' } },
-              React.createElement('span', { style: { fontSize: '13px', lineHeight: 1 } }, '✦'),
-              freshPreview.pending ? 'Understanding your request…' : 'Likely next',
-            ),
-            !freshPreview.pending && preview.length > 0 ? React.createElement('span', { style: { width: '1px', height: '14px', background: COLORS.border } }) : null,
-            preview.map((item, index) => React.createElement('span', { key: item.id || `draft-preview-${index}`, style: { fontSize: '12px', fontWeight: 500, color: COLORS.text, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '260px' } }, item.description)),
-          ),
-        );
-      }
-      const reuse = objectOf(rawStats?.reuse);
-      const hits = countOf(reuse.exactHits) + countOf(reuse.rangeHits) + countOf(rawStats?.gitReuse?.exactHits);
-      const statusParts = hits ? [`Reused ${hits} result${hits === 1 ? '' : 's'}`] : [];
-      if (suggestions.length === 0) return null;
-      return React.createElement(
-        'div',
-        { style: wrapperStyle },
-        React.createElement(
-          'section',
-          { role: 'group', 'aria-label': 'Next-step suggestions', style: { display: 'flex', alignItems: 'center', gap: '7px', flexWrap: 'wrap', justifyContent: 'flex-end', width: 'fit-content', maxWidth: '100%', padding: '7px 9px 7px 12px', borderRadius: '15px', border: `1px solid ${COLORS.border}`, background: COLORS.surface, boxShadow: '0 6px 20px rgba(15, 23, 42, 0.08)', pointerEvents: 'auto', boxSizing: 'border-box' } },
-          React.createElement('span', { style: { display: 'inline-flex', alignItems: 'center', gap: '5px', fontSize: '12px', fontWeight: 600, color: COLORS.text, whiteSpace: 'nowrap' } },
-            React.createElement('span', { style: { color: COLORS.accent, fontSize: '13px', lineHeight: 1 } }, '✦'),
-            'Next steps',
-          ),
-          React.createElement('span', { style: { width: '1px', height: '18px', background: COLORS.border } }),
-          suggestions.map((item, index) => {
-            const plan = (Array.isArray(currentIntentState.plans) ? currentIntentState.plans : []).find((candidate) => candidate && candidate.intentId === item.id);
-            const planTasks = plan && Array.isArray(plan.tasks) ? plan.tasks.filter(task => task.capability !== 'file.glob') : [];
-            const readyCount = planTasks.filter((task) => task && task.status === 'ready').length;
-            let progressLabel = '';
-            if (plan && (!plan.expiresAt || plan.expiresAt > Date.now())) {
-              if (planTasks.length > 0) {
-                if (readyCount === planTasks.length && plan.status === 'ready') progressLabel = `Prepared ${readyCount}/${planTasks.length}`;
-                else if (plan.status === 'preparing') progressLabel = `Preparing ${readyCount}/${planTasks.length}`;
-                else if (plan.status === 'partial') progressLabel = `Partial ${readyCount}/${planTasks.length}`;
-                else if (plan.status === 'cancelling') progressLabel = 'Stopping';
-              } else if (plan.status === 'ready') progressLabel = 'Context ready';
-            }
-            const ready = progressLabel === 'Context ready' || progressLabel.startsWith('Prepared');
-            return React.createElement('button', {
-              key: item.id || `suggestion-${index}`,
-              type: 'button',
-              title: `Source: ${Array.isArray(item.source) ? item.source.join(', ') : 'local'}${plan ? ` · plan ${plan.status}` : ''}`,
-              onClick: () => {
-                const intentId = String(item.id || '');
-                postSuggestionEvent(sessionId, intentId, 'clicked');
-                let inserted = false;
-                try {
-                  if (props && props.inputActions && typeof props.inputActions.setDraft === 'function') {
-                    props.inputActions.setDraft(item.description);
-                    inserted = true;
-                  }
-                } catch {
-                  inserted = false;
-                }
-                if (inserted) {
-                  postSuggestionEvent(sessionId, intentId, 'inserted');
-                  insertionRef.current = { sessionId, intentId, text: item.description, edited: false };
-                } else {
-                  postSuggestionEvent(sessionId, intentId, 'failed');
-                }
-              },
-              style: { display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '5px 9px', borderRadius: '9px', border: `1px solid ${COLORS.border}`, background: COLORS.surface, color: COLORS.text, cursor: 'pointer', fontFamily: 'inherit', boxSizing: 'border-box', maxWidth: '100%' },
-            },
-            React.createElement('span', { style: { fontSize: '12.5px', fontWeight: 500, color: COLORS.text, lineHeight: 1.35 } }, item.description),
-            progressLabel ? React.createElement('span', { style: { display: 'inline-flex', alignItems: 'center', fontSize: '10.5px', color: ready ? COLORS.accent : COLORS.muted, lineHeight: 1.3, whiteSpace: 'nowrap' } }, progressLabel) : null);
-          }),
-          statusParts.length > 0 ? React.createElement('span', { role: 'status', 'aria-live': 'polite', 'aria-atomic': 'true', style: { display: 'inline-flex', alignItems: 'center', gap: '5px', color: COLORS.muted, fontSize: '11px', lineHeight: 1.4, whiteSpace: 'nowrap' } },
-            React.createElement('span', { style: { width: '5px', height: '5px', borderRadius: '50%', background: COLORS.accent, display: 'inline-block' } }),
-            statusParts.join(' · '),
-          ) : null,
-          React.createElement('button', {
-            key: 'dismiss', type: 'button', title: 'Hide suggestions for now', 'aria-label': 'Dismiss suggestions',
-            onClick: () => {
-              if (suggestions[0]) postSuggestionEvent(sessionId, String(suggestions[0].id || ''), 'dismissed');
-              insertionRef.current = null;
-              setDismissed(true);
-            },
-            style: { width: '22px', height: '22px', padding: 0, borderRadius: '6px', border: 'none', background: 'transparent', color: COLORS.muted, cursor: 'pointer', fontSize: '15px', lineHeight: '20px', flexShrink: 0 },
-          }, '×'),
-        ),
-      );
+      }, [visible, key]);
+      if (!visible) return null;
+
+      const event = name => { if (hint.id) postSuggestionEvent(sessionId, hint.id, name); };
+      const hide = () => {
+        const origin = returnFocus.current;
+        returnFocus.current = null;
+        if (origin?.sessionId === sessionId && origin.element.isConnected) {
+          try { origin.element.focus({ preventScroll: true }); } catch { /* editor unmounted */ }
+        }
+        current.current = null;
+        setHidden({ sessionId, key, id: hint.id, kind: hint.kind, until: Date.now() + 5000 });
+      };
+      const accept = () => {
+        const live = current.current;
+        if (!live || live.key !== key || live.text !== text || live.inputActions !== inputActions ||
+            composingNow.current || (hint.until && hint.until <= Date.now())) return;
+        event('clicked');
+        const caret = capture(inputActions, text, revision);
+        let ok = false;
+        if (caret && caret.start === span.start && text.length + hint.insert.length <= MAX_TEXT) {
+          try { ok = inputActions.insertText(hint.insert, span) === true; } catch { /* stale or locked */ }
+        }
+        hide();
+        if (!ok) { event('failed'); return; }
+        insertion.current = { sessionId, revision, id: hint.id, base: text, result: text + hint.insert };
+        event('inserted');
+      };
+      const labels = {
+        next: tr('建议', 'Suggestion'), refine: tr('表达建议', 'Refine'), completion: tr('补全', 'Complete'),
+        question: tr('待确认', 'Clarify'), attachment: tr('附件建议', 'Attachment'),
+        intent: tr('我的理解', 'My reading'), change: tr('目标变化', 'Changed'), status: '',
+      };
+      const progress = hint.state === 'ready' ? tr('材料已就绪', 'Prepared') :
+        hint.state === 'preparing' ? tr('正在准备', 'Preparing') : '';
+      const title = placeholder ? tr('采用建议', 'Use suggestion') : hint.label;
+      return h('div', { className: 'dsh-predict', 'data-kind': hint.kind, role: 'group', 'aria-label': tr('输入建议', 'Input suggestion'),
+        onFocusCapture: e => {
+          if (e.currentTarget.contains(e.relatedTarget)) return;
+          const element = e.relatedTarget;
+          returnFocus.current = element?.isContentEditable && element.hasAttribute('data-composer-input')
+            ? { element, sessionId } : null;
+        } },
+        h('style', null, hintCSS),
+        h('i', { className: 'line ' + (hint.state || 'proposed'), 'aria-hidden': true }),
+        h('span', { role: 'status', 'aria-live': 'polite', 'aria-atomic': true, className: progress ? '' : 'category' },
+          progress || (placeholder ? '' : labels[hint.kind])),
+        actionable ? h('button', { type: 'button', className: 'body', onMouseDown: e => e.preventDefault(),
+          'aria-label': tr('插入 ', 'Insert ') + hint.insert, onClick: accept }, title)
+          : hint.details?.length ? h('details', { className: 'body' }, h('summary', null, title),
+            hint.details.filter(d => d !== title).map(d => h('div', { key: d }, d)))
+          : h('span', { className: 'body' }, title),
+        actionable && hint.details?.length ? h('details', { className: 'body' },
+          h('summary', null, tr('查看约束', 'Constraints')), hint.details.map(d => h('div', { key: d }, d))) : null,
+        h('button', { type: 'button', 'aria-label': tr('关闭建议', 'Dismiss suggestion'),
+          onClick: () => { if (current.current?.key === key) { event('dismissed'); hide(); } } }, '×'));
     }
 
     function tableBlock(title, headers, rows, key) {
@@ -484,10 +582,8 @@ window.__ModuleLoader__.load({
         {
           key,
           style: {
-            padding: '12px 14px',
-            border: `1px solid ${COLORS.border}`,
-            borderRadius: '8px',
-            background: COLORS.surface,
+            padding: '4px 14px',
+            borderInlineStart: '2px solid ' + COLORS.border,
             display: 'flex',
             flexDirection: 'column',
             gap: '2px',
@@ -497,7 +593,7 @@ window.__ModuleLoader__.load({
         React.createElement(
           'span',
           { style: { fontSize: '22px', fontWeight: 600, fontVariantNumeric: 'tabular-nums', color: COLORS.text } },
-          numberText(value),
+          key === 'saved' && !countOf(value) ? tr('暂无样本', 'No samples') : numberText(value),
         ),
       );
     }
@@ -527,6 +623,7 @@ window.__ModuleLoader__.load({
       const [localLearning, setLocalLearning] = React.useState(saved.localLearning !== false);
       const [proactiveHints, setProactiveHints] = React.useState(saved.proactiveHints === true);
       const [status, setStatus] = React.useState('');
+      const [saving, setSaving] = React.useState(false);
       const current = props && typeof props.settings === 'object' && props.settings !== null ? props.settings : {};
       const config = {
         mode,
@@ -550,6 +647,9 @@ window.__ModuleLoader__.load({
         }
       };
       const save = () => {
+        if (saving) return;
+        setSaving(true);
+        setStatus(tr('正在保存…', 'Saving…'));
         try {
           fetch('/api/speculative/settings', {
             method: 'POST',
@@ -565,20 +665,24 @@ window.__ModuleLoader__.load({
           }).then((response) => {
             if (!response.ok) throw new Error('Settings unavailable');
             return response.json();
-          }).then((result) => setStatus(result.persisted ? 'Saved to dashboard settings' : 'Saved in memory'))
-            .catch(() => setStatus('Save unavailable'));
+          }).then(result => {
+            for (const notify of controls) notify(result.settings.proactiveHints === true);
+            setStatus(result.persisted ? tr('设置已保存', 'Settings saved') : tr('已保存，本次运行有效', 'Saved in memory'));
+          })
+            .catch(() => setStatus(tr('保存失败，请重试', 'Save unavailable'))).finally(() => setSaving(false));
         } catch {
-          setStatus('Save unavailable');
+          setSaving(false);
+          setStatus(tr('保存失败，请重试', 'Save unavailable'));
         }
       };
       const clearLearning = () => {
         try {
           fetch('/api/speculative/privacy/clear', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })
             .then((response) => response.json())
-            .then((result) => setStatus(result.cleared ? 'Learned preferences cleared' : 'Nothing to clear'))
-            .catch(() => setStatus('Clear unavailable'));
+            .then((result) => setStatus(result.cleared ? tr('已清除学习记录', 'Learned preferences cleared') : tr('没有可清除的记录', 'Nothing to clear')))
+            .catch(() => setStatus(tr('清除失败，请重试', 'Clear unavailable')));
         } catch {
-          setStatus('Clear unavailable');
+          setStatus(tr('清除失败，请重试', 'Clear unavailable'));
         }
       };
       const option = (label, active, onClick, key) =>
@@ -590,11 +694,12 @@ window.__ModuleLoader__.load({
             onClick,
             'aria-pressed': active,
             style: {
-              padding: '4px 10px',
-              borderRadius: '6px',
-              border: `1px solid ${active ? COLORS.accent : COLORS.border}`,
-              background: active ? COLORS.surface : 'transparent',
-              color: active ? COLORS.accent : COLORS.text,
+              padding: '6px 14px',
+              borderRadius: '8px',
+              border: '1px solid transparent',
+              fontWeight: active ? 600 : 400,
+              background: active ? 'color-mix(in srgb, #6574db 16%, transparent)' : 'transparent',
+              color: active ? COLORS.text : COLORS.muted,
               cursor: 'pointer',
               fontSize: '12px',
             },
@@ -603,41 +708,34 @@ window.__ModuleLoader__.load({
         );
       return React.createElement(
         'section',
-        { 'aria-label': 'Speculative settings', style: { border: `1px solid ${COLORS.border}`, borderRadius: '8px', padding: '14px', display: 'flex', flexDirection: 'column', gap: '10px' } },
-        React.createElement('div', { style: { color: COLORS.muted, fontSize: '12px' } }, 'Plugin-local preferences only. Host DSH configuration is not overwritten.'),
-        React.createElement(
-          'div',
-          { style: { display: 'flex', flexWrap: 'wrap', gap: '6px', alignItems: 'center' } },
-          React.createElement('span', null, 'Mode'),
-          option('Conservative', mode === 'conservative', () => { setMode('conservative'); setConcurrency(1); setProactiveHints(false); }, 'conservative'),
-          option('Balanced', mode === 'balanced', () => { setMode('balanced'); setConcurrency(2); setProactiveHints(false); }, 'balanced'),
-          option('Aggressive', mode === 'aggressive', () => { setMode('aggressive'); setConcurrency(4); setProactiveHints(true); }, 'aggressive'),
-        ),
-        React.createElement(
-          'label',
-          { style: { display: 'flex', gap: '8px', alignItems: 'center', fontSize: '12px' } },
-          'Concurrency limit (capped by mode)',
-          React.createElement('input', {
-            type: 'number', min: 1, max: 8, value: concurrency,
-            onChange: (event) => setConcurrency(Math.max(1, Math.min(8, Number(event.target.value) || 1))),
-            style: { width: '56px' },
-          }),
-        ),
-        React.createElement(
-          'div',
-          { style: { display: 'flex', flexWrap: 'wrap', gap: '12px', fontSize: '12px' } },
-          React.createElement('span', { style: { color: COLORS.muted } }, 'Local predictions only'),
-          React.createElement('label', null, React.createElement('input', { type: 'checkbox', checked: localLearning, onChange: (event) => setLocalLearning(event.target.checked) }), ' Learn from suggestions'),
-          React.createElement('label', null, React.createElement('input', { type: 'checkbox', checked: proactiveHints, onChange: (event) => setProactiveHints(event.target.checked) }), ' Proactive next-step hints'),
-        ),
+        { 'aria-label': 'Speculative settings', style: { display: 'grid', gap: '14px', minWidth: 0 } },
+        h('style', null, '.spec-row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;line-height:1.55}.spec-row input{accent-color:#5364cc;min-height:18px;min-width:18px}.spec-row small{display:block;font-size:12px;color:var(--dsw-alias-label-secondary,inherit)}'),
+        h('label', { className: 'spec-row' },
+          h('span', null, h('strong', null, tr('输入补全与下一步建议', 'Completions and next-step hints')),
+            h('small', null, tr('仅在本地预测。采用后可编辑，需手动发送。', 'Local suggestions stay editable until you send.'))),
+          h('input', { type: 'checkbox', checked: proactiveHints, onChange: e => setProactiveHints(e.target.checked) })),
+        h('label', { className: 'spec-row' },
+          h('span', null, tr('从建议反馈中学习', 'Learn from suggestions'),
+            h('small', null, tr('根据已发送的建议和主动关闭记录调整排序。', 'Rank suggestions using confirmed messages and dismissals.'))),
+          h('input', { type: 'checkbox', checked: localLearning, onChange: e => setLocalLearning(e.target.checked) })),
+        h('div', { className: 'spec-row', style: { paddingTop: '14px', borderTop: '1px solid ' + COLORS.border } },
+          tr('准备模式', 'Preparation mode'),
+          h('div', { role: 'group', 'aria-label': tr('准备模式', 'Preparation mode'), style: { padding: '3px', borderRadius: '10px', background: 'color-mix(in srgb, currentColor 5%, transparent)' } },
+            option(tr('保守', 'Conservative'), mode === 'conservative', () => { setMode('conservative'); setConcurrency(1); }, 'conservative'),
+            option(tr('均衡', 'Balanced'), mode === 'balanced', () => { setMode('balanced'); setConcurrency(2); }, 'balanced'),
+            option(tr('积极', 'Aggressive'), mode === 'aggressive', () => { setMode('aggressive'); setConcurrency(4); }, 'aggressive'))),
+        h('label', { className: 'spec-row' }, tr('后台并发上限（受模式限制）', 'Concurrency limit (capped by mode)'),
+          h('input', { type: 'number', min: 1, max: 8, value: concurrency,
+            onChange: e => setConcurrency(Math.max(1, Math.min(8, Number(e.target.value) || 1))),
+            style: { width: '64px', borderRadius: '7px', padding: '5px', color: 'inherit', background: COLORS.surface, border: '1px solid ' + COLORS.border } })),
         React.createElement('details', null,
-          React.createElement('summary', { style: { cursor: 'pointer', fontSize: '12px' } }, 'View settings JSON'),
+          React.createElement('summary', { style: { cursor: 'pointer', fontSize: '12px' } }, tr('设置诊断 · JSON', 'Settings diagnostics · JSON')),
+          React.createElement('button', { type: 'button', onClick: copy, style: { padding: '4px 10px', borderRadius: '6px', border: `1px solid ${COLORS.border}`, background: COLORS.surface, color: COLORS.text, cursor: 'pointer', fontSize: '12px' } }, tr('复制 JSON', 'Copy JSON')),
           React.createElement('pre', { style: { margin: 0, padding: '10px', overflow: 'auto', fontSize: '11px' } }, json)),
-        React.createElement('div', { style: { display: 'flex', gap: '8px', alignItems: 'center' } },
-          React.createElement('button', { type: 'button', onClick: save, style: { padding: '4px 10px', borderRadius: '6px', border: `1px solid ${COLORS.accent}`, background: COLORS.surface, color: COLORS.text, cursor: 'pointer', fontSize: '12px' } }, 'Save settings'),
-          React.createElement('button', { type: 'button', onClick: copy, style: { padding: '4px 10px', borderRadius: '6px', border: `1px solid ${COLORS.border}`, background: COLORS.surface, color: COLORS.text, cursor: 'pointer', fontSize: '12px' } }, 'Copy JSON'),
-          React.createElement('button', { type: 'button', onClick: clearLearning, style: { padding: '4px 10px', borderRadius: '6px', border: `1px solid ${COLORS.border}`, background: COLORS.surface, color: COLORS.text, cursor: 'pointer', fontSize: '12px' } }, 'Clear learned preferences'),
-          React.createElement('span', { style: { color: COLORS.muted, fontSize: '12px' } }, status),
+        React.createElement('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' } },
+          React.createElement('button', { type: 'button', onClick: save, disabled: saving, style: { padding: '8px 16px', borderRadius: '8px', border: 'none', background: '#4b58bd', color: '#fff', cursor: 'pointer', fontSize: '12px' } }, tr('保存设置', 'Save settings')),
+          React.createElement('button', { type: 'button', onClick: clearLearning, style: { padding: '7px 12px', borderRadius: '6px', border: `1px solid ${COLORS.border}`, background: COLORS.surface, color: COLORS.text, cursor: 'pointer', fontSize: '12px' } }, tr('清除学习记录', 'Clear learned preferences')),
+          h('span', { role: 'status' }, status),
         ),
       );
     }
@@ -648,8 +746,8 @@ window.__ModuleLoader__.load({
         display: 'flex',
         flexDirection: 'column',
         gap: '20px',
-        padding: '24px 28px 40px',
-        maxWidth: '980px',
+        padding: '20px clamp(12px, 4%, 28px) 32px',
+        maxWidth: '740px',
         margin: '0 auto',
         width: '100%',
         boxSizing: 'border-box',
@@ -661,20 +759,11 @@ window.__ModuleLoader__.load({
       const header = React.createElement(
         'header',
         { style: { display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap' } },
-        React.createElement('h2', { style: { margin: 0, fontSize: '20px', fontWeight: 600 } }, 'Speculative acceleration'),
+        React.createElement('h2', { style: { margin: 0, fontSize: '20px', fontWeight: 600 } }, tr('预测加速', 'Speculative acceleration')),
         React.createElement(
           'span',
           { style: { color: COLORS.muted, fontSize: '12px' } },
           stats && typeof stats.version === 'string' ? `v${stats.version}` : '',
-        ),
-        React.createElement(
-          'a',
-          {
-            href: '/api/speculative/diagnostics',
-            download: 'dsh-speculative-diagnostics.json',
-            style: { color: COLORS.accent, fontSize: '12px', textDecoration: 'none' },
-          },
-          'Download diagnostics',
         ),
       );
 
@@ -683,12 +772,13 @@ window.__ModuleLoader__.load({
           'section',
           { style: pageStyle, 'aria-label': 'Speculative acceleration dashboard' },
           header,
-          React.createElement('div', { style: { color: COLORS.muted } }, 'Waiting for Host statistics…'),
+          React.createElement('div', { style: { color: COLORS.muted } }, tr('正在读取运行数据…', 'Waiting for host statistics…')),
         );
       }
 
       const reuse = objectOf(stats.reuse);
-      const hits = countOf(reuse.exactHits) + countOf(reuse.rangeHits) + countOf(objectOf(stats.gitReuse).exactHits);
+      const hits = countOf(reuse.exactHits) + countOf(reuse.rangeHits) + countOf(objectOf(stats.gitReuse).exactHits)
+        + countOf(stats.committedResults?.readHits) + countOf(stats.committedResults?.gitHits);
       let prefetched = 0;
       for (const key of PREFETCH_KEYS) prefetched += countOf(objectOf(stats[key]).stored);
       if (stats.gitPrefetch !== null && typeof stats.gitPrefetch === 'object') {
@@ -701,11 +791,11 @@ window.__ModuleLoader__.load({
         countOf(objectOf(stats.streamPrefetch).active) +
         countOf(objectOf(stats.gitPrefetch).active);
       const cards = [
-        metricCard('Reuse hits', hits, 'hits'),
-        metricCard('Prefetched results', prefetched, 'prefetched'),
+        metricCard(tr('复用次数', 'Reuse hits'), hits, 'hits'),
+        metricCard(tr('预读结果', 'Prefetched results'), prefetched, 'prefetched'),
         metricCard('Stale drops', staleDrops, 'stale'),
         metricCard('Active jobs', activeJobs, 'active'),
-        metricCard('Tracked saved ms', objectOf(stats.performance).trackedSavedMs, 'saved'),
+        metricCard(tr('记录节省时间（毫秒）', 'Tracked saved ms'), objectOf(stats.performance).trackedSavedMs, 'saved'),
         metricCard('Scheduler work ms', objectOf(stats.scheduler).totalDurationMs ?? objectOf(stats.performance).schedulerTotalDurationMs, 'work'),
       ];
 
@@ -854,16 +944,33 @@ window.__ModuleLoader__.load({
         'section',
         { style: pageStyle, 'aria-label': 'Speculative acceleration dashboard' },
         header,
-        React.createElement('h2', { style: { margin: 0, fontSize: '15px', fontWeight: 600 } }, 'Work overview'),
-        React.createElement('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '12px' } }, cards),
-        React.createElement('h2', { style: { margin: 0, fontSize: '15px', fontWeight: 600 } }, 'Current predictions'),
-        tableBlock('Next-step predictions (aggregate)', ['Metric', 'Value', 'Status'], currentPredictionRows, 'next-intents'),
-        React.createElement('h2', { style: { margin: 0, fontSize: '15px', fontWeight: 600 } }, 'Personalization settings'),
-        React.createElement(PluginSettings, { key: 'plugin-settings', settings: objectOf(stats.settings), savedSettings: objectOf(stats.dashboardSettings) }),
-        React.createElement('h2', { style: { margin: 0, fontSize: '15px', fontWeight: 600 } }, 'Privacy & learning'),
-        tableBlock('Learned preferences', ['Intent', 'Accepted', 'Rejected'], privacyRows, 'learned-preferences'),
-        React.createElement('div', { style: { color: COLORS.muted, fontSize: '12px' } }, `Extra model tokens: ${numberText(objectOf(stats.cost).totalTokens)} · persistence: ${String(objectOf(stats.settings).persistentLearning ?? false)} · network prediction: ${String(objectOf(stats.settings).networkPrediction ?? false)}`),
-        React.createElement('h2', { style: { margin: '8px 0 0', fontSize: '15px', fontWeight: 600 } }, 'Technical details'),
+        h('div', { style: { color: COLORS.muted, fontSize: '13px' } },
+          stats.settings?.enabled === false ? tr('插件已停用', 'Plugin disabled') : tr('插件已启用', 'Plugin enabled'),
+          stats.settings?.extraModelCallsPerTurn === 0 && stats.settings?.networkPrediction === false
+            ? tr(' · 本地预测，不额外调用模型', ' · Local predictions, no extra model calls')
+            : tr(' · 请在诊断中核对网络与模型配置', ' · Check network and model settings in diagnostics')),
+        h('h2', { style: { margin: 0, fontSize: '15px' } }, tr('输入与隐私', 'Personalization settings')),
+        h(PluginSettings, { key: 'plugin-settings', settings: objectOf(stats.settings), savedSettings: objectOf(stats.dashboardSettings) }),
+        h('h2', { style: { margin: 0, fontSize: '15px' } }, tr('本次运行', 'Work overview')),
+        h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(100%,140px),1fr))', gap: '8px' } }, [cards[0], cards[1], cards[4]]),
+        h('details', { style: { borderTop: '1px solid ' + COLORS.border, minWidth: 0, paddingTop: '12px' } },
+          h('summary', { style: { cursor: 'pointer', fontWeight: 600 } }, tr('诊断与详细统计', 'Technical details')),
+          h('div', { style: { display: 'flex', flexDirection: 'column', gap: '14px', paddingTop: '15px' } },
+          h('div', { style: { display: 'flex', flexWrap: 'wrap' } }, [cards[2], cards[3], cards[5]]),
+        React.createElement(
+          'a',
+          {
+            href: '/api/speculative/diagnostics',
+            download: 'dsh-speculative-diagnostics.json',
+            style: { color: COLORS.accent, fontSize: '12px', textDecoration: 'none' },
+          },
+          tr('下载诊断', 'Download diagnostics'),
+        ),
+          h('strong', null, 'Current predictions'),
+          tableBlock('Next-step predictions (aggregate)', ['Metric', 'Value', 'Status'], currentPredictionRows, 'next-intents'),
+          h('strong', null, 'Privacy & learning'),
+          tableBlock('Learned preferences', ['Intent', 'Accepted', 'Rejected'], privacyRows, 'learned-preferences'),
+          h('span', null, 'Reported model tokens (all activity) ' + numberText(objectOf(stats.cost).totalTokens) + ' · Persistent learning ' + Boolean(stats.settings?.persistentLearning) + ' · Network prediction ' + Boolean(stats.settings?.networkPrediction)),
         tableBlock('Reuse caches', reuseHeaders, reuseRows, 'reuse'),
         tableBlock('Prefetch jobs', prefetchHeaders, prefetchRows, 'prefetch'),
         tableBlock('Adaptive feedback', ['Source', 'Stored', 'Hits', 'Score', 'Weight'], feedbackRows, 'feedback'),
@@ -899,26 +1006,18 @@ window.__ModuleLoader__.load({
               )
             : null,
         ),
+        )),
       );
     }
 
     return {
       inject: ['slots'],
       apply(ctx) {
-        ctx.slots.inject('conversation.composer.dock', () =>
+        slots = ctx.slots;
+        ctx.slots.inject('conversation.input.dock', () =>
           ctx.slots.register(
             {
-              name: 'conversation.composer.dock',
-              id: 'dsh-speculative-draft',
-              order: 100,
-            },
-            DraftProbe,
-          ),
-        );
-        ctx.slots.inject('conversation.input.overlay', () =>
-          ctx.slots.register(
-            {
-              name: 'conversation.input.overlay',
+              name: 'conversation.input.dock',
               id: 'dsh-speculative-predictive',
               order: 20,
             },

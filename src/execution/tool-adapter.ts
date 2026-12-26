@@ -17,6 +17,7 @@ export interface DshToolRequest {
 }
 
 export interface DshToolExecuteOptions {
+  readonly onStart?: () => void;
   readonly agent?: unknown;
   readonly log?: { readonly turn: number; readonly step: number };
   readonly toolStep?: unknown;
@@ -148,7 +149,10 @@ export class DshToolAdapter {
     if (agent !== undefined) batch.agent = agent;
     if (options.log !== undefined) batch.log = options.log;
     if (options.toolStep !== undefined) batch.toolStep = options.toolStep;
-    if (!this.#scheduler) return this.#tools.execute(batch);
+    if (!this.#scheduler) {
+      options.onStart?.();
+      return this.#tools.execute(batch);
+    }
     return this.#scheduler.submit({
       signal,
       priority: this.#priority,
@@ -159,7 +163,11 @@ export class DshToolAdapter {
         const executionSignal = typeof AbortSignal.any === 'function'
           ? AbortSignal.any([signal, jobSignal])
           : signal;
-        const executeBatch = () => this.#tools.execute({ ...batch, signal: executionSignal });
+        const executeBatch = () => {
+          executionSignal.throwIfAborted();
+          options.onStart?.();
+          return this.#tools.execute({ ...batch, signal: executionSignal });
+        };
         return activeSpeculation
           ? speculation.run(activeSpeculation, executeBatch)
           : executeBatch();

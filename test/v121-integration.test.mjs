@@ -61,15 +61,16 @@ function harness(t, config = {}) {
   // In the real web profile the host installs workingDirectory after apply().
   h.mounted = true;
   h.emit = (name, payload) => handlers.get(name)?.forEach(fn => fn(payload));
-  h.fetch = async (name, payload) => {
+  h.fetch = async (name, payload, query = '') => {
     const route = routes.get('/api/speculative/' + name);
-    const request = new Request('http://localhost' + route.path + '?sessionId=s%3A1',
+    const request = new Request('http://localhost' + route.path + '?sessionId=s%3A1' + query,
       payload ? { method: 'POST', body: JSON.stringify(payload) } : {});
     return (await route.fetch(request)).json();
   };
   h.idle = async (text = '总结 test/fixtures/demo.txt 的内容') => {
     const submit = { sessionId: agent.id, instanceId: 'tab', phase: 'plain', revision: 1 };
     await h.fetch('draft', { ...submit, text, rawPhase: 'submitting' });
+    h.emit('agent/inbox/claimed', { agent, message: { id: 'user-1', role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text }] }, turn: 1 });
     await h.fetch('draft', { ...submit, text: '', revision: 2 });
     h.emit('agent/status', { agent, status: 'running' });
     h.emit('agent/status', { agent, status: 'idle' });
@@ -255,4 +256,99 @@ test('dashboard applies the concurrency cap, respects suggestion learning opt-ou
   assert.deepEqual((await h.fetch('next-intents')).plans, []);
   await h.fetch('settings', { mode: 'balanced', backgroundConcurrency: 2 });
   assert.equal((await h.fetch('stats')).settings.maxPrefetch, 2);
+});
+
+test('input progress is scoped to the current draft and cleared when its read goes stale', async t => {
+  const h = harness(t);
+  const draft = { sessionId: 's:1', instanceId: 'tab', phase: 'plain', revision: 7, text: '请读取 test/fixtures/demo.txt' };
+  const query = (rev = 7, tab = 'tab') => h.fetch('next-intents', null, '&draftRevision=' + rev + '&draftInstance=' + tab);
+  const gate = Promise.withResolvers();
+  h.beforeReturn = () => gate.promise;
+  await h.fetch('draft', draft);
+  await until(() => h.calls.length);
+  assert.equal((await query()).draftPreview.state, 'preparing');
+  assert.equal((await query(6)).draftPreview, undefined);
+  assert.equal((await query(7, 'other')).draftPreview, undefined);
+  gate.resolve();
+  await until(async () => !(await h.fetch('stats')).prefetch.active);
+  assert.equal((await query()).draftPreview.state, 'ready');
+  h.identity = 'file-b';
+  assert.equal((await query()).draftPreview.state, 'idle');
+  await h.fetch('draft', { ...draft, text: '另一个问题', revision: 8 });
+  assert.equal((await query()).draftPreview, undefined);
+  assert.equal((await query(8)).draftPreview.state, 'idle');
+  assert.equal(JSON.stringify(await h.fetch('stats')).includes('另一个问题'), false);
+});
+
+test('sending, rejected messages and synthetic messages cannot confirm a draft or award a preference', async t => {
+  const h = harness(t);
+  await h.idle('请解释递归原理');
+  await h.done();
+  const [item] = (await h.fetch('next-intents')).predictions;
+  const sessionId = 's:1';
+  const text = item.description + '，分两步';
+  const draft = { sessionId, instanceId: 'tab', revision: 4, text, phase: 'plain' };
+  for (const event of ['displayed', 'clicked', 'inserted', 'edited']) {
+    await h.fetch('intent-feedback', { sessionId, intentId: item.id, event });
+  }
+  await h.fetch('draft', draft);
+  await h.fetch('draft', { ...draft, phase: 'busy', rawPhase: 'sending' });
+  await h.fetch('draft', draft);
+  const message = { role: 'user', id: 'user-2', source: { kind: 'user' }, content: [{ type: 'text', text }] };
+  const claim = msg => h.emit('agent/inbox/claimed', { agent: { id: sessionId }, message: msg, turn: 2 });
+  claim({ ...message, source: { kind: 'system' } });
+  assert.equal((await h.fetch('intent-feedback', { sessionId, intentId: item.id, event: 'submitted' })).recorded, false);
+  const before = (await h.fetch('stats')).nextIntent;
+  assert.equal(before.learning.confirmedSubmissions, 1);
+  assert.equal(before.feedback.submitted, 0);
+  claim(message);
+  claim(message);
+  const after = (await h.fetch('stats')).nextIntent;
+  assert.equal(after.learning.confirmedSubmissions, 2);
+  assert.equal(after.feedback.submitted, 1);
+  assert.equal(after.feedback.naturalHits, 0);
+  assert.equal(after.learning.accepted, 1);
+  assert.deepEqual((await h.fetch('next-intents')).predictions, []);
+});
+
+test('draft-bound suggestions cannot cross workspaces or reveal previous file hints', async t => {
+  const h = harness(t);
+  await h.idle();
+  await h.done();
+  const get = () => h.fetch('next-intents', null, '&draftRevision=2&draftInstance=tab');
+  assert.ok((await get()).predictions.length);
+  h.cwd = path.dirname(process.cwd());
+  const stale = await get();
+  assert.deepEqual(stale.predictions, []);
+  assert.deepEqual(stale.plans, []);
+  assert.equal(stale.draftPreview, undefined);
+});
+
+test('emptying a draft aborts its retained in-flight read and never shows stale progress', async t => {
+  const h = harness(t);
+  const draft = { sessionId: 's:1', instanceId: 'tab', phase: 'plain', revision: 1, text: '请读取 test/fixtures/demo.txt' };
+  const gate = Promise.withResolvers();
+  h.beforeReturn = () => gate.promise;
+  await h.fetch('draft', draft);
+  await until(() => h.calls.length === 1);
+  await h.fetch('draft', { ...draft, revision: 2, text: '' });
+  assert.equal(h.calls[0].signal.aborted, true);
+  gate.resolve();
+  await until(async () => !(await h.fetch('stats')).scheduler.active);
+  assert.equal((await h.fetch('next-intents')).draftPreview.state, 'idle');
+  assert.equal((await h.fetch('stats')).prefetch.stored, 0);
+});
+
+test('idle plans distinguish a dispatched read from merely queued tasks', async t => {
+  const h = harness(t);
+  const gate = Promise.withResolvers();
+  h.beforeReturn = () => gate.promise;
+  await h.idle();
+  await until(() => h.calls.length === 1);
+  const task = (await h.fetch('next-intents')).plans[0].tasks[0];
+  assert.equal(task.started, true);
+  assert.equal(task.status, 'preparing');
+  gate.resolve();
+  await h.done();
+  assert.equal((await h.fetch('next-intents')).plans[0].status, 'ready');
 });

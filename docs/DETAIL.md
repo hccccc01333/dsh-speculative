@@ -318,22 +318,13 @@ When the guard sees no `allows` function it falls back to `exec.name === 'read'`
 
 ### 3.1 Client draft snapshot rules
 
-| Rule | Value |
-|---|---|
-| Route | `POST /api/speculative/draft` only for the draft probe |
-| Fetch mode | `credentials: 'same-origin'`, JSON content type |
-| Debounce for eligible plain draft | 350 ms after the effect's last state change; timer cleared if state changes sooner |
-| Eligible | `phase === 'plain'` and `draft.trim().length >= 4` |
-| Text sent | Raw draft `slice(0, 8192)` when eligible; otherwise empty string |
-| Phase sent | `'plain'` when Host input phase is exactly `'plain'`; otherwise `'busy'` |
-| Revision sent | `state.draftRev` when it is an integer; otherwise `0` |
-| Instance id | Random base-36 string plus base-36 timestamp, created once when the module factory runs for the loaded page instance |
-| Instance started at | `const instanceStartedAt = Date.now()` captured once alongside `instanceId` when the module factory runs; the non-negative numeric value is included in every draft payload |
-| Clear behavior | Ineligible or non-plain state uses a 0 ms timeout and sends `text: ''` |
-| Dedupe | The JSON payload signature is compared with the last signature sent; identical signatures schedule nothing. The ref is updated when the timer fires. A non-OK response or fetch rejection clears the ref only if it still equals that request's signature. |
-| Cleanup | Each effect creates an `AbortController`; cleanup clears its timer and aborts its pending fetch. A superseded response/failure cannot clear a newer signature. |
+The input dock owns one `useDraft` publisher per mounted composer. It posts JSON to `/api/speculative/draft` with same-origin credentials. Each page instance creates a random identifier and a start timestamp. The signature includes both, the session, draft revision, normalized and raw phases, and text.
 
-The draft probe does not read cursor position or input-method composition state; only `draft`, `draftRev`, and `phase` are selected from `InputState`. The separate status indicator and Plugins dashboard tab are documented in section 10.
+- An ordinary plain draft with at least three trimmed characters and at most 8192 characters is sent as typed after 350 ms of inactivity. During continuous typing the wait is capped at 900 ms per burst.
+- Short or cleared text, commands, active mentions, menus, composition, attachments, queued messages and ineligible drafts produce empty text. Plain clears use a zero-delay timer. Busy clears are posted immediately. Missing sessions, unsafe revisions and the adjudicating phase skip publication.
+- Signature changes cancel pending plain timers and requests. Only a successful acknowledgment for the same revision makes that signature eligible for prediction lookup. Busy clears can finish across a render.
+
+See section 10 for the additional visibility and insertion checks.
 
 ### 3.2 Request normalization and responses
 
@@ -720,37 +711,19 @@ When `connection.fetch.register` exists, `GET /api/speculative/stats` responds w
 
 `prefetch` is `null` when `prefetchEnabled` is false. `sequencePrefetch` additionally requires `sequenceEnabled`; `streamPrefetch` additionally requires `streamPrefetchEnabled`; `gitReuse` and `gitPrefetch` both require `prefetchEnabled && gitPrefetchEnabled`. `feedback` is always a plain object, is not a feature switch, and has the same shape regardless of those gates; production keys are only `rule`, `history`, `sequence`, `stream`, and `git`. Internally `feedback.stats()` sums `stored` and `hits` across all active session buckets and recomputes `score` and `weight`, without exposing a session key. No field contains file paths, raw commands, draft text, stdout/stderr, session identifiers, or per-session thresholds; the learned threshold is internal scheduling state and adds no stats field. Disposal clears the corresponding per-session state, so `draft.sessions`, `history.sessions`, `sequence.sessions`, and cache `entries` decrease; `feedback.delete(agent.id)` also removes that session's feedback bucket, derived threshold state, and contribution to the aggregate. Counters for other active sessions remain.
 
-### 10.2 Shared stats polling hook and status component
+### 10.2 Stats polling and predictive input
 
-`client.js` defines `useStatsPoll()` and uses it in both `SpeculativeStatus` (`dsh-speculative-status`, `order: 101`, slot `conversation.composer.dock`) and `SpeculativeDashboard` (`dsh-speculative-dashboard`, `order: 100`, `label: 'Speculative'`, slot `plugins.tab`). Each mounted component gets its own hook instance.
+The input dock (`conversation.input.dock`, order 20) and the dashboard each call `useStatsPoll` on mount, every five seconds and on return to a visible document. The hook aborts superseded requests and ignores late results. Non-OK responses and rejected requests clear stats. Cleanup removes the listener, timer and pending request.
 
-- The hook holds one `stats` state initialised to `null` and one effect with `disposed`, `timer`, and `controller` closure state. On mount it calls `tick()` immediately: `refresh()` starts and `schedule()` sets the next poll. `schedule()` clears any existing timeout and sets a new one for `STATS_POLL_MS = 5000` ms; when it fires, the handle is cleared and `tick()` runs again. Every timer tick therefore refreshes first and then schedules the next timeout.
-- `refresh()` aborts the previous in-flight controller if present, creates a new `AbortController` when available, and calls `fetch('/api/speculative/stats', { credentials: 'same-origin', headers: { accept: 'application/json' }, signal })`. A synchronous fetch throw returns silently. The promise chain maps a null/non-OK response to `undefined`; otherwise it calls `response.json()`. Only a payload that is not `undefined` and arrives from the current, non-disposed controller is passed to `setStats`. `.catch(() => {})` swallows fetch and JSON-parse failures. A failed request, non-2xx response, or malformed JSON therefore leaves the previous `stats` value in place, or `null` before any successful response.
-- A `visibilitychange` listener calls `tick()` when `document.visibilityState === 'visible'`: it refreshes immediately and resets the 5000 ms timer.
-- Cleanup sets `disposed`, clears the timeout, removes the `visibilitychange` listener, and aborts the current controller; late responses from superseded or disposed requests are ignored.
-- Summary formula: `hits = countOf(reuse.exactHits) + countOf(reuse.rangeHits) + countOf(gitReuse.exactHits)`, and `prefetched = countOf(prefetch.stored) + countOf(sequencePrefetch.stored) + countOf(streamPrefetch.stored) + countOf(gitPrefetch.ok)`. `countOf(v)` returns `v` only when it is a finite number greater than 0, else 0. Each bucket defaults to an empty object when missing or `null`.
-- `summarizeStats(data)` returns `null` for non-object data or when `hits + prefetched === 0`; otherwise it returns `{ hits, prefetched }`. `SpeculativeStatus` returns `null` without a summary, so a successful snapshot with no positive displayed count hides it.
-- When rendered, the status component is a `span` containing exactly `` `Speculative · reuse ${summary.hits} · prefetched ${summary.prefetched}` ``. It has `role: 'status'`, `aria-live: 'polite'`, `aria-atomic: 'true'`, and styles `{ color: 'inherit', opacity: 0.65, fontSize: '12px', lineHeight: 1.4, pointerEvents: 'none', userSelect: 'none', whiteSpace: 'nowrap' }`.
-- It does not display rates or performance; counts are cumulative for the current Host process and reset on restart. No other DOM or route interaction is implemented.
+Predictive hints require explicit opt-in, an ordinary input and an idle session without pending submissions or errors. After publication, `usePrediction` queries `/api/speculative/next-intents` for the session, page instance and draft revision. The client also checks the current workspace before rendering. It refreshes pending preparation at 350 ms intervals and discards failed or mismatched responses. A prepared result still needs validation when used.
+
+A short next question can occupy the native placeholder. Longer questions and completions appear beside the editor. Accepting a suggestion rechecks the session, revision and collapsed selection at the end of the draft before calling the host's `insertText`. DSH owns undo, Tab, uploads and sending. An insertion is distinct from a submitted message. The host confirms submission when it claims the message.
 
 ### 10.3 Dashboard component
 
-`SpeculativeDashboard` is registered through `ctx.slots.inject('plugins.tab', ...)` with `{ name: 'plugins.tab', id: 'dsh-speculative-dashboard', order: 100, label: 'Speculative' }`. Selecting the `Speculative` tab in the Plugins page renders it. It calls `useStatsPoll()` directly and does not use `summarizeStats`; it holds no state of its own and is read-only and non-interactive. It wires no click handlers, buttons, inputs, links, forms, or routes and never POSTs or writes anything. Stats shape, configuration keys, and feedback attribution are unchanged.
+`SpeculativeDashboard` registers in `plugins.tab` at order 100 under **Speculative**. It shows usage, privacy and preparation settings. The predictive input preference is independent of preparation mode. Without persistence, settings apply to the current run only.
 
-- **Empty state.** While `stats` is `null`, it renders a `section` with `aria-label: 'Speculative acceleration dashboard'` containing the header and a muted `div` with exactly `Waiting for Host statistics…`; the version span is empty.
-- **Header.** The header shows `Speculative acceleration` as an `h2`, plus `v{stats.version}` in a muted span only when `stats.version` is a string (otherwise the span is empty).
-- **Summary cards.** Four cards, each rendered as a label span and a value span via `numberText`:
-  - `Reuse hits` = `countOf(reuse.exactHits) + countOf(reuse.rangeHits) + countOf(objectOf(gitReuse).exactHits)`;
-  - `Prefetched results` = `countOf(prefetch.stored) + countOf(sequencePrefetch.stored) + countOf(streamPrefetch.stored) + countOf(gitPrefetch.ok)`;
-  - `Stale drops` = `countOf(reuse.staleDrops) + countOf(gitReuse.staleDrops)`;
-  - `Active jobs` = `countOf(prefetch.active) + countOf(sequencePrefetch.active) + countOf(streamPrefetch.active) + countOf(gitPrefetch.active)`.
-- **Reuse caches table.** `tableBlock('Reuse caches', ...)` with columns `Cache`, `Entries`, `Lookups`, `Exact hits`, `Range hits`, `Misses`, `Stores`, `Stale drops`. The `read` row always renders from `stats.reuse`; a `git-log` row is appended only when `stats.gitReuse` is a non-null object. Every numeric cell is passed through `countOf`.
-- **Prefetch jobs table.** `tableBlock('Prefetch jobs', ...)` with columns `Source`, `Scheduled`, `Stored / ok`, `Skipped`, `Filtered`, `Stale`, `Failed`, `Cancelled`, `Error`, `Active`. Rows `Draft file`, `Sequence`, and `Stream` are read from `stats.prefetch`, `stats.sequencePrefetch`, and `stats.streamPrefetch` and are always present (`null` or missing buckets render as zeros). A `Git log` row from `stats.gitPrefetch` is appended only when `stats.gitPrefetch` is a non-null object. For `Git log`, the `Stored / ok` cell reads `countOf(ok)`; for the three file sources it reads `countOf(stored)`. The other cells read `scheduled`, `skipped`, `filtered`, `stale`, `failed`, `cancelled`, `error`, and `active`, each through `countOf`.
-- **Adaptive feedback table.** `tableBlock('Adaptive feedback', ...)` with columns `Source`, `Stored`, `Hits`, `Score`, `Weight`. Rows come from `Object.entries(objectOf(stats.feedback))` sorted by source label with `localeCompare`; each row is `[source, countOf(stored), countOf(hits), numberText(score), numberText(weight)]`. When there are no entries, a single placeholder row `['No feedback samples yet', 0, 0, '0.500', '1.000']` is rendered.
-- **Footer.** A muted line reads `` `Draft sessions ${countOf(draft.sessions)} · history sessions ${countOf(history.sessions)} · sequence sessions ${countOf(sequence.sessions)}` ``, using `objectOf` on each bucket. Below it, each entry of `objectOf(stats.features)` whose value is strictly `true` renders as a small pill carrying the feature name; no container is rendered when none are true.
-- **Coercion and number formatting.** `objectOf(v)` returns `{}` for `null`, non-objects, and arrays. `countOf(v)` returns `v` only when it is a finite number greater than 0, otherwise `0`: missing, non-numeric, non-finite, zero, and negative values all become `0`. `numberText(v)` returns `'0'` for a non-number or non-finite number, `String(v)` for an integer, and `v.toFixed(3)` for other numbers. Table cells pass numeric cells through `numberText` and other cells through `String`.
-- **Styling and dependencies.** Inline style colors are `text: var(--dsw-alias-label-primary, inherit)`, `muted: var(--dsw-alias-label-secondary, inherit)`, `border: var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.25))`, `surface: var(--dsw-alias-bg-layer-1, transparent)`, and `accent: var(--dsw-alias-brand-primary, inherit)`. No stylesheet file, stylesheet import, or third-party runtime dependency is added.
-- **Data boundary.** It renders only the aggregate stats fields above. It shows no file paths, draft text, session identifiers, raw commands, or cached content, and it adds no route, endpoint, configuration control, or persistent metrics store. A failed poll keeps the previous snapshot on screen.
+The dashboard separates confirmed reuse from preparation counts. Missing timing samples are labeled explicitly. Detailed tables, JSON and export controls are collapsed by default. The underlying aggregate stats exclude draft text, paths, raw commands, session identifiers and cached content.
 
 ## 11. Audit event catalog
 
