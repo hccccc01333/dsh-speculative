@@ -170,6 +170,10 @@ function composer(t, { enabled = true, placeholder = true } = {}) {
     setDraft() { assert.fail('whole-draft replacement'); },
     addAttachments() { assert.fail('automatic upload'); },
   };
+  fixture.unmount = () => {
+    for (const hook of hooks) hook?.cleanup?.();
+    hooks.length = 0;
+  };
   fixture.actions = actions;
   const original = globalThis.fetch;
   globalThis.fetch = async (target, options = {}) => {
@@ -681,4 +685,27 @@ test('a new answer or changed caret cannot be overwritten by a stale follow-up',
   c.rev = 10;
   c.button().props.onClick();
   assert.deepEqual(c.insertions, []);
+});
+
+test('returning to a remounted composer does not replay a visible question', async t => {
+  const c = composer(t);
+  exchange(c);
+  await c.render();
+  assert.equal(c.hint(), 'followup');
+  c.unmount();
+  assert.equal(await c.render(), null);
+  exchange(c, { turn: 2 });
+  await c.render();
+  assert.equal(c.hint(), 'followup');
+});
+
+test('a confused reader gets a different strategy after an example', async t => {
+  const c = composer(t);
+  exchange(c, { request: '请解释认知负荷，我还是没听懂', answer: '「认知负荷」是工作记忆承担的负担。比如同时阅读多个表格。' });
+  await c.render();
+  assert.match(c.button().children[0], /比喻|分两步/);
+  assert.doesNotMatch(c.button().children[0], /生活中的例子/);
+  exchange(c, { turn: 2, request: "I don't understand", answer: '“Latency” means delay. For example, consider a slow reply.' });
+  await c.render();
+  assert.match(c.button().children[0], /analogy|two steps/);
 });

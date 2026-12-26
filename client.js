@@ -478,7 +478,12 @@ window.__ModuleLoader__.load({
       const term = answer.match(/(?:「|“|《|\*\*|\x60)([\p{L}\d _-]{2,26})(?:」|”|》|\*\*|\x60)/u)?.[1]?.trim();
       const concept = term || answer.match(/[\p{L}\d_-]{2,18}(?=是指|指的是| refers to| means )/u)?.[0];
       let prompt, note, anchor;
-      if (concept && !confused && /例如|比如|举例|for (?:example|instance)|such as/i.test(answer)) {
+      const hasExample = /例如|比如|举例|for (?:example|instance)|such as/i.test(answer);
+      if (confused && hasExample) {
+        anchor = concept || local('刚才的解释', 'The explanation');
+        prompt = local('能换个比喻，分两步说明吗？', 'Could you use an analogy and explain it in two steps?');
+        note = local('从熟悉的事物开始，再联系到原来的概念。', 'Start with something familiar, then relate it to the original concept.');
+      } else if (concept && hasExample) {
         anchor = concept;
         prompt = local('「' + concept + '」的适用边界在哪里？', 'When does “' + concept + '” stop applying?');
         note = local('可以试着找一个看似相似、结论却不同的反例。', 'Try a counterexample where a similar situation leads to a different outcome.');
@@ -535,6 +540,9 @@ window.__ModuleLoader__.load({
           controls.delete(setOverride);
           globalThis.document?.removeEventListener('compositionstart', start, true);
           globalThis.document?.removeEventListener('compositionend', end, true);
+          // DSH may dispose the entire dock on navigation instead of changing
+          // sessionId in place. Retire only a question that was actually shown.
+          retire(current.current?.conversationKey);
           current.current = null;
         };
       }, []);
@@ -623,7 +631,7 @@ window.__ModuleLoader__.load({
       const visible = !!hint && (!hint.insert || actionable) && (!hint.insert || text.length + hint.insert.length <= MAX_TEXT);
       const next = visible && hint.kind === 'next';
       const placeholder = usePlaceholder(sessionId, next && hint.label.length <= 48 ? hint.label : '');
-      current.current = visible ? { key, text, revision, sessionId, inputActions } : null;
+      current.current = visible ? { key, text, revision, sessionId, inputActions, conversationKey: turnKey } : null;
       React.useEffect(() => {
         if (!visible || !hint.until) return;
         const timer = setTimeout(() => setHidden({ sessionId, key }), Math.max(0, hint.until - Date.now()));
