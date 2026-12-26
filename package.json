@@ -1,6 +1,6 @@
 {
   "name": "@local/dsh-speculative",
-  "version": "1.3.1",
+  "version": "1.4.0",
   "type": "module",
   "description": "Predictive acceleration layer for DeepSeek Harness: verified reuse, draft-aware prefetch, git-log cache, tool n-gram prediction, and streaming prefetch.",
   "license": "MIT",

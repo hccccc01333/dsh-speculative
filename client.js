@@ -352,9 +352,158 @@ window.__ModuleLoader__.load({
       '.dsh-predict .ready{background:light-dark(#5755bd,#b5b3ff)}',
       '.dsh-predict .preparing{background:#7584d4;animation:dsh-breathe 1.6s ease-in-out infinite alternate}',
       '@keyframes dsh-breathe{from{opacity:.35}to{opacity:1}}',
-      '@media(prefers-reduced-motion:reduce){.dsh-predict .line{animation:none}}',
-      '@container(max-width:390px){.dsh-predict .category{display:none}.dsh-predict .line{width:12px}}',
+      '.dsh-predict:is([data-kind="followup"],[data-kind="echo"]){box-sizing:border-box;width:100%;max-width:720px;margin-inline:auto}',
+      '.dsh-predict[data-kind="followup"]{flex-wrap:wrap;gap:3px 8px;background:linear-gradient(90deg,color-mix(in srgb,#7878d8 9%,transparent),transparent 94%);border-radius:10px;padding-inline:10px;animation:dsh-arrive .2s ease-out}',
+      '.dsh-predict[data-kind="followup"] button.body{flex:1 1 150px;min-width:0}',
+      '.dsh-predict .aside{flex-basis:100%;order:1;padding-inline-start:28px;font-size:12px;overflow-wrap:anywhere}',
+      '.dsh-predict .aside summary{display:list-item;padding-inline:0}',
+      '.dsh-predict .forecast{display:block;font-size:12px;border-inline-start:1px dashed currentColor;padding-inline-start:8px;margin-block:4px}',
+      '@keyframes dsh-arrive{from{opacity:.65;transform:translateY(2px)}to{opacity:1;transform:none}}',
+      '@media(prefers-reduced-motion:reduce){.dsh-predict .line,.dsh-predict[data-kind="followup"]{animation:none}}',
+      '@container(max-width:390px){.dsh-predict:not([data-kind="echo"],[data-kind="followup"]) .category{display:none}.dsh-predict .line{width:12px}}',
     ].join('\n');
+
+    // Only the mounted composer may admit an insertion. Never attach listeners
+    // to DSH's transcript or copy selected text to the prediction service.
+    const editors = new Map();
+    const retired = new Set();
+    function retire(key) {
+      if (!key) return;
+      retired.add(key);
+      if (retired.size > 128) retired.delete(retired.values().next().value);
+    }
+
+    function privateText(text) {
+      return /https?:\/\/|password\s*[:=]|(?:api[_-]?key|token|密钥|密码)\s*[:=：]|bearer\s+\S+|-----BEGIN |[\u0000-\u0008]/i.test(text);
+    }
+
+    function selectedText(props) {
+      try {
+        const text = props.readText?.()?.trim();
+        if (text && text.length <= 80 && !privateText(text) && !/[\r\n]/.test(text)) return text;
+      } catch { /* DSH may have released the selection. */ }
+      return '';
+    }
+
+    function ExplainSelection(props) {
+      const editor = editors.get(props.sessionId);
+      const slot = editor?.current;
+      if (!slot?.idle || !props.readText) return null;
+      const text = selectedText(props);
+      if (!text) return null;
+      const prompt = /[\u3400-\u9fff]/.test(text)
+        ? '请用一个具体的例子解释「' + text + '」。'
+        : 'Could you explain “' + text + '” with a concrete example?';
+      return h('button', { type: 'button', className: 'dsh-explain',
+        style: { font: 'inherit', color: 'inherit', background: 'transparent', border: 0, cursor: 'pointer', padding: '4px 8px' },
+        onPointerDown: e => e.preventDefault(),
+        onClick: () => {
+          const live = editors.get(props.sessionId)?.current;
+          if (!live?.idle || live.rev !== slot.rev || live.cwd !== slot.cwd ||
+              live.actions !== slot.actions || live.turn !== slot.turn || selectedText(props) !== text || live.composing.current) return;
+          const span = capture(live.actions, '', live.rev);
+          if (!span) return;
+          try {
+            if (live.actions.insertText(prompt, span) !== true) return;
+            retire(live.turn);
+            props.clearSelection?.();
+            props.dismiss?.();
+          } catch { /* Leave the native Quote action available. */ }
+        },
+      }, tr('举例解释', 'Explain with an example'));
+    }
+
+    // Read only the latest public exchange. Reasoning, raw tool arguments and
+    // partial text never become suggestion material or leave the renderer.
+    function latestExchange(chat, sessionId, cwd) {
+      const order = chat?.timeline?.turnOrder;
+      if (!Array.isArray(order) || !order.length) return null;
+      const turn = order.at(-1);
+      const boundary = chat.timeline.turns?.get?.(turn);
+      const stream = chat?.legacy;
+      if (!boundary?.start || !Array.isArray(stream?.nodes)) return null;
+      if (!Number.isSafeInteger(boundary.start.seq)) return null;
+      const key = JSON.stringify([sessionId, cwd, turn, boundary.start.seq]);
+      const skip = { key, phase: 'skip' };
+      const nodes = stream.nodes.slice(-64);
+      const i = nodes.findLastIndex(n => n.kind === 'user');
+      const user = nodes[i];
+      const previousEnd = order.length > 1 ? chat.timeline.turns.get(order.at(-2))?.end?.seq : undefined;
+      if (!user?.messageId || user.source?.kind !== 'user' || !Number.isSafeInteger(user.seq) ||
+          (previousEnd != null && user.seq <= previousEnd) || !Array.isArray(user.content) ||
+          !Number.isFinite(user.time) || user.time < instanceStartedAt ||
+          user.content.some(b => b.type !== 'text')) return skip;
+      const request = user.content.map(b => b.text).join(' ').trim();
+      if (!request || request.length > 1800 || privateText(request) ||
+          /^\s*[/!]|直接给我最终|只给(?:结论|答案)|不要追问|不用解释|just the answer|no follow[- ]?ups?/i.test(request)) return skip;
+      const records = nodes.slice(i + 1);
+      if (records.some(n => n.interrupted || ['steering', 'model-retry', 'turn-error', 'turn-max-tokens', 'command'].includes(n.kind))) return skip;
+      const messages = records.filter(n => n.kind === 'assistant' && n.turn === turn);
+      if (boundary.status === 'open') {
+        if (messages.length || stream.runningCalls?.length ||
+            stream.partial?.blocks?.some(b => b.kind === 'tool-call' || (b.kind === 'text' && b.text?.trim()))) return { key, phase: 'responding' };
+        return { key, phase: 'waiting', request, start: boundary.start.time };
+      }
+      const last = messages.at(-1);
+      if (boundary.status !== 'closed' || boundary.end?.data?.reason?.kind !== 'completed' ||
+          !last?.messageId || !Number.isSafeInteger(last.seq) || last.seq <= user.seq || !Array.isArray(last.blocks) ||
+          last.blocks.some(b => b.kind === 'tool-call') || stream.partial || stream.runningCalls?.length) return skip;
+      let answer = '';
+      for (const block of last.blocks) {
+        if (block.kind !== 'text' || typeof block.text !== 'string') continue;
+        answer += block.text.slice(0, 3000 - answer.length);
+        if (answer.length >= 3000) break;
+      }
+      answer = answer.trim();
+      if (!answer || privateText(answer) || !Number.isFinite(boundary.end.time)) return skip;
+      return { key, phase: 'complete', request, answer, end: boundary.end.time };
+    }
+
+    function echoHint({ request, start }) {
+      const parsed = interpret(request);
+      const target = request.match(/(?:^|[\s"'“《])([\w\-\u3400-\u9fff.]{1,48}\.(?:js|ts|py|md|txt|json|csv))(?=$|[\s"'”》，。])/i)?.[1];
+      const read = target && /读取|查看|检查|分析|read|inspect|review/i.test(request) &&
+        !/禁止|不要|无需|不读|不看|不访问|do not|don't|without/i.test(request);
+      const git = /git log|提交历史/i.test(request) && !/禁止|不要|无需|不查|do not|don't|without/i.test(request);
+      if (!parsed.goal || !Number.isFinite(start) || (!read && !git && !parsed.complex)) return null;
+      const label = [parsed.goal, parsed.constraints[0]?.slice(0, 32)].filter(Boolean).join(' · ');
+      const tool = read ? tr('可能读取 ', 'May read ') + target : git ? tr('可能查询提交历史', 'May inspect commit history') : '';
+      return { kind: 'echo', label, tool, until: start + 12000 };
+    }
+
+    function followUp({ request, answer, end }) {
+      const zh = /[\u3400-\u9fff]/.test(request);
+      const local = (cn, en) => zh ? cn : en;
+      const confused = /没(?:听|看)?懂|不理解|听不明白|还是不明白|太抽象|confused|don't understand|too abstract/i.test(request);
+      const term = answer.match(/(?:「|“|《|\*\*|\x60)([\p{L}\d _-]{2,26})(?:」|”|》|\*\*|\x60)/u)?.[1]?.trim();
+      const concept = term || answer.match(/[\p{L}\d_-]{2,18}(?=是指|指的是| refers to| means )/u)?.[0];
+      let prompt, note, anchor;
+      if (concept && !confused && /例如|比如|举例|for (?:example|instance)|such as/i.test(answer)) {
+        anchor = concept;
+        prompt = local('「' + concept + '」的适用边界在哪里？', 'When does “' + concept + '” stop applying?');
+        note = local('可以试着找一个看似相似、结论却不同的反例。', 'Try a counterexample where a similar situation leads to a different outcome.');
+      } else if (confused || concept) {
+        anchor = concept || local('刚才的解释', 'The explanation');
+        prompt = concept ? local('能用生活中的例子解释「' + concept + '」吗？', 'Could you illustrate “' + concept + '” with an everyday example?')
+          : local('能换个比喻，分两步说明吗？', 'Could you use an analogy and explain it in two steps?');
+        note = confused ? local('换一种讲法，从熟悉的场景开始。', 'Start with a familiar situation and work through it slowly.')
+          : local('用一个具体场景检验这个概念的适用范围。', 'Try the concept in a concrete situation to see where it applies.');
+      } else if (/权衡|取舍|优缺点|方案[一二AB]|trade-?offs?|pros and cons/i.test(answer)) {
+        anchor = local('方案取舍', 'Trade-offs');
+        prompt = local('在什么条件下应该换一个方案？', 'When would the other option work better?');
+        note = local('可以比较成本、风险和切换条件。', 'Compare cost, risk and the conditions for switching.');
+      } else if (/修复|回归|根因|异常|regression|root cause|bug fix/i.test(answer)) {
+        anchor = local('验证修复', 'Verification');
+        prompt = local('能给出覆盖这个问题的最小回归用例吗？', 'What minimal regression test would catch this issue?');
+        note = local('先复现原问题，再验证修复结果。', 'Reproduce the original failure and check the fix.');
+      } else if (/风险|局限|边界条件|limitation|risk|edge case/i.test(answer)) {
+        anchor = local('适用边界', 'Limits');
+        prompt = local('最容易忽略的边界情况是什么？', 'Which edge case is easiest to overlook?');
+        note = local('检查前提不成立时会发生什么。', 'Consider what happens when an assumption fails.');
+      }
+      if (!prompt || request.includes(prompt) || answer.includes(prompt)) return null;
+      return { kind: 'followup', label: prompt, insert: prompt, note, anchor, until: end + 90000 };
+    }
 
     function SpeculativeStatus(props = {}) {
       const { sessionId, inputActions } = props;
@@ -392,9 +541,37 @@ window.__ModuleLoader__.load({
       React.useEffect(() => { if (stats) setOverride(null); }, [stats]);
       const ordinary = plainInput(state) && !composing && !pending;
       const published = useDraft(sessionId, ordinary ? text : '', revision, state?.phase);
-      const enabled = !!sessionId && !pending && ordinary && (override ?? stats?.nextIntent?.proactiveHints) === true &&
-        !session?.running && !session?.removed && !session?.promptError && !session?.lastAgentError &&
-        !session?.pendingSubmissions?.length && !session?.subagent && !session?.awaitingFirstTurn;
+      const optedIn = (override ?? stats?.nextIntent?.proactiveHints) === true;
+      const available = !!sessionId && ordinary && optedIn && !session?.removed &&
+        !session?.promptError && !session?.lastAgentError && !session?.pendingSubmissions?.length &&
+        !session?.subagent && !session?.awaitingFirstTurn && !session?.loadingOlder && !session?.openError;
+      const enabled = available && !session?.running;
+      const chat = props.useChat?.(s => optedIn && !text ? s : null);
+      const exchange = latestExchange(chat, sessionId, cwd);
+      const turnKey = exchange?.key;
+      const editor = React.useRef(null);
+      editor.current = { idle: enabled && !text, rev: revision, cwd, turn: turnKey, actions: inputActions, composing: composingNow };
+      React.useEffect(() => {
+        editors.set(sessionId, editor);
+        return () => { if (editors.get(sessionId) === editor) editors.delete(sessionId); };
+      }, [sessionId]);
+      // Keep dismissals through remounts. Do not revive a hint after typing,
+      // switching workspaces, scrolling back, or replaying an interrupted turn.
+      const seen = React.useRef(null);
+      React.useEffect(() => {
+        if (seen.current && (text || !optedIn || session?.loadingOlder || seen.current !== turnKey)) {
+          retire(seen.current);
+          seen.current = null;
+        }
+        if (turnKey && available && !text) seen.current = turnKey;
+      }, [sessionId, turnKey, text, optedIn, available, session?.loadingOlder]);
+      const [quietTurn, setQuietTurn] = React.useState(null);
+      const waiting = available && !text && session?.running && exchange?.phase === 'waiting';
+      React.useEffect(() => {
+        if (!waiting) { setQuietTurn(null); return; }
+        const timeout = setTimeout(() => setQuietTurn(turnKey), 350);
+        return () => clearTimeout(timeout);
+      }, [turnKey, waiting]);
       const data = usePrediction(sessionId, revision, enabled && published, stats, cwd);
 
       React.useEffect(() => {
@@ -429,8 +606,15 @@ window.__ModuleLoader__.load({
       }, [sessionId, revision, state?.phase, text]);
 
       const settled = !text || (stable?.sessionId === sessionId && stable.cwd === cwd && stable.revision === revision && stable.text === text);
-      const choice = enabled && settled ? chooseHint(text, data, delta) : null;
-      const key = JSON.stringify([sessionId, cwd, revision, data?.turnId, choice?.id, choice?.kind, choice?.label]);
+      let choice = enabled && settled ? chooseHint(text, data, delta) : null;
+      if (!text && chat) {
+        const eligible = turnKey && !retired.has(turnKey);
+        if (waiting && quietTurn === turnKey && eligible) choice = echoHint(exchange);
+        else if (enabled && eligible && exchange.phase === 'complete') choice = followUp(exchange) || choice;
+        else choice = null;
+        if (choice?.until && choice.until <= Date.now()) choice = null;
+      }
+      const key = JSON.stringify([sessionId, cwd, revision, turnKey, choice?.kind === 'next' ? data?.turnId : null, choice?.id, choice?.kind, choice?.label]);
       const ignored = hidden?.sessionId === sessionId && (hidden.key === key ||
         (choice?.id && choice.id === hidden.id) || (hidden.until > Date.now() && choice?.kind === hidden.kind));
       const hint = ignored ? null : choice;
@@ -455,6 +639,7 @@ window.__ModuleLoader__.load({
 
       const event = name => { if (hint.id) postSuggestionEvent(sessionId, hint.id, name); };
       const hide = () => {
+        if (!text) retire(turnKey);
         const origin = returnFocus.current;
         returnFocus.current = null;
         if (origin?.sessionId === sessionId && origin.element.isConnected) {
@@ -479,6 +664,7 @@ window.__ModuleLoader__.load({
         event('inserted');
       };
       const labels = {
+        echo: tr('我的理解', 'My reading'), followup: tr('可以追问', 'Follow-up'),
         next: tr('建议', 'Suggestion'), refine: tr('表达建议', 'Refine'), completion: tr('补全', 'Complete'),
         question: tr('待确认', 'Clarify'), attachment: tr('附件建议', 'Attachment'),
         intent: tr('我的理解', 'My reading'), change: tr('目标变化', 'Changed'), status: '',
@@ -501,7 +687,10 @@ window.__ModuleLoader__.load({
           'aria-label': tr('插入 ', 'Insert ') + hint.insert, onClick: accept }, title)
           : hint.details?.length ? h('details', { className: 'body' }, h('summary', null, title),
             hint.details.filter(d => d !== title).map(d => h('div', { key: d }, d)))
-          : h('span', { className: 'body' }, title),
+          : h('span', { className: 'body' }, title,
+            hint.tool ? h('span', { className: 'forecast' }, tr('工具预测 · ', 'Tool forecast · ') + hint.tool) : null),
+        hint.note ? h('details', { className: 'aside', key },
+          h('summary', null, tr('换个角度 · ', 'Explore · ') + hint.anchor), h('div', null, hint.note)) : null,
         actionable && hint.details?.length ? h('details', { className: 'body' },
           h('summary', null, tr('查看约束', 'Constraints')), hint.details.map(d => h('div', { key: d }, d))) : null,
         h('button', { type: 'button', 'aria-label': tr('关闭建议', 'Dismiss suggestion'),
@@ -723,7 +912,7 @@ window.__ModuleLoader__.load({
         h('style', null, '.spec-row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;line-height:1.55}.spec-row input{accent-color:#5364cc;min-height:18px;min-width:18px}.spec-row small{display:block;font-size:12px;color:var(--dsw-alias-label-secondary,inherit)}'),
         h('label', { className: 'spec-row' },
           h('span', null, h('strong', null, tr('输入补全与下一步建议', 'Completions and next-step hints')),
-            h('small', null, tr('仅在本地预测。采用后可编辑，需手动发送。', 'Local suggestions stay editable until you send.'))),
+            h('small', null, tr('本地显示目标、工具预测和追问。采用后可编辑，需手动发送。', 'Local goals, tool forecasts and follow-ups. Edit before sending.'))),
           h('input', { type: 'checkbox', checked: proactiveHints, onChange: e => setProactiveHints(e.target.checked) })),
         h('label', { className: 'spec-row' },
           h('span', null, tr('从建议反馈中学习', 'Learn from suggestions'),
@@ -1035,6 +1224,11 @@ window.__ModuleLoader__.load({
             SpeculativeStatus,
           ),
         );
+        // Optional child slot contributed by the native Quote plugin.
+        try {
+          ctx.slots.inject('conversation.chat.selection-actions', () =>
+            ctx.slots.register({ name: 'conversation.chat.selection-actions', id: 'dsh-speculative-example', order: 80 }, ExplainSelection));
+        } catch { /* Quote is optional. Keep the composer and dashboard available. */ }
         ctx.slots.inject('plugins.tab', () =>
           ctx.slots.register(
             {

@@ -9,6 +9,7 @@
 - 核查时的插件基线为 V1.2.0，[当前插件](../package.json) 声明的 DSH 范围是 `^0.3.0-rc.2`。本次核查以本机 Desktop 自带的 `@deepseek-ai/dsh@0.3.0-rc.5` 为准。包路径相对于桌面安装目录的 `resources/app/dsh/node_modules/@deepseek-ai/`。下文行号指安装包所带 TypeScript 源码。
 - 本次查阅了接口声明、注册和调用位置，并交叉检查了主要客户端符号是否出现在对应 `lib/client.js` 中。**源码存在不等于某个 profile 已装配该服务**。没有启动用户会话、发送消息、调用模型或改动宿主。没有验证 rc.2、其他版本或所有平台。
 - 本机另一个 DSH 源码仓库的提交 `47f943859b` 对应 CLI `0.1.0-rc.5`。其设置页使用 `settings.plugins.tab`，轮末为 chain。当前桌面包使用 `plugins.tab`，轮末为 list。不要据旧源码更名或照搬选择器。
+- **V1.4 实测**使用 `conversation.input.dock` 的 `useChat`，以 `timeline` 边界和 `legacy` 中可见消息区分等待、流式回复和完成。仅 `completed` 且有正式消息 ID 的结果参与追问。选区入口通过可选的 `conversation.chat.selection-actions` 追加，保留原生引用。测试范围见[实施路线](ROADMAP.md)。
 - **V1.3 实测**见[实施路线](ROADMAP.md)。以下历史记录沿用 [V1.2 隔离浏览器记录](../research/v1.2-ui-verification.json) 中的输入、建议展示、点击写入可编辑草稿且未发送等行为。该记录未覆盖本次提出的新交互。
 
 ## 输入与设置

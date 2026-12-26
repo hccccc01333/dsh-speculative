@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.4.0 — Predictive Conversation (unreleased)
+
+- Show a temporary interpretation of the user's goal and a separate tool forecast during a quiet wait.
+- Offer one answer-aware follow-up with an expandable note and support for requests for simpler explanations.
+- Add an optional example action beside native Quote. Keep the user in control of editing and sending.
+- Respect reduced motion and suppress stale, interrupted and retried suggestions. Extra answer generation remains off.
+
 ## 1.3.1 — Installed package startup (2026-12-26)
 
 - Ship generated JavaScript for host modules so DSH can load the plugin under `node_modules` without TypeScript support or install scripts.

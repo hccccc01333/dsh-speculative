@@ -99,6 +99,10 @@ dsh plugin --profile my-profile remove '@local/dsh-speculative'
 
 Uninstalling does not automatically delete optional `.state` data files; remove them manually if desired. See [FAQ](docs/FAQ.md) for troubleshooting.
 
+## 1.4.0 development preview · Predictive Conversation
+
+With **Completions and next-step hints** enabled, a short goal and a possible tool action may appear while DSH is waiting. They disappear when the response starts. A completed reply can offer one editable follow-up. Expand **Explore** for another angle, or select a short phrase and use **Explain with an example** alongside the native Quote action. No extra model calls are made. These additions are not part of the published 1.3.1 release.
+
 ## 1.3.0 · Predictive Input
 
 In **Plugins → Speculative**, enable **Completions and next-step hints** and save. An empty composer may show one unsent next question. While typing, you can accept a short suffix, refine the request or review a clarification. Every insertion is editable and undoable. You send the message yourself.

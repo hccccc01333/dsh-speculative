@@ -42,9 +42,10 @@ test('client module uses one input dock for both drafts and suggestions', () => 
 
   assert.deepEqual(injectedSlots, [
     'conversation.input.dock',
+    'conversation.chat.selection-actions',
     'plugins.tab',
   ]);
-  assert.equal(registrations.length, 2);
+  assert.equal(registrations.length, 3);
 
   const status = registrations.find(({ options }) => options.id === 'dsh-speculative-predictive');
   assert.ok(status);
@@ -199,7 +200,7 @@ function composer(t, { enabled = true, placeholder = true } = {}) {
     for (let pass = 0; pass < 20; pass++) {
       cursor = 0; effects = []; dirty = false;
       tree = bindings.get('conversation.input.dock').component({
-        sessionId: fixture.id, useInput: select => select(input), useSession: select => select(session),
+        sessionId: fixture.id, useChat: select => select(fixture.chat), useInput: select => select(input), useSession: select => select(session),
         inputActions: fixture.actions, useSessionStatus: select => select(new Map([[fixture.id, { pendingInteraction: fixture.pending }]])),
         useSessions: select => select({ byId: { [fixture.id]: { cwd: fixture.cwd } } }),
       });
@@ -468,4 +469,216 @@ test('a suggestion disappears on the next keystroke and on opt-out without chang
   assert.equal(await c.render(5001), null);
   assert.equal(c.input.draft, '请用一个生活中');
   assert.equal(c.insertions.length, 0);
+});
+
+function exchange(c, { request = '请分析 sample.txt 的结构，保留原有功能', answer = '「认知负荷」是工作记忆承担的负担。',
+  turn = 1, reason = 'completed', at = Date.now() } = {}) {
+  const start = { seq: turn * 10, time: at };
+  const end = reason ? { data: { reason: { kind: reason } }, time: at } : undefined;
+  const user = { kind: 'user', seq: start.seq + 1, messageId: 'u' + turn, time: at, source: { kind: 'user' },
+    content: [{ type: 'text', text: request }] };
+  const nodes = [user];
+  if (reason) nodes.push({ kind: 'assistant', messageId: 'a' + turn, turn, seq: start.seq + 2,
+    blocks: [{ kind: 'reasoning', text: 'PRIVATE_REASONING' }, { kind: 'text', text: answer }] });
+  c.session.running = !reason;
+  c.chat = {
+    timeline: { turnOrder: [turn], turns: new Map([[turn, { turn, start, end, status: reason ? 'closed' : 'open' }]]) },
+    legacy: { nodes, partial: null, runningCalls: [] },
+  };
+  return c.chat.legacy;
+}
+
+test('a quiet wait shows one goal and a forecast, never a tool result or reasoning', async t => {
+  const c = composer(t);
+  const stream = exchange(c, { reason: null });
+  await c.render();
+  assert.equal(await c.render(349), null);
+  const echo = await c.render(1);
+  assert.equal(c.hint(), 'echo');
+  assert.match(JSON.stringify(echo), /Tool forecast.*sample\.txt/);
+  assert.doesNotMatch(JSON.stringify(echo), /Prepared|Preparing/);
+  assert.equal(c.button(), undefined);
+  stream.partial = { blocks: [{ kind: 'reasoning', text: 'PRIVATE_REASONING' }] };
+  assert.doesNotMatch(JSON.stringify(await c.render()), /PRIVATE_REASONING/);
+  stream.partial.blocks.push({ kind: 'text', text: 'First visible token' });
+  assert.equal(await c.render(), null);
+  assert.equal(c.insertions.length, 0);
+  assert.deepEqual(c.events, []);
+});
+
+test('native tools, retries, permissions and direct answers take priority over an echo', async t => {
+  const c = composer(t);
+  const stream = exchange(c, { reason: null });
+  await c.render();
+  stream.runningCalls = [{ name: 'read' }];
+  assert.equal(await c.render(500), null);
+  stream.runningCalls = [];
+  stream.nodes.push({ kind: 'model-retry' });
+  assert.equal(await c.render(500), null);
+  exchange(c, { turn: 2, reason: null, request: '请直接给我最终方案，不要修改文件' });
+  assert.equal(await c.render(500), null);
+  exchange(c, { turn: 3, reason: null, request: '检查 sample.txt，禁止读取文件' });
+  const echo = await c.render(500);
+  assert.equal(c.hint(), 'echo');
+  assert.doesNotMatch(JSON.stringify(echo), /Tool forecast/);
+  c.pending = true;
+  assert.equal(await c.render(), null);
+});
+
+test('only one grounded follow-up, with an optional note and editable insertion', async t => {
+  const c = composer(t);
+  suggest(c);
+  exchange(c);
+  const tree = await c.render();
+  assert.equal(c.hint(), 'followup');
+  assert.match(c.button().children[0], /认知负荷/);
+  assert.equal(tree.children.filter(n => n?.type === 'details').length, 1);
+  assert.equal(c.placeholder(), undefined);
+  assert.doesNotMatch(JSON.stringify(tree), /PRIVATE_REASONING|检查相关测试/);
+  const accept = c.button().props.onClick;
+  accept(); accept();
+  assert.equal(c.insertions.length, 1);
+  assert.match(c.input.draft, /认知负荷/);
+  assert.deepEqual(c.events, []);
+  assert.ok(c.posts.every(p => !p.text.includes('认知负荷')));
+});
+
+test('partial, interrupted, historic, secret or retried messages cannot revive an earlier question', async t => {
+  const c = composer(t);
+  suggest(c);
+  for (const reason of ['error', 'blocked', 'aborted', 'interrupted', 'max-tokens']) {
+    exchange(c, { reason });
+    assert.equal(await c.render(), null, reason);
+  }
+  for (const mutate of [
+    stream => { stream.nodes.pop(); },
+    stream => { stream.nodes.at(-1).interrupted = true; },
+    stream => { delete stream.nodes.at(-1).messageId; },
+    stream => { stream.nodes.at(-1).blocks.pop(); },
+    stream => { stream.nodes.push({ kind: 'model-retry' }); },
+    stream => { stream.nodes[0].time -= 5000; },
+    stream => { stream.nodes[0].source.kind = 'automation'; },
+    stream => { stream.nodes[0].content[0].text = 'token=private'; },
+    stream => { stream.nodes.at(-1).blocks[1].text = 'API_KEY=secret'; },
+  ]) {
+    mutate(exchange(c));
+    assert.equal(await c.render(), null);
+  }
+});
+
+test('dismissal, changing turns, draft edits and scrolling history revoke old actions', async t => {
+  const c = composer(t);
+  exchange(c);
+  await c.render();
+  const old = c.button().props.onClick;
+  c.dismiss();
+  assert.equal(await c.render(5000), null);
+  exchange(c, { turn: 2, answer: '两种方案各有取舍。' });
+  await c.render(5001);
+  old();
+  assert.equal(c.insertions.length, 0);
+  assert.match(c.button().children[0], /换一个方案/);
+  await c.type('新问题');
+  assert.equal(await c.type(''), null);
+  exchange(c, { turn: 3 });
+  await c.render();
+  c.session.loadingOlder = true;
+  assert.equal(await c.render(), null);
+  c.session.loadingOlder = false;
+  assert.equal(await c.render(), null);
+});
+
+test('difficulty cues offer a simpler explanation and avoid repeating an existing example', async t => {
+  const c = composer(t);
+  exchange(c, { request: '我还是没听懂', answer: '以下是一个更简短的说明。' });
+  await c.render();
+  assert.match(c.button().children[0], /比喻/);
+  exchange(c, { turn: 2, answer: '「认知负荷」是工作记忆承担的负担。比如同时看几份表格。' });
+  await c.render();
+  assert.match(c.button().children[0], /认知负荷.*边界/);
+  assert.equal(await c.render(90001), null);
+});
+
+test('native quote extension rechecks the selected text and editor before inserting', async t => {
+  const c = composer(t);
+  exchange(c);
+  await c.render();
+  let text = '工作记忆', cleared = 0;
+  const props = { sessionId: c.id, readText: () => text, clearSelection: () => cleared++, dismiss() {} };
+  const action = () => c.bindings.get('conversation.chat.selection-actions').component(props);
+  const stale = action();
+  text = '其他选区';
+  stale.props.onClick();
+  assert.equal(c.insertions.length, 0);
+  text = 'token=secret';
+  assert.equal(action(), null);
+  text = '工作记忆';
+  const active = action();
+  await c.type('已有草稿');
+  active.props.onClick();
+  assert.equal(c.insertions.length, 0);
+  assert.equal(action(), null);
+  await c.type('');
+  action().props.onClick();
+  assert.equal(cleared, 1);
+  assert.equal(c.insertions.length, 1);
+  assert.match(c.input.draft, /工作记忆/);
+});
+
+test('turn hints and native selection extensions are silent by default', async t => {
+  const c = composer(t, { enabled: false });
+  exchange(c);
+  assert.equal(await c.render(), null);
+  const action = c.bindings.get('conversation.chat.selection-actions').component;
+  assert.equal(action({ sessionId: c.id, readText: () => 'example' }), null);
+  exchange(c, { turn: 2, reason: null });
+  assert.equal(await c.render(600), null);
+});
+
+test('older loaded prompts are never attributed to a later turn without a user message', async t => {
+  const c = composer(t);
+  const stream = exchange(c, { turn: 2, reason: null });
+  stream.nodes[0].seq = 11;
+  c.chat.timeline.turnOrder.unshift(1);
+  c.chat.timeline.turns.set(1, { end: { seq: 17 } });
+  await c.render();
+  assert.equal(await c.render(800), null);
+});
+
+test('the optional Quote surface can be absent without affecting input or dashboard', () => {
+  const installed = [];
+  captured.factory(() => ({ createElement() {} })).apply({ slots: {
+    inject(name, fn) {
+      if (name === 'conversation.chat.selection-actions') throw new Error('Quote is not installed');
+      fn();
+    },
+    register({ name }) { installed.push(name); },
+  } });
+  assert.deepEqual(installed, ['conversation.input.dock', 'plugins.tab']);
+});
+
+test('short waits stay quiet and forecasts expire without generating any draft', async t => {
+  const c = composer(t);
+  exchange(c, { request: '查看提交历史和 git log', reason: null });
+  await c.render();
+  assert.equal(await c.render(300), null);
+  assert.match(JSON.stringify(await c.render(60)), /commit history/);
+  assert.equal(await c.render(12000), null);
+  assert.equal(c.insertions.length, 0);
+  assert.ok(c.posts.every(post => post.text === ''));
+});
+
+test('a new answer or changed caret cannot be overwritten by a stale follow-up', async t => {
+  const c = composer(t);
+  exchange(c, { answer: 'The root cause was a regression.', request: 'What broke?' });
+  await c.render();
+  const stale = c.button().props.onClick;
+  assert.match(c.button().children[0], /regression test/);
+  exchange(c, { turn: 2, answer: 'There are risks and limitations.', request: 'Can I use this?' });
+  await c.render();
+  stale();
+  assert.match(c.button().children[0], /edge case/);
+  c.rev = 10;
+  c.button().props.onClick();
+  assert.deepEqual(c.insertions, []);
 });
