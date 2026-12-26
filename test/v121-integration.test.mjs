@@ -713,3 +713,33 @@ test('local learning, off and shadow modes suppress workflow capture', async t =
     });
   }
 });
+
+test('repeated interruptions keep one full adopted goal, including constraints, until the retry succeeds', async t => {
+  const h = harness(t);
+  const submit = memoryTurns(h);
+  const goal = '请总结这份文档，保留原始标题';
+  const first = await submit(goal);
+  const kept = await h.fetch('canvas', { revision: first.revision, memory: {
+    token: first.memory.token, action: 'keep', id: first.branches[2].id,
+  } });
+  const original = kept.memory.inbox[0].text;
+  assert.ok(original.startsWith(goal + '\n'));
+  const interrupted = await submit(original, 'aborted');
+  assert.deepEqual(interrupted.memory.inbox.map(row => [row.kind, row.text]), [['resume', original]]);
+  const prefix = '请重新核对当前材料，继续未完成的任务：\n';
+  for (const intro of [prefix, 'Recheck current materials and resume:\n']) {
+    const again = await submit(intro + original, 'aborted');
+    assert.deepEqual(again.memory.inbox.map(row => row.text), [original]);
+  }
+  assert.equal((await submit(prefix + original)).memory.inbox.length, 0);
+});
+
+test('a short recognized action updates the active goal and opens recovery even on the first turn', async t => {
+  const submit = memoryTurns(harness(t));
+  const first = await submit('总结', 'aborted');
+  assert.equal(first.goal, '总结');
+  assert.equal(first.memory.inbox[0].text, '总结');
+  const next = await submit('举例');
+  assert.equal(next.goal, '举例');
+  assert.equal((await submit('好的')).goal, '举例');
+});

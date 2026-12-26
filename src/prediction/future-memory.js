@@ -24,7 +24,7 @@ const makeFlow = /^(?:以后都(?:按照|按|用)这个流程来?|以后都这�
 const ttl = 30 * 60 * 1000;
 const label = (id, zh) => actions.find(row => row[0] === id)?.[zh ? 2 : 3];
 
-function classify(text) {
+export function classifyAction(text) {
   if (/不要|不必|不用|无需|禁止|先别|取消|别再|do not|don't|instead of/i.test(text)) return;
   return actions.find(row => row[1].test(text))?.[0];
 }
@@ -88,9 +88,9 @@ export class FutureMemory {
   }
 
   // Directory resolution must never block the host's admission or completion hooks.
-  begin(id, turn, scope, text, reward) {
+  begin(id, turn, scope, text, reward, choice = text) {
     const previous = this.#pending.get(id);
-    const item = { turn, text, reward, expires: Date.now() + ttl, failed: previous?.turn === turn, tools: [] };
+    const item = { turn, text, choice, reward, expires: Date.now() + ttl, failed: previous?.turn === turn, tools: [] };
     this.#bounded(this.#pending, id, item);
     Promise.resolve(scope).then(value => {
       if (this.#pending.get(id) !== item) return;
@@ -124,19 +124,23 @@ export class FutureMemory {
     const s = this.#live(id);
     if (!s || s.scope !== item.scope) return;
     s.token = randomUUID();
-    const safe = item.text && !sensitive.test(item.text) && !/^[/!]/.test(item.text);
+    // An adopted direction may omit its parent goal for classification only.
+    // Match a resume wrapper only when the entire remaining request is known.
+    const unwrapped = item.text.replace(/^(?:请重新核对当前材料，继续未完成的任务：|Recheck current materials and resume:|继续任务|继续上次的任务)\r?\n/, '');
+    const task = unwrapped !== item.text && s.inbox.some(row => row.text === unwrapped) ? unwrapped : item.text;
+    const safe = task && !sensitive.test(task) && !/^[/!]/.test(task);
     const success = item.end === 'completed' && !item.failed;
     if (safe && success) item.reward?.();
     if (s.requested && success) { s.next = undefined; return; }
     if (safe) s.zh = /[\u3400-\u9fff]/.test(item.text);
-    const kind = safe && success ? classify(item.text) : null;
+    const kind = safe && success ? classifyAction(item.choice) : null;
     s.trace.push(kind || null);
     if (s.trace.length > 24) s.trace.shift();
-    if (safe && !success && item.text.length <= 320) {
-      this.#keep(s, 'resume', item.text, item.tools);
+    if (safe && !success && task.length <= 320) {
+      this.#keep(s, 'resume', task, item.tools);
     }
     if (success && safe) {
-      s.inbox = s.inbox.filter(row => row.text !== item.text && !item.text.endsWith('\n' + row.text));
+      s.inbox = s.inbox.filter(row => row.text !== task);
     }
     s.next = transitions(s.trace);
     const repeat = repeated(s.trace);

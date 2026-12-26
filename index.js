@@ -30,7 +30,7 @@ import { createIdlePreparer } from './src/interaction/idle-preparer.runtime.js';
 import { IntentMemoryStore } from './src/prediction/intent-memory.runtime.js';
 import { SessionPredictionStore } from './src/prediction/session-predictions.runtime.js';
 import { SuggestionFeedbackTracker } from './src/interaction/suggestion-feedback.runtime.js';
-import { FutureMemory } from './src/prediction/future-memory.js';
+import { FutureMemory, classifyAction } from './src/prediction/future-memory.js';
 import { WorkflowLibrary } from './src/prediction/workflow-library.js';
 import { CognitiveGuide } from './src/prediction/cognitive.js';
 import { FutureCanvas, matchesDirection } from './src/planning/future-canvas.js';
@@ -381,8 +381,9 @@ export function apply(ctx, rawConfig) {
       if (guidanceEnabled()) confirmGuidance(id, agent, text);
       // A short acknowledgement can resolve a prediction without replacing
       // the confirmed goal or teaching a new preference.
-      if (text.length >= 4) intentMemory.confirmSubmission(id, text);
-      if (config.nextIntentMode !== 'off' && (text.length >= 4 || canvas.token(id))) {
+      const concrete = text.length >= 4 || !!classifyAction(text);
+      if (concrete) intentMemory.confirmSubmission(id, text);
+      if (config.nextIntentMode !== 'off' && (concrete || canvas.token(id))) {
         const snapshot = intentMemory.snapshot(id);
         if (snapshot) canvas.confirm(id, snapshot, intentMemory.predict(id), intentEngine.plans(id), undefined, text);
       }
@@ -391,9 +392,9 @@ export function apply(ctx, rawConfig) {
       const scope = workingDirectory.ensure(agent, AbortSignal.timeout(config.prefetchTimeoutMs))
         .then(cwd => sha256Text(path.resolve(cwd)));
       const generation = canvas.generation(id);
-      future.begin(id, turn, scope, choice || text, () => {
+      future.begin(id, turn, scope, text, () => {
         if (accept?.()) canvas.markLearned(id, generation);
-      });
+      }, choice || text);
     }
     if (drafts?.get(id)?.text.trim() === text) {
       draftPreviewMemory.clear(id);

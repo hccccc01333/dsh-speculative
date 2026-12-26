@@ -54,6 +54,9 @@ export class WorkflowLibrary {
     this.#clearing = true;
     return this.#queue(async () => {
       const db = await this.#open();
+      // Keep reads and saves suspended until a previously opened store
+      // acknowledges the clear. A session-only host has nothing to erase.
+      if (!db && this.#handle) throw new Error('Workflow storage unavailable');
       if (db && Object.keys(db.global.get()).length) await db.global.set({});
       this.#clearing = false;
     });

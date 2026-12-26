@@ -182,3 +182,26 @@ test('unresolved, interrupted and sensitive history cannot fabricate a successfu
   assert.equal(view().recent, undefined);
   assert.ok(!JSON.stringify(view()).includes('abcdef'));
 });
+
+test('a coincidental suffix of an unrelated successful request does not close an interruption', async () => {
+  const { submit, view } = session();
+  await submit('总结第一章', 'aborted');
+  await submit('帮我翻译下面这句中文\n总结第一章');
+  assert.equal(view().inbox.length, 1);
+  await submit('总结第一章');
+  assert.equal(view().inbox.length, 0);
+});
+
+test('a temporary storage outage cannot report a successful clear then resurface a workflow', async () => {
+  let stored = { [scope]: pair };
+  const host = { open: async () => ({ global: { get: () => stored, set: async value => { stored = value; } } }) };
+  let live = host;
+  const lib = new WorkflowLibrary(() => live);
+  assert.deepEqual((await lib.read(scope)).saved, pair);
+  live = undefined;
+  await assert.rejects(lib.clear());
+  live = host;
+  assert.equal((await lib.read(scope)).saved, undefined);
+  await lib.clear();
+  assert.deepEqual(stored, {});
+});
