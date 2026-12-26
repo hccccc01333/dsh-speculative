@@ -16,7 +16,7 @@
 
 <p align="center">
   <a href="https://github.com/hccccc01333/dsh-speculative/releases/tag/v1.2.1"><img alt="GitHub Release" src="https://img.shields.io/github/v/release/hccccc01333/dsh-speculative?style=flat-square&amp;logo=github&amp;logoColor=white&amp;color=2f6fed"></a>
-  <img alt="Tests" src="https://img.shields.io/badge/tests-198%20passed-2eaa72?style=flat-square&amp;logo=githubactions&amp;logoColor=white">
+  <img alt="Tests" src="https://img.shields.io/badge/tests-215%20passed-2eaa72?style=flat-square&amp;logo=githubactions&amp;logoColor=white">
   <img alt="DSH" src="https://img.shields.io/badge/DSH-0.3.0--rc.2%2B-2f6fed?style=flat-square">
   <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/github/license/hccccc01333/dsh-speculative?style=flat-square&amp;logo=opensourceinitiative&amp;logoColor=white&amp;color=2eaa72"></a>
 </p>
@@ -172,10 +172,10 @@ All optional. Full list and defaults live in `readConfig` in [`index.js`](index.
 
 Read the full [Privacy Notice](docs/PRIVACY.md).
 
-## Verification for the published 1.2.1 release
+## Verification for the 1.3.0 release candidate
 
-- All **198 tests** passed on Windows and Ubuntu with Node 22 and 24. [CI results](research/ci-evidence.json)
-- All 19 [release checks](research/release-evidence.json) passed.
+- All **215 tests** passed on Windows and Ubuntu with Node 22 and 24. [CI results](research/ci-evidence.json)
+- The [release report](research/release-evidence.json) checks the tested commit against the CI and product evidence.
 - In an isolated DSH 0.3.0-rc.5 Web profile, we used Edge and a scripted local model to verify installation, enablement, disablement, removal, editable suggestions, read reuse and fallback after file changes. [Acceptance scope](research/product-release-evidence.json)
 
 ## Known limits

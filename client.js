@@ -173,6 +173,18 @@ window.__ModuleLoader__.load({
       'Please summarize the key points', 'and add regression tests', 'without changing the public API',
     ];
 
+    function attachmentName(text) {
+      if (!/附件|上传|附上|attach|upload|总结|分析|对比|提取|阅读|summarize|compare/i.test(text) ||
+          /(?:不需要|不用|不要|无需|禁止|别|不)(?:再)?(?:上传|附上|附件)|(?:do not|don['’]t|without)\s+(?:upload|attach)/i.test(text)) return '';
+      // Strip only an introductory request. Verbs inside filenames are data.
+      const rest = text.replace(/^(?:请)?(?:帮我)?(?:上传|附上|总结|分析|对比|提取|阅读)(?:一下)?(?:附件)?|^附件/u, '');
+      const quoted = rest.match(/["'“《「]([^"'\r\n“”《》「」]{1,240})["'”》」]/u);
+      const candidate = quoted ? quoted[1].split(/[\\/]/).pop() :
+        rest.match(/(?:^|[\/\\\s:：，,])([^\s\/\\<>:"'“”《》,，。]{1,64}\.[a-z]{2,5})(?=$|[\s,，。！？?!]|[\u4e00-\u9fa5])/i)?.[1];
+      return candidate && candidate.length <= 70 && /\.(?:pdf|docx?|xlsx?|csv|pptx?|png|jpe?g|txt|md|js|ts|py)$/i.test(candidate)
+        ? candidate : '';
+    }
+
     function draftHint(text, context, delta) {
       const say = (cn, en) => /[\u3400-\u9fff]/u.test(text) ? cn : en;
       const intent = interpret(text);
@@ -193,9 +205,8 @@ window.__ModuleLoader__.load({
         return make('question', say('修改要求有冲突。需要直接改动文件吗？', 'The editing instructions conflict. Should files be changed?'));
       if (/^(帮我|请|请帮我)?(优化|改进|分析|修改)(一下)?(这个|它)?[。？]?$/u.test(clean))
         return make('question', '想处理哪个对象，期望得到什么结果？');
-      const file = clean.replace(/(?:附件|上传|附上|总结|分析|对比|提取|阅读)(?:一下)?/g, ' ').match(/(?:^|[\/\\\s"'“《:：])([^\s\/\\<>:"'“”《》,，。]{1,64}\.(?:pdf|docx?|xlsx?|csv|pptx?|png|jpe?g|txt|md|js|ts|py))(?=$|[\s"'”》，。]|[\u4e00-\u9fa5])/i);
-      if (file && /附件|上传|附上|attach|upload|总结|分析|对比|提取|阅读|summarize|compare/i.test(clean) && !/不要上传|无需附件|do not upload/i.test(clean))
-        return make('attachment', say('可用附件按钮选择 ', 'Use Attach to select ') + file[1]);
+      const file = attachmentName(clean);
+      if (file) return make('attachment', say('可用附件按钮选择 ', 'Use Attach to select ') + file);
 
       let best = '';
       let length = 0;

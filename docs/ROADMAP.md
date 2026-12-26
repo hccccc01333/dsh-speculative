@@ -1,6 +1,6 @@
 # DSH Speculative 实施路线
 
-从 V1.2.0 起步，先解决「准备状态能否相信」，再解决「何时值得提示」，最后扩展到会话协作和长期学习。V1.2.1 已通过[发布验收](../research/release-evidence.json)。V1.3 已在工作区实现，V1.4 及以后仍为计划。实际版本以 [package.json](../package.json) 和发布记录为准。
+从 V1.2.0 起步，先解决「准备状态能否相信」，再解决「何时值得提示」，最后扩展到会话协作和长期学习。V1.2.1 已通过[发布验收](https://github.com/hccccc01333/dsh-speculative/blob/v1.2.1/research/release-evidence.json)。V1.3 已进入候选版验收，V1.4 及以后仍为计划。实际版本以 [package.json](../package.json) 和发布记录为准。
 
 [产品设计](FUTURE_UI.md) · [DSH 扩展点核查](DSH_EXTENSIONS.md) · [产品工程原则](../AGENTS.md)
 
@@ -40,7 +40,7 @@ node --permission --allow-fs-read=* --test --test-isolation=none test/v121-prepa
 
 ## 第二阶段 · V1.3 Predictive Input
 
-当前工作区为 **1.3.0 开发版**。在插件页的 Speculative 标签打开「输入补全与下一步建议」并保存。默认关闭，切换准备模式不会替用户打开。未配置持久化时，设置仅本次运行有效。
+当前版本为 **1.3.0 候选版**。在插件页的 Speculative 标签打开「输入补全与下一步建议」并保存。默认关闭，切换准备模式不会替用户打开。未配置持久化时，设置仅本次运行有效。
 
 | 能力 | 实现与可复验行为 |
 | --- | --- |
@@ -55,7 +55,7 @@ node --permission --allow-fs-read=* --test --test-isolation=none test/v121-prepa
 
 客户端单一入口为 [conversation.input.dock](../client.js)，使用宿主的 captureInsertion 和 insertText。没有安全行内装饰与键盘仲裁接口时，显示邻近后缀，保留原生 Tab。提交尝试可以准备事务，只有宿主领取用户消息后才确认意图。已插入的建议如被全部改写，不据此推断采用。
 
-[客户端回归](../test/client.test.mjs)和[宿主集成回归](../test/v121-integration.test.mjs)覆盖以上交互。Windows 隔离 DSH Web 0.3.0-rc.5 实测包括占位、鼠标与键盘接受、撤销、编辑后发送、工作区文件读取、深浅主题和 420 像素窄屏。输入法组合通过浏览器模拟。发送失败和跨工作区迟到响应使用自动化测试。宿主使用本地脚本模型，未验证付费模型性能。发布检查须单独为 1.3.0 收集证据。
+[客户端回归](../test/client.test.mjs)和[宿主集成回归](../test/v121-integration.test.mjs)覆盖以上交互。Windows 隔离 DSH Web 0.3.0-rc.5 实测包括占位、鼠标与键盘接受、撤销、编辑后发送、工作区文件读取、深浅主题和 420 像素窄屏。输入法组合通过浏览器模拟。发送失败和跨工作区迟到响应使用自动化测试。宿主使用本地脚本模型，未验证付费模型性能。详见[实机验收记录](../research/product-release-evidence.json)和[发布检查](../research/release-evidence.json)。
 
 ## 第三阶段 · V1.4 至 V2.0
 

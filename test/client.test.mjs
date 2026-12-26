@@ -384,6 +384,28 @@ test('one actionable refinement for learning, fiction, office work and coding, n
   assert.equal(await c.type('你好，今天好吗？'), null);
 });
 
+test('attachment hints preserve the named file and respect explicit refusal', async t => {
+  const c = composer(t);
+  await c.render();
+  for (const [text, name] of [
+    ['请总结附件 年度分析报告.pdf', '年度分析报告.pdf'],
+    ['请分析附件 “2026 年度分析报告.pdf”', '2026 年度分析报告.pdf'],
+    ['请上传附件销售分析.xlsx', '销售分析.xlsx'],
+    ['Summarize "annual report.pdf"', 'annual report.pdf'],
+    ['请分析 docs/总结.md', '总结.md'],
+  ]) {
+    const tree = await c.type(text);
+    assert.equal(c.hint(), 'attachment');
+    assert.ok(JSON.stringify(tree).includes(name), text);
+    assert.equal(c.button(), undefined);
+  }
+  for (const text of ['请分析 report.pdf，不用上传', '不上传附件 report.pdf', '不需要上传附件 sales.csv',
+    "Don't upload report.pdf", 'Summarize report.pdf without uploading']) {
+    await c.type(text);
+    assert.notEqual(c.hint(), 'attachment', text);
+  }
+});
+
 test('complex goals expose constraints and meaningful changes without inventing task cancellation', async t => {
   const c = composer(t);
   await c.render();
