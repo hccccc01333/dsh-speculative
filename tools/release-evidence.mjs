@@ -34,12 +34,22 @@ export async function evaluateReleaseEvidence({ root = process.cwd(), runTests =
 
   add('final-version-1.2.1', pkg.version === '1.2.1', `version=${pkg.version}`);
   if (runTests) {
-    const r = spawnSync(process.execPath, ['--test', '--test-reporter=spec', 'test/*.test.mjs'], { cwd: root, encoding: 'utf8', timeout: 180000 });
+    // Bound simultaneous test processes on workstations. The default CI suite
+    // still exercises Node's normal parallelism and all files run in both.
+    const r = spawnSync(process.execPath, ['--test', '--test-concurrency=4', '--test-reporter=spec', 'test/*.test.mjs'],
+      { cwd: root, encoding: 'utf8', timeout: 180000, maxBuffer: 8 * 1024 * 1024, windowsHide: true });
     const out = `${r.stdout ?? ''}\n${r.stderr ?? ''}`;
     const pass = Number((out.match(/ℹ pass (\d+)/) ?? [])[1] ?? 0);
     const fail = Number((out.match(/ℹ fail (\d+)/) ?? [])[1] ?? 1);
     const tests = Number(out.match(/ℹ tests (\d+)/)?.[1] ?? 0);
-    add('local-test-suite', r.status === 0 && tests === pass && pass > 0 && fail === 0, `tests=${tests} pass=${pass} fail=${fail}`);
+    const green = r.status === 0 && tests === pass && pass > 0 && fail === 0;
+    if (!green) {
+      // Keep the full diagnostic output local. The published report only
+      // contains test counts and relative source locations.
+      console.error(r.error?.message ?? `Test runner exited with ${r.status ?? r.signal}`, out);
+    }
+    const failedAt = [...out.matchAll(/test at (test[\\/][\w.-]+\.test\.mjs:\d+:\d+)/g)].map(m => m[1]);
+    add('local-test-suite', green, [`tests=${tests} pass=${pass} fail=${fail}`, ...failedAt].join(' '));
   } else add('local-test-suite', false, 'not run in library mode');
 
   const ci = readJson(path.join(root, 'research/ci-evidence.json'));
