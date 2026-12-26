@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.3.1 — Installed package startup (unreleased)
+## 1.3.1 — Installed package startup (2026-12-26)
 
 - Ship generated JavaScript for host modules so DSH can load the plugin under `node_modules` without TypeScript support or install scripts.
 - Test a physical installation and check that generated modules stay in sync with their sources.
