@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.6.0 — Cognitive Augmentation (unreleased)
+
+- Offer one optional, editable check for missing requirements, relevant capabilities, task steps, conflicting instructions or a more useful explanation.
+- Remember explicit constraints in the current session and workspace. Recheck the editor before insertion and honor dismissals on subsequent edits.
+- Add an interactive comparison chart, fixed-rate mortgage calculator and constant-speed experiment to Future Canvas. All three run locally.
+
 ## 1.5.0 — Future Canvas (2026-12-26)
 
 - Compare predicted directions and shared materials in the optional DSH right sidebar.

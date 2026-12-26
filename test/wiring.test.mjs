@@ -92,7 +92,8 @@ test('plugin wires reuse, draft route and read-only prefetch together', async (t
   assert.equal(pre[0].options?.prepend, true);
   assert.equal(approval?.length, 1);
   assert.equal(approval[0].options?.prepend, true);
-  assert.equal(routes.length, 9);
+  assert.equal(routes.length, 10);
+  assert.deepEqual(routes.find(route => route.path === '/api/speculative/guidance')?.methods, ['POST']);
   assert.deepEqual(routes.find(route => route.path === '/api/speculative/canvas')?.methods, ['GET', 'POST']);
   const draftRoute = routes.find((route) => route.path === '/api/speculative/draft');
   const statsRoute = routes.find((route) => route.path === '/api/speculative/stats');

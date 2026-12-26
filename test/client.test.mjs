@@ -160,7 +160,7 @@ function composer(t, { enabled = true, placeholder = true } = {}) {
   });
   const input = { phase: 'plain', draftRev: 1, draft: '', queue: [], attachmentIds: [], occurrences: [] };
   const session = { running: false };
-  const fixture = { definition, canvasRequests: [], events, posts, insertions, bindings, input, session, enabled, id: 'alpha', data: {} };
+  const fixture = { definition, guidanceRequests: [], canvasRequests: [], events, posts, insertions, bindings, input, session, enabled, id: 'alpha', data: {} };
   const actions = {
     captureInsertion() {
       const end = fixture.caret ?? input.draft.length;
@@ -198,9 +198,14 @@ function composer(t, { enabled = true, placeholder = true } = {}) {
       fixture.canvasRequests.push({ sessionId, payload, signal: options.signal });
       if (fixture.delayCanvas) await fixture.delayCanvas.promise;
       const base = { status: 'ready', tasks: ['shared'], sources: [], conflicts: [], pull: 'shared' };
-      result = { sessionId, revision: fixture.canvasRevision ?? 'v1', turn: 1, goal: 'Goal', replay: [], questions: [], materials: [],
+      result = { sessionId, revision: fixture.canvasRevision ?? 'v1', turn: 1, goal: fixture.labGoal || 'Goal', replay: [], questions: [], materials: [],
         branches: [{ ...base, id: 'a', label: 'Compare options', value: 'positive' },
           { ...base, id: 'b', label: 'Pick one', value: 'unknown' }] };
+    }
+    if (path === 'guidance') {
+      fixture.guidanceRequests.push(payload);
+      if (fixture.guidanceWait) await fixture.guidanceWait.promise;
+      result = { valid: fixture.guidanceValid !== false };
     }
     if (path === 'intent-feedback') events.push(payload.event);
     if (path === 'next-intents') {
@@ -226,17 +231,31 @@ function composer(t, { enabled = true, placeholder = true } = {}) {
       panelHooks.length = 0;
       return null;
     }
-    hooks = panelHooks;
-    try {
-      for (let pass = 0; pass < 6; pass++) {
-        cursor = 0; effects = []; dirty = false;
-        const root = child.type(child.props);
+    for (let pass = 0; pass < 6; pass++) {
+      cursor = 0; effects = []; dirty = false;
+      // The editor can render while the sidebar is waiting on a response.
+      hooks = panelHooks;
+      let root;
+      try {
+        root = child.type(child.props);
         effects.forEach(fn => fn());
-        for (let i = 0; i < 10; i++) await Promise.resolve();
-        if (!dirty) return root;
-      }
-      assert.fail('canvas render loop');
-    } finally { hooks = dockHooks; }
+      } finally { hooks = dockHooks; }
+      for (let i = 0; i < 10; i++) await Promise.resolve();
+      if (!dirty) return root;
+    }
+    assert.fail('canvas render loop');
+  };
+  fixture.lab = async goal => {
+    await fixture.panel(false);
+    fixture.labGoal = goal;
+    const widget = (await fixture.panel(true)).children.find(n => n?.props?.spec);
+    if (!widget) return;
+    const componentHooks = [];
+    return () => {
+      hooks = componentHooks;
+      cursor = 0;
+      try { return widget.type(widget.props); } finally { hooks = dockHooks; }
+    };
   };
   fixture.render = async (ms = 0) => {
     for (let pass = 0; pass < 20; pass++) {
@@ -833,5 +852,122 @@ test('canvas rechecks the live revision, editor and tab before inserting a direc
   await c.panel(false);
   c.delayCanvas.resolve();
   await closing;
+  assert.equal(c.insertions.length, 0);
+});
+
+function elements(root, kind) {
+  if (!root?.children) return [];
+  return [...(root.type === kind ? [root] : []), ...root.children.flatMap(c => elements(c, kind))];
+}
+function guideButton(root, label) {
+  return elements(root, 'button').find(b => b.children[0] === label);
+}
+const earlierGuide = { token: 'proof-1', kind: 'recall', label: 'Keep the earlier requirement?',
+  reason: 'You previously asked for first person.', evidence: 'confirmed', insert: ', keep first person' };
+
+test('one grounded composer check shows a reason, permits a correction and never sends it as telemetry', async t => {
+  const c = composer(t);
+  await c.render();
+  c.preview = { guidance: earlierGuide, state: 'ready' };
+  let tree = await c.type('Continue the story');
+  assert.equal(c.hint(), 'recall');
+  assert.match(JSON.stringify(tree), /previously asked/);
+  assert.match(JSON.stringify(tree), /Prepared/);
+  assert.equal(c.button(), undefined);
+  guideButton(tree, 'Edit').props.onClick();
+  tree = await c.render();
+  const input = elements(tree, 'input')[0];
+  input.props.onChange({ target: { value: ', try third person' } });
+  tree = await c.render();
+  await guideButton(tree, 'Insert edit').props.onClick();
+  assert.equal(c.input.draft, 'Continue the story, try third person');
+  assert.equal(c.guidanceRequests[0].action, 'correct');
+  assert.ok(!JSON.stringify(c.guidanceRequests).includes('third person'));
+  assert.deepEqual(c.events, []);
+});
+
+test('guidance waits for verification, ignores stale responses and respects host rejection', async t => {
+  const c = composer(t);
+  await c.render();
+  c.preview = { guidance: earlierGuide };
+  c.guidanceWait = Promise.withResolvers();
+  let tree = await c.type('Continue the story');
+  const pending = guideButton(tree, 'Use in draft').props.onClick();
+  await c.type('Actually something else');
+  c.guidanceWait.resolve();
+  await pending;
+  assert.equal(c.insertions.length, 0);
+  c.guidanceValid = false;
+  tree = await c.type('Continue this chapter');
+  await guideButton(tree, 'Use in draft').props.onClick();
+  assert.equal(c.insertions.length, 0);
+});
+
+test('dismiss mutes matching fallback refinements and enabled checks insert only at the end', async t => {
+  const c = composer(t);
+  await c.render();
+  c.preview = { guidance: earlierGuide };
+  const tree = await c.type('Continue the story');
+  await guideButton(tree, 'Dismiss').props.onClick();
+  assert.equal(c.guidanceRequests[0].action, 'dismiss');
+  c.preview = { guidance: { muted: true } };
+  assert.equal(await c.type('Continue the story longer', 5500), null);
+  c.preview = { guidance: earlierGuide };
+  c.caret = 1;
+  assert.equal(await c.type('Continue this story later'), null);
+  c.caret = undefined;
+  const changed = await c.type('Continue the story again');
+  await guideButton(changed, 'Use in draft').props.onClick();
+  assert.equal(c.input.draft, 'Continue the story again, keep first person');
+});
+
+test('monthly mortgage calculator handles zero interest, invalid inputs and reset locally', async t => {
+  const c = composer(t);
+  const lab = await c.lab('房贷100万元，年利率3.1%，贷款期限30年');
+  let tree = lab();
+  assert.equal(tree.props['data-lab'], 'mortgage');
+  assert.match(JSON.stringify(tree), /4,270\.16/);
+  assert.deepEqual(elements(tree, 'input').map(i => i.props.value), ['1000000', '3.1', '30']);
+  elements(tree, 'input')[1].props.onChange({ target: { value: '0' } });
+  assert.match(JSON.stringify(lab()), /2,777\.78/);
+  for (const value of ['', '-1', 'NaN', '3.2', '101']) {
+    elements(lab(), 'input')[2].props.onChange({ target: { value } });
+    assert.ok(elements(lab(), 'input')[2].props['aria-invalid']);
+    assert.doesNotMatch(JSON.stringify(elements(lab(), 'output')), /¥|NaN|Infinity/);
+  }
+  elements(lab(), 'button')[0].props.onClick();
+  assert.match(JSON.stringify(lab()), /4,270\.16/);
+  assert.equal(c.insertions.length, 0);
+  assert.equal(c.canvasRequests.length, 1);
+});
+
+test('lab recognizes only comparable values and rescales signed and zero observations without division by zero', async t => {
+  const c = composer(t);
+  for (const goal of ['比较：去年12件，今年24人', '比较：2026-01-01，2026-02-01', '变速运动中速度与路程的关系', '房贷等额本金', '房贷100万元，月利率0.25%，30年',
+    '不要图表，比较：第一组10元，第二组20元', '普通对话']) {
+    assert.equal(await c.lab(goal), undefined);
+  }
+  const lab = await c.lab('对比利润：春季-5万元，夏季15万元');
+  const tree = lab();
+  assert.equal(tree.props['data-lab'], 'chart');
+  assert.match(JSON.stringify(tree), /25%/);
+  assert.match(JSON.stringify(tree), /75%/);
+  for (const input of elements(tree, 'input')) input.props.onChange({ target: { value: '0' } });
+  assert.doesNotMatch(JSON.stringify(lab()), /Infinity|NaN/);
+  assert.equal(c.insertions.length, 0);
+});
+
+test('constant-speed experiment updates from labeled sliders without changing chat or invoking tools', async t => {
+  const c = composer(t);
+  const lab = await c.lab('匀速运动中速度如何影响路程？');
+  assert.equal(lab().props['data-lab'], 'motion');
+  assert.match(JSON.stringify(lab()), /50 m/);
+  const [speed, time] = elements(lab(), 'input');
+  assert.equal(speed.props.type, 'range');
+  speed.props.onChange({ target: { value: '12' } });
+  time.props.onChange({ target: { value: '4' } });
+  assert.match(JSON.stringify(lab()), /48 m/);
+  assert.equal(c.canvasRequests.length, 1);
+  assert.equal(c.posts.length, 0);
   assert.equal(c.insertions.length, 0);
 });

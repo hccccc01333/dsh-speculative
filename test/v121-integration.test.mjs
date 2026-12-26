@@ -502,3 +502,100 @@ test('canvas replay and feedback ignore the previous goal copied into an adopted
   assert.deepEqual(entry.suggestions.map(s => s.outcome), ['unused', 'unused', 'hit']);
   assert.deepEqual(entry.suggestions.map(s => s.learned), [false, false, true]);
 });
+
+function advisory(h) {
+  const sessionId = 's:1', instanceId = 'editor';
+  let revision = 0, turn = 0;
+  const preview = async (text, rawPhase = 'plain') => {
+    await h.fetch('draft', { sessionId, instanceId, revision: ++revision, phase: 'plain', rawPhase, text });
+    return (await h.fetch('next-intents', null, '&draftInstance=editor&draftRevision=' + revision)).draftPreview?.guidance;
+  };
+  const confirm = async (text, kind = 'user') => {
+    h.emit('agent/inbox/claimed', { agent: { id: sessionId }, message: {
+      id: 'turn-' + ++turn, role: 'user', source: { kind }, content: [{ type: 'text', text }] } });
+    await setImmediate();
+  };
+  const reply = async (hint, action, overrides) => (await h.fetch('guidance', {
+    sessionId, instanceId, revision, token: hint.token, action, ...overrides,
+  })).valid;
+  return { preview, confirm, reply };
+}
+
+test('guidance is opt-in, scoped to the current ordinary draft and absent from diagnostics', async t => {
+  const h = harness(t);
+  const { preview, confirm, reply } = advisory(h);
+  assert.equal(await preview('请帮我写周报'), undefined);
+  await h.fetch('settings', { proactiveHints: true });
+  await confirm('周报面向团队，PRIVATE_SCOPE');
+  const hint = await preview('请帮我写周报');
+  assert.equal(hint.kind, 'recall');
+  assert.match(hint.insert, /团队/);
+  assert.equal((await h.fetch('next-intents')).draftPreview?.guidance, undefined);
+  assert.equal(await reply(hint, 'verify'), true);
+  for (const overrides of [{ sessionId: 'other' }, { instanceId: 'old' }, { revision: 0 }, { token: 'other' }]) {
+    assert.equal(await reply(hint, 'dismiss', overrides), false);
+  }
+  assert.equal(await reply(hint, 'accept'), false);
+  assert.equal(await preview('请帮我写周报', 'sending'), undefined);
+  assert.equal(await reply(hint, 'verify'), false);
+  for (const api of ['stats', 'diagnostics']) {
+    const dumped = JSON.stringify(await h.fetch(api));
+    assert.ok(!dumped.includes('PRIVATE_SCOPE') && !dumped.includes(hint.token));
+  }
+  assert.deepEqual(h.calls, []);
+});
+
+test('guidance learns nothing on drafts, synthetic turns, verify or correction until the next real claim', async t => {
+  const h = harness(t, { proactiveHints: true });
+  const { preview, confirm, reply } = advisory(h);
+  await preview('用第三人称写小说');
+  await confirm('用第三人称写小说', 'system');
+  assert.equal((await preview('请续写下一章')).kind, 'need');
+  await confirm('这篇小说用第一人称写');
+  const hint = await preview('请续写下一章');
+  assert.equal(await reply(hint, 'verify'), true);
+  assert.equal(await reply(hint, 'correct'), true);
+  assert.deepEqual(await preview('请接着续写下一章'), { muted: true });
+  assert.equal((await h.fetch('stats')).nextIntent.learning.confirmedSubmissions, 1);
+  assert.equal((await preview('请用第三人称续写故事')).kind, 'divergence');
+  await confirm('纠正，小说改用第三人称');
+  assert.equal((await preview('请用第一人称续写故事')).kind, 'correction');
+  await h.fetch('settings', { localLearning: false });
+  await confirm('纠正，小说改用第三人称');
+  assert.equal((await preview('请用第一人称续写故事')).kind, 'divergence');
+});
+
+test('privacy, workspace, settings and turn changes invalidate outstanding guidance tokens', async t => {
+  const h = harness(t, { proactiveHints: true });
+  const { preview, confirm, reply } = advisory(h);
+  const draft = '请起草销售周报';
+  await confirm('周报写给客户');
+  let hint = await preview(draft);
+  await confirm('周报改为面向团队');
+  assert.equal(await reply(hint, 'verify'), false);
+  hint = await preview(draft);
+  assert.match(hint.insert, /团队/);
+  h.cwd = path.dirname(process.cwd());
+  assert.equal(await reply(hint, 'verify'), false);
+  assert.equal((await preview(draft)).kind, 'need');
+  hint = await preview(draft);
+  await h.fetch('privacy/clear', {});
+  assert.equal(await reply(hint, 'verify'), false);
+  hint = await preview(draft);
+  await h.fetch('settings', { proactiveHints: false });
+  assert.equal(await reply(hint, 'verify'), false);
+  assert.equal(await preview(draft), undefined);
+  await h.fetch('settings', { proactiveHints: true });
+  hint = await preview(draft);
+  h.emit('session/disposed', { id: 's:1' });
+  assert.equal(await reply(hint, 'verify'), false);
+});
+
+for (const nextIntentMode of ['off', 'shadow']) {
+  test('draft checks stay silent in ' + nextIntentMode + ' mode even with hints enabled', async t => {
+    const { preview, confirm, reply } = advisory(harness(t, { proactiveHints: true, nextIntentMode }));
+    await confirm('周报面向客户');
+    assert.equal(await preview('请写本周周报'), undefined);
+    assert.equal(await reply({ token: 'stale' }, 'verify'), false);
+  });
+}

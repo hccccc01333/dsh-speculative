@@ -229,7 +229,7 @@ window.__ModuleLoader__.load({
         refinement = say('，用一个生活中的例子说明', ', with an everyday example');
       else if (/续写|小说|故事|continue (the|this) story/i.test(clean) && !/视角|人称|point of view/i.test(clean))
         refinement = say('，保持原有的叙述视角', ', keeping the same point of view');
-      else if (/周报|月报|汇报|会议纪要|weekly report|meeting notes/i.test(clean) && !/受众|面向|读者|audience|团队|经理|领导|客户/i.test(clean))
+      else if (/周报|月报|汇报|会议纪要|weekly report|meeting notes/i.test(clean) && !/汇报对象|受众|面向|读者|audience|who will read|团队|经理|领导|客户/i.test(clean))
         refinement = say('，面向团队，列出结论和下一步行动', ' for the team, with decisions and next steps');
       else if (/修复|重构|fix (the |a )?bug|refactor/i.test(clean) && !/测试|用例|test/i.test(clean))
         refinement = say('，并补充对应的回归测试', ' and add regression tests');
@@ -247,7 +247,13 @@ window.__ModuleLoader__.load({
         const hint = draftHint(text, relevant.concat(predictions.filter(p => p.description.startsWith(text))), delta);
         if (hint?.kind === 'completion') hint.id = predictions.find(p => p.description === text + hint.insert)?.id;
         const state = preview?.state;
-        return state === 'preparing' || state === 'ready' ? { ...(hint || { kind: 'status', label: '' }), state } : hint;
+        const guide = preview?.guidance;
+        let selected = !preview && hint?.kind === 'refine' ? null : hint;
+        if (guide?.muted) selected = null;
+        else if (guide?.token && guide.insert && !['completion', 'question', 'attachment', 'change'].includes(hint?.kind)) {
+          selected = { kind: guide.kind, label: guide.label, insert: guide.insert, guidance: guide };
+        }
+        return state === 'preparing' || state === 'ready' ? { ...(selected || { kind: 'status', label: '' }), state } : selected;
       }
       const item = predictions.sort((a, b) => b.confidence - a.confidence)[0];
       if (!item || item.description.length > 96) return null;
@@ -339,6 +345,9 @@ window.__ModuleLoader__.load({
     }
 
     const hintCSS = [
+      '.dsh-predict.dsh-guide{display:grid;grid-template-columns:minmax(0,1fr);gap:3px;box-sizing:border-box;width:100%;max-width:720px;margin-inline:auto;padding:6px 12px;border-inline-start:2px solid light-dark(#4c60b4,#a1b4ff);font-size:12px;overflow-wrap:anywhere}',
+      '.dsh-guide .guide-title,.dsh-guide .guide-buttons{display:flex;gap:4px 10px;align-items:center;flex-wrap:wrap}.dsh-guide strong{font-weight:600;color:light-dark(#394fa3,#b7c7ff)}.dsh-guide .guide-preview,.dsh-guide .guide-title{color:var(--dsw-alias-label-primary,inherit);font-size:13px}',
+      '.dsh-guide .guide-buttons button:first-child{background:color-mix(in srgb,currentColor 9%,transparent);color:var(--dsw-alias-label-primary,inherit)}.dsh-guide .guide-buttons button:last-child{margin-inline-start:auto}.dsh-guide input{color:inherit;background:transparent;border:1px solid currentColor;padding:5px;min-width:0;border-radius:6px;font:inherit}',
       '.dsh-predict {display:flex;align-items:center;gap:8px;min-width:0;max-width:100%;margin-inline:clamp(0px,4%,38px);font:inherit;font-size:13px;line-height:1.45;padding:4px 2px;color:var(--dsw-alias-label-secondary,inherit);container-type:inline-size}',
       '.dsh-predict button,.dsh-predict summary{color:inherit;font:inherit;cursor:pointer;background:none;border:0;padding:4px 6px;border-radius:6px;text-align:start}',
       '.dsh-predict button:hover,.dsh-predict summary:hover{background:color-mix(in srgb,currentColor 8%,transparent)}',
@@ -540,6 +549,8 @@ window.__ModuleLoader__.load({
     }
 
     const canvasStyles = [
+      '.dsh-future .dsh-lab output{display:block;font-variant-numeric:tabular-nums;margin-block:10px}.dsh-future .lab-result{font-size:23px;color:var(--ink);letter-spacing:-.02em}.dsh-future .lab-track{height:7px;background:var(--wash);margin-block:4px;border-radius:3px;overflow:hidden}',
+      '.dsh-future .lab-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(115px,100%),1fr));gap:10px;margin-block:10px}.dsh-future .lab-fields label{font-size:12px;min-width:0}.dsh-future .lab-fields input{display:block;width:100%;font-size:13px;accent-color:var(--ink);margin-top:3px}.dsh-future .lab-fields [aria-invalid=true]{border-color:#bd8131}',
       '.dsh-future{height:100%;min-width:0;overflow:auto;box-sizing:border-box;overscroll-behavior:contain;padding:18px 16px 24px;font:inherit;font-size:13px;line-height:1.55;color:' + COLORS.text + ';overflow-wrap:anywhere;--line:' + COLORS.border + ';--ink:light-dark(#425cc5,#a9b9ff);--paper:var(--dsw-alias-bg-layer-1,Canvas);--wash:color-mix(in srgb,var(--ink) 9%,transparent)}',
       '.dsh-future *{box-sizing:border-box}.dsh-future .row{display:flex;align-items:center;gap:6px;flex-wrap:wrap}.dsh-future .between{justify-content:space-between}',
       '.dsh-future small{font-size:12px;color:' + COLORS.muted + '}.dsh-future strong{font-weight:600}.dsh-future .goal{font-size:16px;margin:8px 0 12px;white-space:pre-wrap}',
@@ -611,6 +622,85 @@ window.__ModuleLoader__.load({
         h('figcaption', null, h('small', null, tr('近处更相关 · 大点预计可节时 · 虚线共用材料', 'Nearer means more relevant · Larger means potential savings · Dashes link shared work'))));
     }
 
+    // Only fixed, local controls. No generated HTML, scripts, tool invocations
+    // or backchannel from the widgets to the session or the draft.
+    function labFor(goal) {
+      if (!goal || /不要图|不用图|不要计算|无需计算|不要实验|仅文字|只要文字|no chart|no calculator/i.test(goal)) return;
+      if (/房贷|按揭|住房贷款|mortgage/i.test(goal) && !/等额本金|提前还款|浮动利率|月利率|月息|日利率|日息|美元|港币|欧元|[$€]|组合贷|monthly (?:interest|rate)|daily rate/.test(goal)) {
+        const amount = goal.match(/(?:贷款|本金|房贷|按揭|贷)\s*(?:金额)?\s*[:：]?\s*(\d+(?:\.\d+)?)\s*(万|元)/);
+        const rate = goal.match(/(?:年利率|利率|年息)\s*[:：]?\s*(\d+(?:\.\d+)?)\s*[%％]/);
+        const years = goal.match(/(?:^|[^\d.])(\d{1,2})\s*年(?!利|息)/);
+        const explicit = [amount && Number(amount[1]) * (amount[2] === '万' ? 10000 : 1), rate?.[1], years?.[1]];
+        const example = !/\d/.test(goal);
+        return { kind: 'mortgage', title: tr('房贷试算', 'Mortgage calculator'),
+          fields: [tr('本金（元）', 'Principal (CNY)'), tr('年利率（%）', 'Annual rate (%)'), tr('期限（年）', 'Years')],
+          values: example ? ['1000000', '3.1', '30'] : explicit.map(v => String(v ?? '')), example };
+      }
+      if (/匀速|速度.*(?:路程|时间)|路程.*速度|constant speed/i.test(goal) && !/加速|变速|减速|圆周|accelerat/i.test(goal)) {
+        return { kind: 'motion', title: tr('匀速运动实验', 'Constant speed experiment'),
+          fields: [tr('速度（米/秒）', 'Speed (m/s)'), tr('时间（秒）', 'Time (s)')], values: ['5', '10'], example: true };
+      }
+      if (/对比|比较|柱状图|条形图|compare|bar chart/i.test(goal)) {
+        // Require a delimited numeric list. Never mix currencies, percentages
+        // and counts or guess that parts of a date represent observations.
+        const list = goal.split(/[：:]/).at(-1).trim().replace(/[。！!?？]$/, '').split(/[,，、;；\n]/);
+        if (list.length < 2 || list.length > 6) return;
+        const rows = list.map(part => part.trim().match(/^([^\d.,+\-]{0,12}?)\s*([+-]?\d{1,10}(?:\.\d{1,4})?)\s*(件|元|万元|人|个|台|%|次|kg|km)?$/i));
+        if (rows.some(r => !r || r[3] !== rows[0][3])) return;
+        const unit = rows[0][3] || tr('数值', 'Value');
+        return { kind: 'chart', title: tr('数据对比', 'Compare values'),
+          fields: rows.map((r, i) => (r[1].trim() || String.fromCharCode(65 + i)) + ' (' + unit + ')'),
+          values: rows.map(r => r[2]) };
+      }
+    }
+
+    function InteractiveLab({ spec }) {
+      const [values, update] = React.useState(spec.values);
+      const loan = spec.kind === 'mortgage', motion = spec.kind === 'motion';
+      const bounds = loan ? [[1, 1e10], [0, 100], [1, 100]] : motion ? [[0, 50], [0, 60]] : null;
+      const invalid = (v, i) => {
+        const [min, max] = bounds?.[i] || [-1e10, 1e10];
+        return !/^[+-]?(?:\d+|\d*\.\d{1,6})$/.test(v) || Number(v) < min || Number(v) > max ||
+          (loan && i === 2 && !Number.isInteger(Number(v)));
+      };
+      const numbers = values.map(Number);
+      const fmt = n => n.toLocaleString('en-US', { maximumFractionDigits: 2 });
+      const bar = (start, width, key) => h('div', { key, className: 'lab-track', 'aria-hidden': true },
+        h('div', { style: { marginInlineStart: start + '%', width: width + '%', background: 'var(--ink)', height: '100%' } }));
+      let result;
+      if (values.some(invalid)) {
+        result = h('small', null, loan ? tr('请核对本金、年利率和整年期限。', 'Check principal, rate and whole years.') : tr('请输入有效数值。', 'Enter valid values.'));
+      } else if (loan) {
+        const [principal, rate, years] = numbers;
+        const months = years * 12, r = rate / 1200;
+        const payment = r === 0 ? principal / months : principal * r / -Math.expm1(-months * Math.log1p(r));
+        result = h('div', null, h('strong', { className: 'lab-result' }, '¥' + fmt(payment)),
+          tr(' / 月', ' / month'), h('div', null, tr('总利息约 ', 'Total interest ≈ '), '¥' + fmt(Math.max(0, payment * months - principal))));
+      } else if (motion) {
+        const distance = numbers[0] * numbers[1];
+        result = h('div', null, h('strong', { className: 'lab-result' }, fmt(distance) + ' m'),
+          bar(0, distance / 30), h('small', null, '0 – 3,000 m'));
+      } else {
+        const low = Math.min(0, ...numbers), span = Math.max(0, ...numbers) - low || 1;
+        result = numbers.map((n, i) => h('div', { key: i, className: 'item' },
+          h('div', { className: 'row between' }, spec.fields[i], h('strong', null, values[i])),
+          bar(100 * (Math.min(0, n) - low) / span, 100 * Math.abs(n) / span)));
+      }
+      return h('details', { className: 'dsh-lab', 'data-lab': spec.kind },
+        h('summary', null, spec.title, h('small', null, tr(' · 本地互动', ' · Local preview'))),
+        h('small', null, spec.example ? tr('示例参数，可调整。', 'Editable example values. ') : tr('请核对输入与单位。', 'Check inputs and units. '),
+          loan ? tr('固定年利率，按月等额本息，不含其他费用。', 'Fixed annual rate, equal monthly payments, no other fees.')
+            : motion ? tr('路程 = 速度 × 时间。', 'Distance = speed × time.') : tr('按同一单位比较，零为基准。', 'One unit, zero baseline.')),
+        h('output', { 'aria-live': 'polite' }, result),
+        h('div', { className: 'lab-fields' }, ...values.map((value, i) => h('label', { key: i },
+          spec.fields[i], motion ? ' · ' + value : '',
+          h('input', { type: motion ? 'range' : 'number', step: motion || loan && i === 2 ? 1 : 'any',
+            min: bounds?.[i][0] ?? -1e10, max: bounds?.[i][1] ?? 1e10, value, 'aria-invalid': invalid(value, i),
+            onKeyDown: e => e.stopPropagation(),
+            onChange: e => { const next = e.target.value; update(old => old.map((v, j) => j === i ? next : v)); } })))),
+        h('button', { type: 'button', onClick: () => update(spec.values) }, tr('还原参数', 'Reset values')));
+    }
+
     function Canvas({ sessionId, cwd }) {
       const [data, setData] = React.useState(null);
       const [selection, select] = React.useState([]);
@@ -675,6 +765,7 @@ window.__ModuleLoader__.load({
         h('small', { role: 'status' }, notice || (data
           ? tr('发送一条具体目标，画布会在本会话中展示后续方向。', 'Send a specific goal to see directions for this session.')
           : tr('正在读取当前目标…', 'Loading the goal…'))));
+      const lab = labFor(data.goal);
       const branches = data.branches;
       const ids = selection.filter(id => branches.some(b => b.id === id));
       const action = (name, targets = ids) => request.current?.({ revision: data.revision, action: name, ids: targets });
@@ -743,6 +834,7 @@ window.__ModuleLoader__.load({
             button(tr('磁场', 'Magnet'), () => setMagnet(!magnet), { 'aria-pressed': magnet, title: tr('优先显示锁定、共享或相关方向', 'Bring pinned, shared and likely paths closer') }),
             button(data.folded ? tr('展开', 'Expand') : tr('最终方案', 'Final plan'), () => action(data.folded ? 'expand' : 'fold')))),
         h('div', { className: 'goal' }, data.goal),
+        lab && !data.folded && h(InteractiveLab, { spec: lab, key: data.turn }),
         magnet && paths.length > 0 && magneticField(paths, letter, ids),
         data.folded ? h('small', null, tr('只显示首选方向。必要确认与权限请求仍保留。', 'Showing the first path. Confirmations and permission prompts stay visible.'))
           : h('small', null, tr('点击方向选中，选择两个可合并', 'Select a direction or pick two to merge')),
@@ -783,6 +875,9 @@ window.__ModuleLoader__.load({
       const cwd = props.useSessions?.(s => s.byId[sessionId]?.cwd);
       const text = state?.draft ?? '';
       const revision = state?.draftRev;
+      const [rewrite, setRewrite] = React.useState(null);
+      const [checking, setChecking] = React.useState(null);
+      const guidanceBusy = React.useRef(false);
       const [composing, setComposing] = React.useState(false);
       const [override, setOverride] = React.useState(null);
       const stats = useStatsPoll();
@@ -797,7 +892,7 @@ window.__ModuleLoader__.load({
       const returnFocus = React.useRef(null);
       React.useEffect(() => {
         controls.add(setOverride);
-        const start = () => { composingNow.current = true; setComposing(true); };
+        const start = e => { if (e?.target?.closest?.('.dsh-guide')) return; composingNow.current = true; setComposing(true); };
         const end = () => { composingNow.current = false; setComposing(false); };
         globalThis.document?.addEventListener('compositionstart', start, true);
         globalThis.document?.addEventListener('compositionend', end, true);
@@ -815,6 +910,7 @@ window.__ModuleLoader__.load({
       const ordinary = plainInput(state) && !composing && !pending;
       const published = useDraft(sessionId, ordinary ? text : '', revision, state?.phase);
       const optedIn = (override ?? stats?.nextIntent?.proactiveHints) === true;
+      React.useEffect(() => { setRewrite(null); }, [sessionId, cwd, revision, optedIn]);
       const safeEditor = !!sessionId && ordinary && !session?.removed &&
         !session?.promptError && !session?.lastAgentError && !session?.pendingSubmissions?.length &&
         !session?.subagent && !session?.awaitingFirstTurn && !session?.loadingOlder && !session?.openError;
@@ -888,7 +984,7 @@ window.__ModuleLoader__.load({
         else choice = null;
         if (choice?.until && choice.until <= Date.now()) choice = null;
       }
-      const key = JSON.stringify([sessionId, cwd, revision, turnKey, choice?.kind === 'next' ? data?.turnId : null, choice?.id, choice?.kind, choice?.label]);
+      const key = JSON.stringify([sessionId, cwd, revision, turnKey, choice?.kind === 'next' ? data?.turnId : null, choice?.id, choice?.kind, choice?.label, choice?.guidance?.token]);
       const ignored = hidden?.sessionId === sessionId && (hidden.key === key ||
         (choice?.id && choice.id === hidden.id) || (hidden.until > Date.now() && choice?.kind === hidden.kind));
       const hint = ignored ? null : choice;
@@ -922,6 +1018,67 @@ window.__ModuleLoader__.load({
         current.current = null;
         setHidden({ sessionId, key, id: hint.id, kind: hint.kind, until: Date.now() + 5000 });
       };
+      const progress = hint.state === 'ready' ? tr('材料已就绪', 'Prepared') :
+        hint.state === 'preparing' ? tr('正在准备', 'Preparing') : '';
+      if (hint.guidance) {
+        const g = hint.guidance;
+        const editing = rewrite?.key === key;
+        const content = editing ? rewrite.value.trim() : hint.insert;
+        const pending = checking === key;
+        const valid = () => current.current?.key === key && current.current.inputActions === inputActions &&
+          !composingNow.current && !guidanceBusy.current;
+        const respond = async action => {
+          if (!valid()) return;
+          const alive = current.current;
+          if (action === 'dismiss') hide();
+          guidanceBusy.current = true;
+          setChecking(key);
+          let verified = false;
+          try {
+            const response = await fetch('/api/speculative/guidance', {
+              method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ sessionId, instanceId, revision, token: g.token, action }),
+            });
+            verified = response.ok && (await response.json()).valid === true;
+          } catch { /* Leave the user's draft intact. */ }
+          finally { guidanceBusy.current = false; setChecking(null); }
+          if (action === 'dismiss' || !valid() || alive.text !== current.current.text) return;
+          if (!verified) { hide(); return; }
+          const caret = capture(inputActions, text, revision);
+          if (!caret || caret.start !== span.start || !content || text.length + content.length > MAX_TEXT) return;
+          try {
+            if (inputActions.insertText(content, caret) === true) hide();
+          } catch { /* Host changed selection or editor state during verification. */ }
+        };
+        const names = {
+          recall: tr('之前的要求', 'Earlier request'), divergence: tr('范围核对', 'Scope check'),
+          need: tr('可能遗漏', 'Possible omission'), task: tr('补充步骤', 'Next step'),
+          correction: tr('上次的纠正', 'Previous correction'), adapt: tr('回答形式', 'Format'),
+          capability: tr('可用能力', 'Try this'),
+        };
+        const control = (label, onClick, extra) => h('button', { type: 'button', disabled: pending,
+          onMouseDown: e => e.preventDefault(), onClick, ...extra }, label);
+        return h('div', { className: 'dsh-predict dsh-guide', 'data-kind': g.kind, role: 'group',
+          'aria-label': tr('写作前核对', 'Draft review') },
+          h('style', null, hintCSS),
+          h('div', { className: 'guide-title', role: 'status' },
+            h('strong', null, names[g.kind]), h('span', null, g.label), progress && h('small', null, progress)),
+          h('div', { className: 'guide-reason' }, g.reason),
+          editing ? h('input', { 'aria-label': tr('改写补充内容', 'Edit suggested text'), value: rewrite.value, maxLength: 200,
+            onChange: e => setRewrite({ key, value: e.target.value }), disabled: pending,
+            onKeyDown: e => {
+              e.stopPropagation();
+              if (e.nativeEvent?.isComposing || e.keyCode === 229) return;
+              if (e.key === 'Escape') setRewrite(null);
+              if (e.key === 'Enter') { e.preventDefault(); if (content) respond('correct'); }
+            } }) : h('div', { className: 'guide-preview' }, hint.insert.replace(/^[，, ]+/, '')),
+          h('div', { className: 'guide-buttons' },
+            control(editing ? tr('插入改写', 'Insert edit') : tr('填入草稿', 'Use in draft'), () => respond(editing ? 'correct' : 'verify'),
+              { disabled: pending || !content || text.length + content.length > MAX_TEXT }),
+            control(editing ? tr('取消改写', 'Cancel edit') : tr('改写', 'Edit'), () => setRewrite(editing ? null : { key, value: hint.insert })),
+            control(tr('忽略', 'Dismiss'), () => respond('dismiss'), { title: tr('本会话不再提示这一项', 'Mute this suggestion in this session') })));
+      }
+
       const accept = () => {
         const live = current.current;
         if (!live || live.key !== key || live.text !== text || live.inputActions !== inputActions ||
@@ -943,8 +1100,6 @@ window.__ModuleLoader__.load({
         question: tr('待确认', 'Clarify'), attachment: tr('附件建议', 'Attachment'),
         intent: tr('我的理解', 'My reading'), change: tr('目标变化', 'Changed'), status: '',
       };
-      const progress = hint.state === 'ready' ? tr('材料已就绪', 'Prepared') :
-        hint.state === 'preparing' ? tr('正在准备', 'Preparing') : '';
       const title = placeholder ? tr('采用建议', 'Use suggestion') : hint.label;
       return h('div', { className: 'dsh-predict', 'data-kind': hint.kind, role: 'group', 'aria-label': tr('输入建议', 'Input suggestion'),
         onFocusCapture: e => {
@@ -1186,7 +1341,7 @@ window.__ModuleLoader__.load({
         h('style', null, '.spec-row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;line-height:1.55}.spec-row input{accent-color:#5364cc;min-height:18px;min-width:18px}.spec-row small{display:block;font-size:12px;color:var(--dsw-alias-label-secondary,inherit)}'),
         h('label', { className: 'spec-row' },
           h('span', null, h('strong', null, tr('输入补全与下一步建议', 'Completions and next-step hints')),
-            h('small', null, tr('本地显示目标、工具预测和追问。采用后可编辑，需手动发送。', 'Local goals, tool forecasts and follow-ups. Edit before sending.'))),
+            h('small', null, tr('在本地核对遗漏和之前的要求，显示工具预测与追问。采用只填入草稿。', 'Local checks for missing steps and earlier requests, tool forecasts and follow-ups. Review drafts before sending.'))),
           h('input', { type: 'checkbox', checked: proactiveHints, onChange: e => setProactiveHints(e.target.checked) })),
         h('label', { className: 'spec-row' },
           h('span', null, tr('从建议反馈中学习', 'Learn from suggestions'),

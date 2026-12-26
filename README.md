@@ -99,6 +99,12 @@ dsh plugin --profile my-profile remove '@local/dsh-speculative'
 
 Uninstalling does not automatically delete optional `.state` data files; remove them manually if desired. See [FAQ](docs/FAQ.md) for troubleshooting.
 
+## 1.6.0 · Cognitive Augmentation (in development)
+
+Enable **Completions and next-step hints** to see one suggestion with a reason. For example, send “Use first-person narration in this story”, then type “Continue this story”. Edit, use or dismiss the reminder. Only you send the draft. Hints are off by default.
+
+Open **Future Canvas** after asking about a mortgage, comparing values such as “Compare: A 12, B 18” or exploring constant speed. Expand the calculator, chart or experiment to adjust its inputs locally. These tools work with hints off and require no extra model calls.
+
 ## 1.5.0 · Future Canvas
 
 Open a new tab in the DSH right sidebar and choose **Future Canvas**. Send a goal to see possible next steps and the read-only work they share. Select a direction to keep, prioritize or cancel it. Select two to merge them. The canvas command field accepts phrases such as “keep”, “merge”, “final plan” and “what if we go offline?”. The [Chinese walkthrough](docs/ROADMAP.md) includes more examples.

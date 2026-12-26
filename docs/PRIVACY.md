@@ -4,6 +4,8 @@ DSH Speculative is a local read-only plugin. It does not have its own network se
 
 ## What is processed locally
 
+- Optional draft guidance keeps a topic, a bounded set of constraint labels, a character limit if specified, and dismissed rule IDs per session and workspace in memory. Only claimed user messages update constraints. Turning off learning disables personalized correction and format reuse. Changing the hints or learning switch, clearing learning data or disposing the session resets guidance. Records expire after 30 minutes without a confirmed turn and are discarded on next access or eviction.
+- Using, editing or dismissing a reminder sends its scope, draft revision, opaque token and action to DSH for validation. Edited text enters the normal draft path only on insertion. The three interactive Canvas tools run in the client. Changes to their fields stay in the panel and do not run a tool or submit a message.
 - Future Canvas keeps short confirmed goals, branch choices, local hypotheses and up to eight replay entries in session memory. Its panel requests only the current session while visible. Canvas commands stay local. Using a direction in a draft makes it editable under normal draft rules. Clearing learning data also clears the canvas.
 
 - When conversation hints are enabled, the client examines the latest user request and visible reply text locally. It skips reasoning blocks and raw tool arguments. Selected text becomes part of an ordinary draft only when you choose the example action. The normal draft rules then apply.

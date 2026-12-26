@@ -30,6 +30,7 @@ import { createIdlePreparer } from './src/interaction/idle-preparer.runtime.js';
 import { IntentMemoryStore } from './src/prediction/intent-memory.runtime.js';
 import { SessionPredictionStore } from './src/prediction/session-predictions.runtime.js';
 import { SuggestionFeedbackTracker } from './src/interaction/suggestion-feedback.runtime.js';
+import { CognitiveGuide } from './src/prediction/cognitive.js';
 import { FutureCanvas, matchesDirection } from './src/planning/future-canvas.js';
 import { IntentPreparationEngine } from './src/planning/intent-preparer.runtime.js';
 import { createModelStreamObserver } from './src/interaction/model-observer.runtime.js';
@@ -172,6 +173,7 @@ export function apply(ctx, rawConfig) {
   const draftPreviewMemory = new IntentMemoryStore({ maxSessions: 16 });
   const sessionPredictions = new SessionPredictionStore({ maxSessions: config.maxDraftSessions });
   const suggestionFeedback = new SuggestionFeedbackTracker();
+  const guidance = new CognitiveGuide(config.maxDraftSessions);
   const canvas = new FutureCanvas(config.maxDraftSessions);
   const intentEngine = new IntentPreparationEngine({ maxSessions: config.maxDraftSessions, lookup: id => store.get(id) });
   const activeSessionIds = new Set();
@@ -371,6 +373,7 @@ export function apply(ctx, rawConfig) {
       break;
     }
     if (text && !/^[/!]/.test(text)) {
+      if (guidanceEnabled()) confirmGuidance(id, agent, text);
       // A short acknowledgement can resolve a prediction without replacing
       // the confirmed goal or teaching a new preference.
       if (text.length >= 4) intentMemory.confirmSubmission(id, text);
@@ -523,6 +526,29 @@ export function apply(ctx, rawConfig) {
       proactiveHints: source.proactiveHints === true,
     };
   };
+  // Resolve scope outside the inbox hook's critical path. A newer claim,
+  // privacy clear or session disposal invalidates an unfinished lookup.
+  const guidanceEnabled = () => config.proactiveHints && !['off', 'shadow'].includes(config.nextIntentMode);
+  const pendingGuidance = new Map();
+  function clearGuidance(id) {
+    if (id === undefined) { pendingGuidance.clear(); guidance.clearAll(); }
+    else { pendingGuidance.delete(id); guidance.clear(id); }
+  }
+  function confirmGuidance(id, agent, text) {
+    const task = workingDirectory.ensure(agent, AbortSignal.timeout(config.prefetchTimeoutMs))
+      .then(cwd => {
+        if (pendingGuidance.get(id) === task && guidanceEnabled()) {
+          guidance.confirm(id, sha256Text(cwd), text, dashboardSettings.localLearning);
+        }
+      }).catch(() => {
+        if (pendingGuidance.get(id) === task) guidance.clear(id);
+      }).finally(() => {
+        if (pendingGuidance.get(id) === task) pendingGuidance.delete(id);
+      });
+    pendingGuidance.set(id, task);
+    if (pendingGuidance.size > config.maxDraftSessions) clearGuidance(pendingGuidance.keys().next().value);
+  }
+
   const idleAllowed = config.idlePrepare;
   const applyRuntimeMode = (mode) => {
     const cap = mode === 'conservative' ? 1 : mode === 'aggressive' ? 4 : 2;
@@ -653,6 +679,7 @@ export function apply(ctx, rawConfig) {
   });
 
   function clearPreparation(sessionId) {
+    clearGuidance(sessionId);
     canvas.clear(sessionId);
     idlePreparer?.clear(sessionId);
     intentEngine.clearSession(sessionId);
@@ -663,6 +690,7 @@ export function apply(ctx, rawConfig) {
     store.dropAgent(sessionId);
   }
   ctx.effect(() => () => {
+    clearGuidance();
     canvas.clearAll();
     intentEngine.clearAll();
     prefetcher?.cancelAll();
@@ -1668,6 +1696,15 @@ export function apply(ctx, rawConfig) {
             const revisionParam = url.searchParams.get('revision');
             await revalidatePlans(sessionId, request.signal);
             if (!matchesDraft() || prediction?.createdAt !== sessionPredictions.query(sessionId)?.createdAt) return reply(empty);
+            if (guidanceEnabled() && url.searchParams.has('draftRevision') && draft?.rawPhase === 'plain' && liveDraft.trim()) {
+              try {
+                const cwd = workspace || await workingDirectory.ensure(agent, request.signal);
+                if (!matchesDraft() || request.signal.aborted) return reply(empty);
+                if (guidanceEnabled() && !pendingGuidance.has(sessionId)) {
+                  draftPreview.guidance = guidance.preview(sessionId, sha256Text(cwd), liveDraft, dashboardSettings.localLearning);
+                }
+              } catch { /* Missing scope must not affect normal predictions. */ }
+            }
             const entry = sessionPredictions.query(sessionId, { instanceId: instanceId ?? null, turnId: url.searchParams.get('turnId') ?? null, revision: revisionParam !== null && revisionParam !== '' && Number.isInteger(Number(revisionParam)) ? Number(revisionParam) : null });
             if (!entry) return new Response(JSON.stringify({ ...empty, draftPreview }), { status: 200, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
             const plans = intentEngine.plans(sessionId).filter(plan =>
@@ -1740,7 +1777,10 @@ export function apply(ctx, rawConfig) {
               let payload = null;
               try { payload = await request.json(); } catch { payload = null; }
               if (payload && typeof payload === 'object' && !Array.isArray(payload)) {
+                const before = dashboardSettings;
                 dashboardSettings = sanitizeDashboardSettings({ ...dashboardSettings, ...payload });
+                if (before.proactiveHints !== dashboardSettings.proactiveHints ||
+                    before.localLearning !== dashboardSettings.localLearning) clearGuidance();
                 config.proactiveHints = dashboardSettings.proactiveHints;
                 applyRuntimeMode(dashboardSettings.mode);
                 dashboardSettingsPersisted = false;
@@ -1770,6 +1810,7 @@ export function apply(ctx, rawConfig) {
           methods: ['POST'],
           requestBody: 'buffered',
           fetch: async () => {
+            clearGuidance();
             canvas.clearAll();
             intentMemory.clearAll();
             draftPreviewMemory.clearAll();
@@ -1784,6 +1825,28 @@ export function apply(ctx, rawConfig) {
           },
         }),
       'dsh-speculative:privacy-clear-route',
+    );
+    ctx.effect(
+      () => connection.fetch.register({
+        path: '/api/speculative/guidance',
+        methods: ['POST'],
+        requestBody: 'buffered',
+        fetch: async request => {
+          const reply = valid => Response.json({ valid }, { headers: { 'cache-control': 'no-store' } });
+          let payload;
+          try { payload = await request.json(); } catch { return reply(false); }
+          const id = payload?.sessionId;
+          if (typeof id !== 'string' || !activeSessionIds.has(id) || !guidanceEnabled()) return reply(false);
+          const draft = drafts?.get(id);
+          if (!draft || draft.phase !== 'plain' || draft.rawPhase !== 'plain' ||
+              draft.instanceId !== payload.instanceId || draft.revision !== payload.revision) return reply(false);
+          let cwd;
+          try { cwd = await workingDirectory.ensure(agents.get(id), request.signal); } catch { return reply(false); }
+          if (!guidanceEnabled() || pendingGuidance.has(id) || drafts?.get(id) !== draft || request.signal?.aborted) return reply(false);
+          return reply(guidance.respond(id, sha256Text(cwd), draft.text, dashboardSettings.localLearning, payload.token, payload.action));
+        },
+      }),
+      'dsh-speculative:guidance-route',
     );
     ctx.effect(
       () => connection.fetch.register({
