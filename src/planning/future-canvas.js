@@ -88,6 +88,27 @@ function materialize(state, plans) {
   return { branches, materials };
 }
 
+// Only host claims advance the timeline. Keep counters with the owning canvas
+// generation so late tool completions cannot be attributed to the next goal.
+export function turnPolicy(current, replay, { learning, balanced, budget }) {
+  const rows = replay.map(row => row.activity).filter(Boolean);
+  const samples = [current, ...rows].filter(a =>
+    a?.outcome === 'completed' && a.afterPreparation && !a.failed).slice(0, 3);
+  const reduced = learning && balanced && budget > 1 && samples.length === 3 &&
+    samples.every(a => !a.preparedHits);
+  const quiet = learning && balanced &&
+    rows.slice(0, 3).filter(a => a.dismissed).length >= 2;
+  return { quiet, reduced, budget: reduced ? 1 : budget, samples: samples.length };
+}
+
+function activity(previous) {
+  return {
+    outcome: 'running', afterPreparation: !!previous?.idleReads,
+    idleReads: 0, adjustments: 0, exact: 0, range: 0, native: 0, failed: 0,
+    preparedHits: 0, elapsedMs: null, displayed: false, dismissed: false, inserted: false,
+  };
+}
+
 export class FutureCanvas {
   #sessions = new Map();
   #limit;
@@ -95,6 +116,15 @@ export class FutureCanvas {
   constructor(limit = 32) { this.#limit = limit; }
   clear(id) { this.#sessions.delete(id); }
   clearAll() { this.#sessions.clear(); }
+  resetPolicy() {
+    for (const state of this.#sessions.values()) {
+      for (const row of [state, ...state.replay]) {
+        if (!row.activity) continue;
+        row.activity.dismissed = row.activity.displayed = row.activity.inserted = false;
+        row.activity.afterPreparation = false;
+      }
+    }
+  }
   #get(id) {
     const state = this.#sessions.get(id);
     if (state && Date.now() >= state.expires) { this.clear(id); return; }
@@ -114,7 +144,7 @@ export class FutureCanvas {
     return prefix ? text.slice(prefix.length + 1) : text;
   }
 
-  confirm(id, snapshot, predictions, plans, learnedId, actual = snapshot.currentGoal) {
+  confirm(id, snapshot, predictions, plans, learnedId, actual = snapshot.currentGoal, hostTurn) {
     const old = this.#get(id);
     const goal = snapshot.currentGoal;
     const replay = old?.replay ?? [];
@@ -122,7 +152,8 @@ export class FutureCanvas {
       const previous = materialize(old, plans).branches;
       const choice = this.choiceText(id, actual);
       const hit = previous.filter(b => matchesDirection(choice, b.label)).sort((a, b) => b.label.length - a.label.length)[0];
-      replay.unshift({ goal: old.goal, actual: actual.slice(0, 240),
+      replay.unshift({ goal: old.goal, activity: old.activity && { ...old.activity,
+          outcome: old.activity.outcome === 'running' ? 'unknown' : old.activity.outcome }, actual: actual.slice(0, 240),
         suggestions: previous.map((b, i) => ({ label: b.label, status: b.status,
           learned: hit === b && !!learnedId && old.branches[i].types.some(type => old.intents.get(type) === learnedId),
           outcome: hit === b ? 'hit' : hit || b.archived || b.impact ? 'unused' : 'changed' })) });
@@ -139,8 +170,54 @@ export class FutureCanvas {
     for (const b of past.slice(0, 4)) branches.push({ ...b, types: [], sources: [], archived: true, origin: b.origin ?? old.goal });
     this.clear(id);
     this.#sessions.set(id, { goal, questions: snapshot.unresolvedQuestions.slice(-3), branches, replay,
-      intents: new Map(), detached: new Map(), turn: this.#sequence, workspace: old?.workspace, revision: randomUUID(), expires: Date.now() + TTL, folded: false });
+      hostTurn, activity: Number.isInteger(hostTurn) ? activity(old?.activity) : undefined,
+      intents: new Map(), detached: new Map(), turn: ++this.#sequence, workspace: old?.workspace, revision: randomUUID(), expires: Date.now() + TTL, folded: false });
     if (this.#sessions.size > this.#limit) this.clear(this.#sessions.keys().next().value);
+  }
+
+  activity(id) { return this.#get(id)?.activity; }
+
+  bindWorkspace(id, generation, workspace) {
+    const s = this.#get(id);
+    if (!s || generation !== s.turn) return;
+    if (s.workspace && s.workspace !== workspace) return false;
+    s.workspace = workspace;
+    return true;
+  }
+
+  // Only aggregate counters leave the session panel. No goal, draft, path or ID.
+  stats() {
+    const totals = { turns: 0, exact: 0, range: 0, native: 0, failed: 0, preparedHits: 0,
+      elapsedMs: null, displayed: 0, inserted: 0, dismissed: 0 };
+    for (const id of this.#sessions.keys()) {
+      const s = this.#get(id);
+      if (!s) continue;
+      for (const { activity: a } of [s, ...s.replay]) {
+        if (!a) continue;
+        totals.turns++;
+        for (const field of ['exact', 'range', 'native', 'failed', 'preparedHits', 'displayed', 'inserted', 'dismissed']) {
+          totals[field] += Number(a[field]);
+        }
+        if (a.elapsedMs !== null) totals.elapsedMs = (totals.elapsedMs ?? 0) + a.elapsedMs;
+      }
+    }
+    return totals;
+  }
+
+  finish(id, turn, reason) {
+    const state = this.#get(id);
+    if (state?.hostTurn !== turn || state?.activity?.outcome !== 'running') return;
+    state.activity.outcome = reason === 'completed' ? 'completed' : reason === 'aborted' ? 'aborted' : 'failed';
+  }
+
+  director(id, options) {
+    const s = this.#get(id);
+    if (!s?.activity) return;
+    const policy = turnPolicy(s.activity, s.replay, options);
+    const chosen = s.branches.find(b => b.id === s.priority && active(b));
+    const preferred = chosen && !chosen.sources.length ? s.intents.get(chosen.types[0]) : undefined;
+    return { ...policy, revision: s.revision, preferred, canvasOnly: s.folded || (!!chosen && !preferred),
+      manual: !!chosen || s.folded || s.branches.some(b => b.archived && !b.origin) };
   }
 
   markLearned(id, turn) {
@@ -174,7 +251,7 @@ export class FutureCanvas {
     const state = this.#get(id);
     if (!state) return { sessionId: id, branches: [], materials: [], replay: [] };
     const { goal, revision, turn, questions, folded, replay, priority } = state;
-    return { sessionId: id, goal, revision, turn, questions, folded, replay, priority, ...materialize(state, plans) };
+    return { sessionId: id, goal, revision, turn, questions, folded, replay, priority, activity: state.activity, ...materialize(state, plans) };
   }
 
   control(id, payload, plans, cancel, restore) {
@@ -242,6 +319,7 @@ export class FutureCanvas {
         }
       }
     }
+    if (state.activity) state.activity.adjustments++;
     state.revision = randomUUID();
     return 'ok';
   }

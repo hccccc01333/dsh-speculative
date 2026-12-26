@@ -100,6 +100,8 @@ export class DraftStore {
     return this.#sessions.get(sessionId);
   }
 
+  clearAll() { this.#sessions.clear(); }
+
   clear(sessionId) {
     this.#sessions.delete(sessionId);
   }

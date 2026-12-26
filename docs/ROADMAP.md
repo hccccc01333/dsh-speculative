@@ -1,6 +1,6 @@
 # DSH Speculative 实施路线
 
-从 V1.2.0 起步，先解决「准备状态能否相信」，再解决「何时值得提示」，最后扩展到会话协作和长期学习。V1.2.1 已通过[发布验收](https://github.com/hccccc01333/dsh-speculative/blob/v1.2.1/research/release-evidence.json)。V1.3.1 已通过[发布验收](https://github.com/hccccc01333/dsh-speculative/blob/v1.3.1/research/release-evidence.json)。V1.4 已通过[发布验收](https://github.com/hccccc01333/dsh-speculative/blob/v1.4.0/research/release-evidence.json)，V1.5 已通过[发布验收](https://github.com/hccccc01333/dsh-speculative/blob/v1.5.0/research/release-evidence.json)。V1.6 已通过[发布验收](https://github.com/hccccc01333/dsh-speculative/blob/v1.6.0/research/release-evidence.json)。V1.7 已通过[发布验收](https://github.com/hccccc01333/dsh-speculative/blob/v1.7.0/research/release-evidence.json)。V2.0 仍为计划。实际版本以 [package.json](../package.json) 和发布记录为准。
+从 V1.2.0 起步，先解决「准备状态能否相信」，再解决「何时值得提示」，最后扩展到会话协作和长期学习。V1.2.1 已通过[发布验收](https://github.com/hccccc01333/dsh-speculative/blob/v1.2.1/research/release-evidence.json)。V1.3.1 已通过[发布验收](https://github.com/hccccc01333/dsh-speculative/blob/v1.3.1/research/release-evidence.json)。V1.4 已通过[发布验收](https://github.com/hccccc01333/dsh-speculative/blob/v1.4.0/research/release-evidence.json)，V1.5 已通过[发布验收](https://github.com/hccccc01333/dsh-speculative/blob/v1.5.0/research/release-evidence.json)。V1.6 已通过[发布验收](https://github.com/hccccc01333/dsh-speculative/blob/v1.6.0/research/release-evidence.json)。V1.7 已通过[发布验收](https://github.com/hccccc01333/dsh-speculative/blob/v1.7.0/research/release-evidence.json)。V2.0 已进入开发版验证。实际版本以 [package.json](../package.json) 和发布记录为准。
 
 [产品设计](FUTURE_UI.md) · [DSH 扩展点核查](DSH_EXTENSIONS.md) · [产品工程原则](../AGENTS.md)
 
@@ -133,11 +133,26 @@ node --permission --allow-fs-read=* --test --test-isolation=none test/v121-prepa
 
 Windows 和 Ubuntu 上的 Node 22、24 均通过 297 项测试。隔离 DSH Web 验证了连续中断后的恢复、跨会话保存、清除后旧草稿按钮失效，以及手动安装后 Skill 仅供用户调用。详见[实机验收记录](https://github.com/hccccc01333/dsh-speculative/blob/v1.7.0/research/product-release-evidence.json)。
 
-## 后续版本 · V2.0
+## 第七阶段 · V2.0 预测式认知层（2.0.0 开发版）
 
-| 顺序 | 第一条可用流程 | 独立验收 |
-| --- | --- | --- |
-| V2.0 | 连续完成普通输入、异步准备、分支调整、正式调用、回放和清除 | 使用隔离的真实 DSH 验证安装、启停、卸载、资源上限、错误回退、费用与隐私。关闭插件后原生工作流不受影响 |
+| 操作 | 可观察结果 |
+| --- | --- |
+| 在原生输入框输入带文件名的目标 | 普通输入触发受限的只读准备。已启动与已核验分开展示，输入变化会撤销不再匹配的准备。主动建议保持默认关闭 |
+| 开启输入建议，在「未来画布」取消一个方向、优先另一个 | 输入区只提供一项建议。优先方向先于会话学习和一般追问。折叠、合并等无法安全转成单个候选的选择留在画布中。点击前复查会话、版本和编辑器 |
+| 修改草稿并发送 | 重要歧义和已知约束冲突优先于补全。插入、实际提交和成功完成独立记录。未发送内容不计入行为学习 |
+| 让 DSH 正式读取 | 正式读取仍独立核验权限、版本和范围。回放区分完整复用、范围复用、原生读取和失败。文件变化时使用原生路径 |
+| 继续提问，展开「预测回放」 | 每条历史目标下保留该轮活动及之后实际发送的选择。当前轮和最近八轮计入汇总。多次读取耗时按调用累加，无观测时显示未知，不能据此推算节省时间 |
+| 清除学习记录 | 撤销后台准备、旧建议、回放、缓存与工作区保存的流程。保留原生草稿和对话。切换工作区后旧画布与建议失效 |
+
+### 均衡模式
+
+- 开启本地学习时，取回放窗口中最近三次空闲预读之后成功完成且没有读取失败的轮次。三次均未命中预读时，将下一次空闲计划限制为一项任务。命中后重新按配置上限规划。样本不足时按原设置运行。
+- 前三轮中至少两轮明确关闭建议时，暂缓一般推荐。重复点击只计一轮。重要范围核对、准备状态和手动画布仍然可用。关闭学习、改用其他模式或清除记录后不再应用这两项调整。
+- 所有调整只作用于本会话，不提高资源上限，不打开主动建议、额外模型调用、网络预测或跨会话学习。
+
+[宿主联动回归](../test/v121-integration.test.mjs) · [交互回归](../test/client.test.mjs) · [策略回归](../test/future-canvas.test.mjs) · [隐私说明](PRIVACY.md)
+
+发布前仍需以同一候选版本在隔离的真实 DSH 验证安装、启停、卸载、资源上限、错误回退、费用和隐私。关闭插件后原生工作流应保持可用。
 
 每版单独验证并记录可用、受宿主限制和未实现的范围。效果证据优先选择实际可复用结果、错误回退、前台等待、额外开销和用户打扰情况。没有真实观测时保留未知值。论文复现与大规模付费对照不作为产品发布条件。
 

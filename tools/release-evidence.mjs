@@ -22,7 +22,7 @@ function matchesCandidate(root, sha) {
 }
 
 /**
- * Product-first V1.0 gate. 300-scenario paired experiments and statistical
+ * Product release gate. 300-scenario paired experiments and statistical
  * significance are optional research, not release blockers. Required: installable
  * lifecycle, real DSH core behavior, correctness/invalidations/fallback, cost and
  * memory bounds, usable UI, green tests/CI and recorded operator approval.
@@ -32,7 +32,7 @@ export async function evaluateReleaseEvidence({ root = process.cwd(), runTests =
   const checks = [], missing = [];
   const add = (id, ok, detail) => { checks.push({ id, ok: Boolean(ok), detail }); if (!ok) missing.push(id); };
 
-  add('final-version-1.7.0', pkg.version === '1.7.0', `version=${pkg.version}`);
+  add('final-version-2.0.0', pkg.version === '2.0.0', `version=${pkg.version}`);
   if (runTests) {
     // Bound simultaneous test processes on workstations. The default CI suite
     // still exercises Node's normal parallelism and all files run in both.
@@ -78,7 +78,7 @@ export async function evaluateReleaseEvidence({ root = process.cwd(), runTests =
   const pilot = readJson(path.join(root, 'benchmarks/reports/v1-sdk-paired-pilot-b01.json'));
   if (pilot) notes.push('SDK/live pilots remain useful engineering evidence; no statistical significance requirement.');
   const ready = missing.length === 0;
-  return { schemaVersion: 2, kind: 'v1-product-release-evidence-gate', generatedAt: new Date().toISOString(), packageVersion: pkg.version ?? null,
+  return { schemaVersion: 2, kind: 'v2-product-release-evidence-gate', generatedAt: new Date().toISOString(), packageVersion: pkg.version ?? null,
     ready, decision: ready ? 'GO' : 'NO-GO', missing, checks, notes };
 }
 

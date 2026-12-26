@@ -83,6 +83,8 @@ export class FeedbackStore {
     return round3(Math.min(0.5, Math.max(0.2, 0.35 + (0.5 - precision) * 0.3)));
   }
 
+  clearAll() { this.#sessions.clear(); }
+
   delete(sessionId) {
     this.#sessions.delete(sessionKey(sessionId));
   }

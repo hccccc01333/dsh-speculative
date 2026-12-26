@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.0.0 — Predictive Cognitive Layer (unreleased)
+
+- Coordinate draft guidance, conversation follow-ups, learned transitions and explicit canvas choices. Recheck a suggestion against the current editor and branch revision before applying it.
+- Show per-turn read outcomes, measured read time and canvas actions in replay. Keep dashboard totals anonymous and bounded.
+- In balanced mode, reduce idle work after repeated unused preparations and pause optional suggestions after repeated dismissals. Preserve manual controls, scope checks and native fallback.
+- Revoke outstanding predictions, pending draft reads, session preferences and replay on privacy clear.
+
 ## 1.7.0 — Future Memory (2026-12-26)
 
 - Learn next actions and repeated workflows from successful turns within a session. Show the evidence for a suggestion and avoid counting interrupted work as a success.

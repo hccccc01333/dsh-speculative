@@ -133,6 +133,8 @@ export class ToolNgramPredictor {
     return null;
   }
 
+  clearAll() { this.#sessions.clear(); }
+
   delete(sessionId) {
     this.#sessions.delete(sessionId);
   }

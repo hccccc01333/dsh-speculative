@@ -84,7 +84,7 @@ function harness(t, config = {}) {
   h.formal = async (name = 'read', args = { file_path: path.resolve('test/fixtures/demo.txt'), offset: 1, limit: 2 }) => {
     const exec = { agent, name, arguments: args, definition: definition(name), signal: new AbortController().signal };
     return handlers.get('tools/execute').reduceRight((next, fn) => () => fn(exec, next),
-      async () => { h.native++; return { isError: false, value: 'native' }; })();
+      async () => { h.native++; return h.nativeRead ? h.nativeRead() : { isError: false, value: 'native' }; })();
   };
   return h;
 }
@@ -743,3 +743,211 @@ test('a short recognized action updates the active goal and opens recovery even 
   assert.equal(next.goal, '举例');
   assert.equal((await submit('好的')).goal, '举例');
 });
+
+function claim(h, turn, text) {
+  h.emit('agent/inbox/claimed', { agent: { id: 's:1' }, turn,
+    message: { id: 'turn-' + turn, role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text }] } });
+}
+
+test('2.0 follows a draft through dispatch, manual priority, actual service, replay and reset', async t => {
+  const h = harness(t, { proactiveHints: true });
+  const input = { sessionId: 's:1', instanceId: 'tab', phase: 'plain', revision: 1 };
+  const text = '请分析 test/fixtures/demo.txt 的内容，比较几种优化方案';
+  const gate = Promise.withResolvers();
+  h.beforeReturn = () => gate.promise;
+  await h.fetch('draft', { ...input, text });
+  await until(() => h.calls.length > 0);
+  const preview = () => h.fetch('next-intents', null, '&draftRevision=1&draftInstance=tab');
+  assert.equal((await preview()).draftPreview.state, 'preparing');
+  gate.resolve();
+  await until(async () => (await preview()).draftPreview.state === 'ready');
+  assert.equal((await h.fetch('canvas')).activity, undefined);
+  await h.idle(text);
+  await h.done();
+  const first = await h.fetch('canvas');
+  const chosen = first.branches[1];
+  const view = await h.fetch('canvas', { action: 'prioritize', ids: [chosen.id], revision: first.revision });
+  assert.equal(view.activity.adjustments, 1);
+  const next = await h.fetch('next-intents');
+  assert.equal(next.director.preferred, next.predictions[0].id);
+  assert.equal(next.predictions[0].description, chosen.label);
+  const feedback = { sessionId: 's:1', intentId: next.director.preferred, event: 'dismissed' };
+  assert.equal((await h.fetch('intent-feedback', { ...feedback, revision: first.revision })).recorded, false);
+  assert.equal(view.activity.preparedHits, 0);
+  claim(h, 2, chosen.label);
+  assert.deepEqual((await h.formal()).value.lines.map(l => l.text), ['alpha', 'beta']);
+  h.identity = 'replacement';
+  assert.equal((await h.formal()).value, 'native');
+  h.end(2);
+  await setImmediate();
+  const done = await h.fetch('canvas');
+  assert.equal(done.activity.outcome, 'completed');
+  assert.equal(done.activity.range, 1);
+  assert.equal(done.activity.native, 1);
+  assert.equal(done.activity.preparedHits, 1);
+  assert.ok(Number.isFinite(done.activity.elapsedMs));
+  assert.equal(done.replay[0].activity.adjustments, 1);
+  assert.ok(done.replay[0].suggestions.some(s => s.outcome === 'hit' && s.learned));
+  claim(h, 3, '换个主题，解释一个概念');
+  const last = await h.fetch('canvas');
+  assert.deepEqual(last.replay[0].activity, done.activity);
+  assert.equal(last.activity.elapsedMs, null);
+  assert.equal((await h.fetch('stats')).cost.predictionCalls, 0);
+  assert.equal((await h.fetch('privacy/clear', {})).cleared, true);
+  assert.deepEqual((await h.fetch('canvas')).replay, []);
+  assert.deepEqual((await h.fetch('next-intents')).predictions, []);
+  const stats = await h.fetch('stats');
+  assert.equal(stats.reuse.entries, 0);
+  assert.equal(stats.draft.sessions, 0);
+  assert.deepEqual(stats.feedback, {});
+  assert.equal((await h.formal()).value, 'native');
+});
+
+test('read service belongs only to its live host turn and reports failures separately', async t => {
+  const h = harness(t);
+  claim(h, 1, '请分析这个文件');
+  const wait = Promise.withResolvers();
+  h.nativeRead = () => wait.promise;
+  const inFlight = h.formal();
+  await until(() => h.native === 1);
+  claim(h, 2, '换一个问题');
+  wait.resolve({ isError: false, value: 'late' });
+  assert.equal((await inFlight).value, 'late');
+  h.nativeRead = () => ({ isError: true, value: 'failure' });
+  await h.formal();
+  h.end(1);
+  const view = await h.fetch('canvas');
+  assert.equal(view.replay[0].activity.outcome, 'unknown');
+  assert.equal(view.replay[0].activity.elapsedMs, null);
+  assert.equal(view.activity.outcome, 'running');
+  assert.equal(view.activity.native, 0);
+  assert.equal(view.activity.failed, 1);
+  h.end(2, 'aborted');
+  assert.equal((await h.fetch('canvas')).activity.outcome, 'aborted');
+});
+
+test('clear cancels outstanding draft work and revokes the old editor and feedback generation', async t => {
+  const h = harness(t, { proactiveHints: true });
+  claim(h, 1, '请讲解这个概念');
+  const { revision } = await h.fetch('canvas');
+  const wait = Promise.withResolvers();
+  h.beforeReturn = () => wait.promise;
+  await h.fetch('draft', { sessionId: 's:1', instanceId: 'tab', revision: 2, phase: 'plain', text: '请读取 test/fixtures/demo.txt' });
+  await until(() => h.calls.length);
+  assert.equal((await h.fetch('privacy/clear', {})).cleared, true);
+  assert.ok(h.calls[0].signal.aborted);
+  wait.resolve();
+  await setImmediate();
+  assert.equal((await h.fetch('stats')).reuse.entries, 0);
+  assert.equal((await h.fetch('next-intents', null, '&draftInstance=tab&draftRevision=2')).draftPreview, undefined);
+  assert.equal((await h.fetch('intent-feedback', { sessionId: 's:1', revision, event: 'dismissed' })).recorded, false);
+});
+
+test('a pair of distinct dismissed turns pauses optional suggestions and recovers without persisting', async t => {
+  const h = harness(t, { proactiveHints: true });
+  const submit = memoryTurns(h);
+  for (let i = 0; i < 2; i++) {
+    const { revision, director } = await submit('请解释一个新概念' + i);
+    assert.equal(director.quiet, false);
+    for (const event of ['displayed', 'dismissed', 'dismissed']) {
+      assert.equal((await h.fetch('intent-feedback', { sessionId: 's:1', revision, event })).recorded, true);
+    }
+  }
+  assert.equal((await submit('下一轮讲解')).director.quiet, true);
+  assert.equal((await submit('再来一个例子')).director.quiet, true);
+  assert.equal((await submit('再换一个例子')).director.quiet, false);
+  await h.fetch('settings', { localLearning: false });
+  const view = await h.fetch('canvas');
+  assert.equal(view.replay.some(r => r.activity.dismissed), false);
+  assert.equal((await h.fetch('intent-feedback', { sessionId: 's:1', revision: view.revision, event: 'dismissed' })).recorded, false);
+});
+
+test('balanced idle budget drops only after three unused preparations and recovers on verified reuse', async t => {
+  const h = harness(t);
+  const agent = { id: 's:1' };
+  await h.idle();
+  await h.done();
+  for (let turn = 2; turn <= 4; turn++) {
+    const before = await h.fetch('canvas');
+    assert.ok(before.activity.idleReads > 0, 'real dispatch before ' + turn);
+    assert.equal(before.director.reduced, false);
+    // Force another real preparation instead of retaining a verified reference.
+    h.identity = 'file-' + turn;
+    t.mock.timers.tick(6000);
+    claim(h, turn, '总结 test/fixtures/demo.txt 和 README.md 的内容');
+    h.emit('agent/status', { agent, status: 'running' });
+    h.end(turn);
+    await setImmediate();
+    h.emit('agent/status', { agent, status: 'idle' });
+    t.mock.timers.tick(1501);
+    await until(async () => (await h.fetch('next-intents')).predictions.length);
+    await h.done();
+  }
+  const view = await h.fetch('canvas');
+  assert.equal(view.director.samples, 3);
+  assert.equal(view.director.reduced, true);
+  assert.equal(view.director.budget, 1);
+  assert.equal(view.activity.idleReads, 1);
+  assert.equal((await h.fetch('settings')).settings.mode, 'balanced');
+  claim(h, 5, '读前两行');
+  assert.deepEqual((await h.formal()).value.lines.map(l => l.text), ['alpha', 'beta']);
+  h.end(5);
+  const recovered = await h.fetch('canvas');
+  assert.equal(recovered.director.reduced, false);
+  assert.equal(recovered.director.budget, 2);
+});
+
+test('workspace changes hide context-only recommendations and invalidate their feedback generation', async t => {
+  const h = harness(t, { proactiveHints: true });
+  await h.idle('请解释遥远星球上的递归概念');
+  await h.done();
+  const old = await h.fetch('next-intents');
+  assert.ok(old.predictions.length);
+  assert.ok(old.director.revision);
+  h.cwd = path.dirname(process.cwd());
+  const hidden = await h.fetch('next-intents');
+  assert.deepEqual(hidden.predictions, []);
+  assert.equal(hidden.director, undefined);
+  assert.equal((await h.fetch('canvas')).goal, undefined);
+  claim(h, 2, '在新工作区讲解排序');
+  await setImmediate();
+  assert.equal((await h.fetch('intent-feedback', {
+    sessionId: 's:1', revision: old.director.revision, event: 'dismissed',
+  })).recorded, false);
+  assert.equal((await h.fetch('stats')).nextIntent.activity.turns, 0);
+});
+
+test('the activity window stays anonymous, expires, and treats cached native reads separately from prefetch', async t => {
+  const h = harness(t, { prefetchEnabled: false });
+  h.nativeRead = () => ({ isError: false, value: {
+    path: path.resolve('test/fixtures/demo.txt'), offset: 1, totalLines: 3,
+    lines: [{ number: 1, text: 'alpha' }, { number: 2, text: 'beta' }],
+  } });
+  claim(h, 1, '请讲解唯一测试标题');
+  await h.formal();
+  await h.formal();
+  const activity = (await h.fetch('stats')).nextIntent.activity;
+  assert.equal(activity.native, 1);
+  assert.equal(activity.exact, 1);
+  assert.equal(h.native, 1);
+  assert.equal(activity.preparedHits, 0);
+  assert.doesNotMatch(JSON.stringify(activity), /唯一测试标题|demo.txt|s:1/);
+  h.end(1);
+  for (let turn = 2; turn < 18; turn++) {
+    claim(h, turn, '继续分析问题' + turn);
+    h.end(turn);
+  }
+  assert.equal((await h.fetch('stats')).nextIntent.activity.turns, 9);
+  assert.equal((await h.fetch('stats')).nextIntent.activity.elapsedMs, null);
+  t.mock.timers.tick(30 * 60 * 1000 + 1);
+  assert.equal((await h.fetch('stats')).nextIntent.activity.turns, 0);
+});
+
+for (const settings of [{ proactiveHints: false }, { proactiveHints: true, nextIntentMode: 'shadow' }]) {
+  test('no prompt decisions with hints suppressed by ' + (settings.nextIntentMode || 'opt-out'), async t => {
+    const h = harness(t, settings);
+    const { revision } = await memoryTurns(h)('解释归并排序');
+    assert.equal((await h.fetch('stats')).nextIntent.proactiveHints, false);
+    assert.equal((await h.fetch('intent-feedback', { sessionId: 's:1', revision, event: 'dismissed' })).recorded, false);
+  });
+}

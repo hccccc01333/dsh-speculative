@@ -103,3 +103,32 @@ test('canvas state is bounded by session, expiry and workspace', t => {
   t.mock.timers.tick(30 * 60_000);
   assert.equal(store.view('two', []).goal, undefined);
 });
+
+test('only balanced mode learns from recent completed work and never increases the configured limit', () => {
+  const { store, predictions } = fixture();
+  const options = { learning: true, balanced: true, budget: 2 };
+  for (let turn = 1; turn <= 5; turn++) {
+    store.confirm('u', { currentGoal: 'task', unresolvedQuestions: [] }, predictions, [], undefined, 'task', turn);
+    const row = store.activity('u');
+    row.idleReads++;
+    row.dismissed = true;
+    if (turn === 2) row.failed++;
+    store.finish('u', turn, turn === 3 ? 'aborted' : 'completed');
+  }
+  assert.equal(store.director('u', options).samples, 2);
+  assert.equal(store.director('u', options).reduced, false);
+  store.confirm('u', { currentGoal: 'task', unresolvedQuestions: [] }, predictions, [], undefined, 'task', 6);
+  store.finish('u', 6, 'completed');
+  assert.equal(store.director('u', options).budget, 1);
+  assert.equal(store.director('u', options).quiet, true);
+  for (const setting of [{ learning: false }, { balanced: false }]) {
+    const policy = store.director('u', { ...options, ...setting });
+    assert.equal(policy.budget, 2);
+    assert.equal(policy.quiet, false);
+  }
+  assert.equal(store.director('u', { ...options, budget: 0 }).budget, 0);
+  assert.equal(store.director('u', { ...options, budget: 1 }).budget, 1);
+  store.resetPolicy();
+  assert.equal(store.director('u', options).samples, 0);
+  assert.equal(store.director('u', options).quiet, false);
+});

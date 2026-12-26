@@ -107,12 +107,13 @@ window.__ModuleLoader__.load({
       return Number.isInteger(value) ? String(value) : value.toFixed(3);
     }
 
-    function postSuggestionEvent(sessionId, intentId, event) {
-      if (typeof fetch !== 'function' || typeof sessionId !== 'string' || !sessionId || typeof intentId !== 'string' || !intentId) return;
+    function postSuggestionEvent(sessionId, intentId, event, revision) {
+      if (!intentId && !['displayed', 'inserted', 'dismissed'].includes(event)) return;
+      if (typeof fetch !== 'function' || typeof sessionId !== 'string' || !sessionId || (!intentId && !revision)) return;
       try {
         fetch('/api/speculative/intent-feedback', {
           method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ sessionId, intentId, event }),
+          body: JSON.stringify({ sessionId, intentId, event, revision }),
         }).catch(() => {});
       } catch {
         // Feedback telemetry must never interfere with the composer.
@@ -123,6 +124,7 @@ window.__ModuleLoader__.load({
     const h = React.createElement;
     const tr = (zh, en) => /^zh/i.test(globalThis.document?.documentElement?.lang || 'en') ? zh : en;
     const controls = new Set();
+    const refreshHints = new Set();
     let slots;
 
     function plainInput(input) {
@@ -239,7 +241,7 @@ window.__ModuleLoader__.load({
     function chooseHint(text, data, delta) {
       const now = Date.now();
       const predictions = data?.expiresAt > now && Array.isArray(data.predictions)
-        ? data.predictions.filter(p => p?.confidence >= 0.6 && typeof p.description === 'string' &&
+        ? data.predictions.filter(p => p && (p.confidence >= 0.6 || p.id === data.director?.preferred) && typeof p.description === 'string' &&
           p.description.trim() && p.id && (!p.expiresAt || p.expiresAt > now)) : [];
       if (text) {
         const preview = data?.draftPreview;
@@ -250,18 +252,23 @@ window.__ModuleLoader__.load({
         const guide = preview?.guidance;
         let selected = !preview && hint?.kind === 'refine' ? null : hint;
         if (guide?.muted) selected = null;
-        else if (guide?.token && guide.insert && !['completion', 'question', 'attachment', 'change'].includes(hint?.kind)) {
+        else if (guide?.token && guide.insert && hint?.kind !== 'question' &&
+          (['divergence', 'correction'].includes(guide.kind) || !['completion', 'attachment', 'change'].includes(hint?.kind))) {
           selected = { kind: guide.kind, label: guide.label, insert: guide.insert, guidance: guide };
         }
         return state === 'preparing' || state === 'ready' ? { ...(selected || { kind: 'status', label: '' }), state } : selected;
       }
-      const item = predictions.sort((a, b) => b.confidence - a.confidence)[0];
+      if (data?.director?.canvasOnly) return null;
+      const item = predictions.find(p => p.id === data?.director?.preferred)
+        ?? predictions.find(p => p.source?.includes('session-transition'))
+        ?? predictions.sort((a, b) => b.confidence - a.confidence)[0];
       if (!item || item.description.length > 96) return null;
       const plan = data.plans?.find(p => p.intentId === item.id && p.revision === data.revision && p.expiresAt > now);
       const reads = plan?.tasks?.filter(t => t.capability === 'file.read') || [];
       const ready = plan?.status === 'ready' && reads.length && reads.every(t => t.status === 'ready');
       const running = plan?.status === 'preparing' && plan.tasks.some(t => t.status === 'preparing' && t.started);
-      return { kind: 'next', label: item.description, insert: item.description, id: item.id,
+      return { kind: 'next', directed: data.director?.manual || item.source?.includes('session-transition'),
+        label: item.description, insert: item.description, id: item.id,
         state: ready ? 'ready' : running ? 'preparing' : '', until: Math.min(data.expiresAt, item.expiresAt || Infinity, plan?.expiresAt || Infinity) };
     }
 
@@ -298,6 +305,16 @@ window.__ModuleLoader__.load({
 
     function usePrediction(sessionId, revision, enabled, refresh, cwd) {
       const [response, setResponse] = React.useState(null);
+      const [changes, changed] = React.useState(0);
+      React.useEffect(() => {
+        const invalidate = id => {
+          if (id && id !== sessionId) return;
+          setResponse(null);
+          changed(n => n + 1);
+        };
+        refreshHints.add(invalidate);
+        return () => refreshHints.delete(invalidate);
+      }, [sessionId]);
       React.useEffect(() => {
         if (!enabled) { setResponse(null); return; }
         const controller = new AbortController();
@@ -318,7 +335,7 @@ window.__ModuleLoader__.load({
         };
         update();
         return () => { controller.abort(); clearTimeout(timer); };
-      }, [sessionId, revision, enabled, refresh, cwd]);
+      }, [sessionId, revision, enabled, refresh, cwd, changes]);
       return enabled && response?.cwd === cwd && response?.sessionId === sessionId && response.draftPreview?.revision === revision ? response : null;
     }
 
@@ -801,6 +818,27 @@ window.__ModuleLoader__.load({
           error && h('small', { role: 'alert' }, error)));
     }
 
+    function turnDetails(a, policy) {
+      if (!a) return null;
+      const parts = [];
+      const count = (n, zh, en) => { if (n) parts.push(tr(zh, en) + ' ' + n); };
+      count(a.idleReads, '空闲预读', 'Idle reads');
+      count(a.adjustments, '画布调整', 'Canvas changes');
+      count(a.exact, '完整复用', 'Exact reuse');
+      count(a.range, '范围复用', 'Range reuse');
+      count(a.native, '原生读取', 'Native reads');
+      count(a.failed, '读取失败', 'Failed reads');
+      if (Number.isFinite(a.elapsedMs)) parts.push(tr('正式读取共 ', 'Read time ') + a.elapsedMs + ' ms');
+      if (a.inserted) parts.push(tr('已填入建议', 'Suggestion inserted'));
+      if (a.dismissed) parts.push(tr('已关闭建议', 'Suggestion dismissed'));
+      const name = { running: tr('进行中', 'In progress'), completed: tr('已完成', 'Completed'),
+        failed: tr('未完成', 'Incomplete'), aborted: tr('已中断', 'Interrupted') }[a.outcome];
+      return h('div', { className: 'item' },
+        h('small', null, [name, ...parts].filter(Boolean).join(' · ')),
+        policy?.reduced && h('div', null, h('small', null, tr('最近三次准备后均未复用，空闲时只安排一项任务。', 'No prepared hits after three attempts. Idle work is limited to one task.'))),
+        policy?.quiet && h('div', null, h('small', null, tr('最近多次关闭建议，暂缓主动推荐。画布仍可使用。', 'Suggestions paused after repeated dismissals. Canvas stays available.'))));
+    }
+
     function Canvas({ sessionId, cwd }) {
       const [data, setData] = React.useState(null);
       const [selection, select] = React.useState([]);
@@ -834,6 +872,7 @@ window.__ModuleLoader__.load({
             setData(result);
             if (verifyInsert) return verifyInsert(result);
             if (result.result === 'ok') {
+              for (const refresh of refreshHints) refresh(sessionId);
               if (payload?.memory) setFlowRequest(0);
               select([]); setText(''); announce(payload?.memory?.action === 'save' ? tr('已保存到当前工作区', 'Saved for this workspace') : tr('画布已更新', 'Canvas updated'));
             } else if (result.result) {
@@ -955,6 +994,7 @@ window.__ModuleLoader__.load({
             button(tr('磁场', 'Magnet'), () => setMagnet(!magnet), { 'aria-pressed': magnet, title: tr('优先显示锁定、共享或相关方向', 'Bring pinned, shared and likely paths closer') }),
             button(data.folded ? tr('展开', 'Expand') : tr('最终方案', 'Final plan'), () => action(data.folded ? 'expand' : 'fold')))),
         h('div', { className: 'goal' }, data.goal),
+        turnDetails(data.activity, data.director),
         memory && !data.folded && h(MemoryPanel, { key: memory.token + ':' + flowRequest, memory, busy, send: sendMemory,
           requested: !!flowRequest, verify: verifyMemory, insert: prompt => insert(null, prompt) }),
         lab && !data.folded && h(InteractiveLab, { spec: lab, key: data.turn }),
@@ -989,7 +1029,7 @@ window.__ModuleLoader__.load({
         h('details', null, h('summary', null, tr('预测回放', 'Replay'), ' · ', data.replay.length),
           !data.replay.length && h('small', null, tr('下一次发送后可回看实际选择。', 'Send another message to see what happened.')),
           ...data.replay.map((r, i) => h('div', { className: 'block item', key: i },
-            h('strong', null, r.goal),
+            h('strong', null, r.goal), turnDetails(r.activity),
             ...r.suggestions.map((s, j) => h('div', { key: j }, s.label, h('small', null, ' · ', canvasStatus(s.outcome), ' · ', canvasStatus(s.status), s.learned && tr(' · 已学习', ' · Learned')))),
             h('div', { className: 'item' }, tr('实际发送 → ', 'Sent → '), r.actual)))));
     }
@@ -1036,7 +1076,7 @@ window.__ModuleLoader__.load({
       React.useEffect(() => { if (stats) setOverride(null); }, [stats]);
       const ordinary = plainInput(state) && !composing && !pending;
       const published = useDraft(sessionId, ordinary ? text : '', revision, state?.phase);
-      const optedIn = (override ?? stats?.nextIntent?.proactiveHints) === true;
+      const optedIn = (override ?? stats?.nextIntent?.proactiveHints) === true && !['off', 'shadow'].includes(stats?.nextIntent?.mode);
       React.useEffect(() => { setRewrite(null); }, [sessionId, cwd, revision, optedIn]);
       const safeEditor = !!sessionId && ordinary && !session?.removed &&
         !session?.promptError && !session?.lastAgentError && !session?.pendingSubmissions?.length &&
@@ -1107,11 +1147,16 @@ window.__ModuleLoader__.load({
       if (!text && chat) {
         const eligible = turnKey && !retired.has(turnKey);
         if (waiting && quietTurn === turnKey && eligible) choice = echoHint(exchange);
-        else if (enabled && eligible && exchange.phase === 'complete') choice = followUp(exchange) || choice;
-        else choice = null;
+        else if (enabled && eligible && exchange.phase === 'complete') {
+          if (stats?.nextIntent?.activity && !data) choice = null;
+          else if (!choice?.directed && !data?.director?.manual) choice = followUp(exchange) || choice;
+        } else choice = null;
         if (choice?.until && choice.until <= Date.now()) choice = null;
       }
-      const key = JSON.stringify([sessionId, cwd, revision, turnKey, choice?.kind === 'next' ? data?.turnId : null, choice?.id, choice?.kind, choice?.label, choice?.guidance?.token]);
+      if (data?.director?.quiet && !['question', 'change', 'divergence', 'correction', 'status'].includes(choice?.kind)) {
+        choice = choice?.state ? { kind: 'status', label: '', state: choice.state } : null;
+      }
+      const key = JSON.stringify([sessionId, cwd, revision, turnKey, data?.director?.revision, choice?.kind === 'next' ? data?.turnId : null, choice?.id, choice?.kind, choice?.label, choice?.guidance?.token]);
       const ignored = hidden?.sessionId === sessionId && (hidden.key === key ||
         (choice?.id && choice.id === hidden.id) || (hidden.until > Date.now() && choice?.kind === hidden.kind));
       const hint = ignored ? null : choice;
@@ -1127,14 +1172,15 @@ window.__ModuleLoader__.load({
         return () => clearTimeout(timer);
       }, [key, visible, hint?.until]);
       React.useEffect(() => {
-        if (visible && hint.id && displayed.current !== key) {
-          displayed.current = key;
-          postSuggestionEvent(sessionId, hint.id, 'displayed');
+        const impression = hint?.id ? key : data?.director?.revision;
+        if (visible && hint.insert && impression && displayed.current !== impression) {
+          displayed.current = impression;
+          postSuggestionEvent(sessionId, hint.id, 'displayed', data?.director?.revision);
         }
       }, [visible, key]);
       if (!visible) return null;
 
-      const event = name => { if (hint.id) postSuggestionEvent(sessionId, hint.id, name); };
+      const event = name => { if (hint.insert) postSuggestionEvent(sessionId, hint.id, name, data?.director?.revision); };
       const hide = () => {
         if (!text) retire(turnKey);
         const origin = returnFocus.current;
@@ -1157,7 +1203,7 @@ window.__ModuleLoader__.load({
         const respond = async action => {
           if (!valid()) return;
           const alive = current.current;
-          if (action === 'dismiss') hide();
+          if (action === 'dismiss') { event('dismissed'); hide(); }
           guidanceBusy.current = true;
           setChecking(key);
           let verified = false;
@@ -1174,7 +1220,7 @@ window.__ModuleLoader__.load({
           const caret = capture(inputActions, text, revision);
           if (!caret || caret.start !== span.start || !content || text.length + content.length > MAX_TEXT) return;
           try {
-            if (inputActions.insertText(content, caret) === true) hide();
+            if (inputActions.insertText(content, caret) === true) { event('inserted'); hide(); }
           } catch { /* Host changed selection or editor state during verification. */ }
         };
         const names = {
@@ -1206,10 +1252,30 @@ window.__ModuleLoader__.load({
             control(tr('忽略', 'Dismiss'), () => respond('dismiss'), { title: tr('本会话不再提示这一项', 'Mute this suggestion in this session') })));
       }
 
-      const accept = () => {
-        const live = current.current;
-        if (!live || live.key !== key || live.text !== text || live.inputActions !== inputActions ||
-            composingNow.current || (hint.until && hint.until <= Date.now())) return;
+      const accept = async () => {
+        const valid = () => {
+          const live = current.current;
+          return live && live.key === key && live.text === text && live.inputActions === inputActions &&
+            !composingNow.current && !(hint.until && hint.until <= Date.now());
+        };
+        if (!valid()) return;
+        if ((hint.id || hint.kind === 'followup') && data?.director?.revision) {
+          // A separate tab can cancel or reprioritize a branch while the
+          // composer still holds its previous recommendation.
+          try {
+            const query = new URLSearchParams({ sessionId, draftInstance: instanceId, draftRevision: String(revision) });
+            const response = await fetch('/api/speculative/next-intents?' + query, { credentials: 'same-origin' });
+            const fresh = response.ok && await response.json();
+            if (!valid()) return;
+            if (fresh?.sessionId !== sessionId || fresh.director?.revision !== data.director.revision ||
+                fresh.director.quiet || fresh.draftPreview?.revision !== revision ||
+                fresh.draftPreview?.instanceId !== instanceId ||
+                (hint.id && !fresh.predictions?.some(p => p.id === hint.id && p.description === text + hint.insert)) ||
+                (!hint.id && (fresh.director.manual || fresh.predictions?.some(p => p.source?.includes('session-transition'))))) {
+              hide(); return;
+            }
+          } catch { return; }
+        }
         event('clicked');
         const caret = capture(inputActions, text, revision);
         let ok = false;
@@ -1435,7 +1501,10 @@ window.__ModuleLoader__.load({
         try {
           fetch('/api/speculative/privacy/clear', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })
             .then((response) => response.json())
-            .then((result) => setStatus(result.cleared ? tr('已清除学习记录', 'Learned preferences cleared') : tr('工作流清除失败，请重试', 'Could not clear workflows. Retry.')))
+            .then(result => {
+              for (const refresh of refreshHints) refresh();
+              setStatus(result.cleared ? tr('已清除学习记录', 'Learned preferences cleared') : tr('工作流清除失败，请重试', 'Could not clear workflows. Retry.'));
+            })
             .catch(() => setStatus(tr('清除失败，请重试', 'Clear unavailable')));
         } catch {
           setStatus(tr('清除失败，请重试', 'Clear unavailable'));
@@ -1683,7 +1752,14 @@ window.__ModuleLoader__.load({
       const predictionStatus = countOf(idleInfo.busy) > 0 ? 'Preparing' : countOf(objectOf(stats.scheduler).queued) > 0 ? 'Queued' : 'Predicted';
       const intentSessions = objectOf(nextIntent.sessions);
       const intentFeedback = objectOf(nextIntent.feedback);
+      const activity = objectOf(nextIntent.activity);
       const currentPredictionRows = [
+        [tr('回放中的正式读取', 'Reads in replay'), tr('预读复用 ', 'Prepared hits ') + countOf(activity.preparedHits),
+          tr('原生读取 ', 'Native ') + countOf(activity.native) + ' · ' + tr('失败 ', 'Failed ') + countOf(activity.failed)],
+        [tr('累计读取耗时', 'Total read time'), Number.isFinite(activity.elapsedMs) ? activity.elapsedMs + ' ms' : '—',
+          tr('当前和近期轮次 ', 'Current and recent turns ') + countOf(activity.turns)],
+        [tr('建议出现的轮次', 'Turns with suggestions'), countOf(activity.displayed),
+          tr('填入 ', 'Inserted ') + countOf(activity.inserted) + ' · ' + tr('关闭 ', 'Dismissed ') + countOf(activity.dismissed)],
         ['Active prediction sessions', `${countOf(intentSessions.sessions)} session(s)`, `Mode ${String(nextIntent.mode ?? 'off')}`],
         ['Recorded predictions', countOf(intentSessions.recorded), predictionStatus],
         ['Suggestion events', `clicked ${countOf(intentFeedback.clicked)} · inserted ${countOf(intentFeedback.inserted)}`, `submitted ${countOf(intentFeedback.submitted)} · settled ${countOf(intentFeedback.settled)}`],

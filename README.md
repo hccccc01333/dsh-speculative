@@ -99,6 +99,12 @@ dsh plugin --profile my-profile remove '@local/dsh-speculative'
 
 Uninstalling does not automatically delete optional `.state` data files; remove them manually if desired. See [FAQ](docs/FAQ.md) for troubleshooting.
 
+## 2.0.0 · Predictive Cognitive Layer (in development)
+
+Choose **Prioritize** in Future Canvas. With hints enabled, the empty composer favors that direction. You can edit the draft before sending. Replay shows canvas changes, idle preparation and how DSH served each turn’s reads.
+
+Balanced mode adjusts idle work and optional suggestions using recent outcomes in the current session. Proactive hints remain off by default. [Workflow and limits](docs/ROADMAP.md)
+
 ## 1.7.0 · Future Memory
 
 Open **Future Canvas → Future Memory**. After two rounds of “Explain this concept” followed by “Give me an exercise”, the next completed explanation can suggest another exercise. Choose **Later** to keep a direction in the inbox. Interrupted requests can be restored to an empty draft.

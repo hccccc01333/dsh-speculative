@@ -198,7 +198,7 @@ function composer(t, { enabled = true, placeholder = true } = {}) {
       fixture.canvasRequests.push({ sessionId, payload, signal: options.signal });
       if (fixture.delayCanvas) await fixture.delayCanvas.promise;
       const base = { status: 'ready', tasks: ['shared'], sources: [], conflicts: [], pull: 'shared' };
-      result = { sessionId, memory: fixture.memory, revision: fixture.canvasRevision ?? 'v1', turn: 1, goal: fixture.labGoal || 'Goal', replay: [], questions: [], materials: [],
+      result = { sessionId, memory: fixture.memory, revision: fixture.canvasRevision ?? 'v1', turn: 1, goal: fixture.labGoal || 'Goal', replay: [], ...fixture.timeline, questions: [], materials: [],
         branches: [{ ...base, id: 'a', label: 'Compare options', value: 'positive' },
           { ...base, id: 'b', label: 'Pick one', value: 'unknown' }] };
     }
@@ -1075,4 +1075,82 @@ test('resume validates the live inbox and never overwrites typed text or submits
   assert.match(c.input.draft, /Recheck current materials.*\nCheck notes/);
   assert.equal(c.insertions.length, 1);
   assert.equal(c.events.length, 0);
+});
+
+test('2.0 gives explicit canvas choice precedence over learned transitions, confidence and generic follow-ups', async t => {
+  const c = composer(t);
+  exchange(c);
+  c.data = {
+    director: { revision: 'a', manual: true, preferred: 'p2' },
+    predictions: [
+      { id: 'p1', description: 'Explain again', confidence: 0.98, source: ['session-transition'] },
+      { id: 'p2', description: 'Use a worked example', confidence: 0.5 },
+    ],
+  };
+  await c.render();
+  assert.equal(c.hint(), 'next');
+  assert.match(c.button().props['aria-label'], /Use a worked example/);
+  await c.button().props.onClick();
+  assert.equal(c.input.draft, 'Use a worked example');
+  assert.equal(c.insertions.length, 1);
+});
+
+test('2.0 learned next action wins over an unrelated follow-up and rechecks cancellation before insertion', async t => {
+  const c = composer(t);
+  exchange(c);
+  c.data = { director: { revision: 'before' }, predictions: [
+    { id: 'default', description: 'Another angle', confidence: 0.95 },
+    { id: 'learned', description: 'Quiz me', confidence: 0.86, source: ['session-transition'] },
+  ] };
+  await c.render();
+  assert.match(c.button().props['aria-label'], /Quiz me/);
+  c.data = { director: { revision: 'after', manual: true }, predictions: [] };
+  await c.button().props.onClick();
+  assert.equal(c.input.draft, '');
+  assert.equal(c.insertions.length, 0);
+  assert.ok(!c.events.includes('inserted'));
+});
+
+test('quiet turns suppress proactive prompts but keep verified progress and the explicit canvas available', async t => {
+  const c = composer(t);
+  exchange(c);
+  c.data = { director: { revision: 'q', quiet: true } };
+  assert.equal(await c.render(), null);
+  c.preview = { state: 'ready', guidance: { token: 'old', kind: 'need', label: 'Audience', insert: ' for readers' } };
+  await c.type('Write a summary');
+  assert.equal(c.hint(), 'status');
+  assert.equal(c.button(), undefined);
+  c.timeline = {
+    director: { quiet: true, reduced: true },
+    activity: { outcome: 'completed', idleReads: 1, range: 1, native: 1, elapsedMs: 13 },
+    replay: [{ goal: 'Earlier', actual: 'Next', suggestions: [], activity: { outcome: 'aborted', elapsedMs: null } }],
+  };
+  const panel = JSON.stringify(await c.panel(true));
+  for (const part of ['Idle reads 1', 'Range reuse 1', 'Native reads 1', '13 ms', 'Interrupted', 'Suggestions paused', 'limited to one task']) {
+    assert.ok(panel.includes(part), part);
+  }
+  assert.ok(!panel.includes('null ms'));
+});
+
+test('a conflicting constraint outranks a completion even during reduced prompting', async t => {
+  const c = composer(t);
+  suggest(c);
+  await c.render();
+  c.data.director = { revision: 'guided', quiet: true };
+  c.preview = { guidance: { ...earlierGuide, kind: 'divergence' } };
+  await c.type('检查相关');
+  assert.equal(c.hint(), 'divergence');
+  assert.equal(c.button(), undefined);
+  assert.equal(c.input.draft, '检查相关');
+});
+
+test('a new manual decision revokes an already visible conversational suggestion', async t => {
+  const c = composer(t);
+  exchange(c);
+  c.data = { director: { revision: 'a' } };
+  await c.render();
+  assert.equal(c.hint(), 'followup');
+  c.data = { director: { revision: 'b', manual: true, canvasOnly: true } };
+  await c.button().props.onClick();
+  assert.equal(c.insertions.length, 0);
 });
