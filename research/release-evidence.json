@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "kind": "v1-product-release-evidence-gate",
-  "generatedAt": "2026-12-26T12:01:52.496Z",
+  "generatedAt": "2026-12-26T12:07:07.019Z",
   "packageVersion": "1.5.0",
   "ready": true,
   "decision": "GO",
@@ -25,7 +25,7 @@
     {
       "id": "tested-candidate",
       "ok": true,
-      "detail": "ci=dde37ab042e47aa57c0d0c08309957e45e6a2b08 product=dde37ab042e47aa57c0d0c08309957e45e6a2b08"
+      "detail": "ci=028a60495d85bda020db360c62171ab7ae150360 product=028a60495d85bda020db360c62171ab7ae150360"
     },
     {
       "id": "product-evidence-version",

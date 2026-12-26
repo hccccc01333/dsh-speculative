@@ -3,7 +3,7 @@
   "kind": "product-release-evidence",
   "verifiedAt": "2026-12-26T12:01:45.134Z",
   "releaseVersion": "1.5.0",
-  "testedCommit": "dde37ab042e47aa57c0d0c08309957e45e6a2b08",
+  "testedCommit": "028a60495d85bda020db360c62171ab7ae150360",
   "runtimeTestedCommit": "dde37ab042e47aa57c0d0c08309957e45e6a2b08",
   "lifecycleTestedCommit": "dde37ab042e47aa57c0d0c08309957e45e6a2b08",
   "packageSha256": "e21fa38336340cac929595514bbd3b2b7ee25f98177714f0fd714d4578e646e4",
@@ -44,9 +44,10 @@
     "failed": 0,
     "skipped": 0,
     "localCleanup": "Fixture cleanup requests were logged and temporary samples retained locally. All four hosted jobs ran unmodified tests.",
-    "hostedRun": "https://github.com/hccccc01333/dsh-speculative/actions/runs/51943982838",
+    "hostedRun": "https://github.com/hccccc01333/dsh-speculative/actions/runs/51945244022",
     "notes": [
-      "Initial 245 tests passed. Real DSH uncovered stale adoption after clearing the canvas and incorrect attribution from an inherited goal. New and extended regressions failed before correction. The fixed package was reinstalled and both scenarios were retested in DSH."
+      "Initial 245 tests passed. Real DSH uncovered stale adoption after clearing the canvas and incorrect attribution from an inherited goal. New and extended regressions failed before correction. The fixed package was reinstalled and both scenarios were retested in DSH.",
+      "After the installed package checks, only release documentation and generated evidence changed. The package digest and runtime and lifecycle commit IDs identify the tested archive. All four hosted jobs reran on the final documentation commit."
     ]
   },
   "knownLimits": [
