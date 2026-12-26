@@ -15,8 +15,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/hccccc01333/dsh-speculative/releases/tag/v1.4.0"><img alt="GitHub Release" src="https://img.shields.io/github/v/release/hccccc01333/dsh-speculative?style=flat-square&amp;logo=github&amp;logoColor=white&amp;color=2f6fed"></a>
-  <img alt="Tests" src="https://img.shields.io/badge/tests-231%20passed-2eaa72?style=flat-square&amp;logo=githubactions&amp;logoColor=white">
+  <a href="https://github.com/hccccc01333/dsh-speculative/releases/tag/v1.5.0"><img alt="GitHub Release" src="https://img.shields.io/github/v/release/hccccc01333/dsh-speculative?style=flat-square&amp;logo=github&amp;logoColor=white&amp;color=2f6fed"></a>
+  <img alt="Tests" src="https://img.shields.io/badge/tests-247%20passed-2eaa72?style=flat-square&amp;logo=githubactions&amp;logoColor=white">
   <img alt="DSH" src="https://img.shields.io/badge/DSH-0.3.0--rc.2%2B-2f6fed?style=flat-square">
   <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/github/license/hccccc01333/dsh-speculative?style=flat-square&amp;logo=opensourceinitiative&amp;logoColor=white&amp;color=2eaa72"></a>
 </p>
@@ -28,7 +28,7 @@
 </p>
 
 <p align="center">
-  <a href="README.zh.md">简体中文</a> · <a href="https://github.com/hccccc01333/dsh-speculative/releases/tag/v1.4.0">Release v1.4.0</a> · <a href="docs/FAQ.md">FAQ</a> · <a href="docs/PRIVACY.md">Privacy</a>
+  <a href="README.zh.md">简体中文</a> · <a href="https://github.com/hccccc01333/dsh-speculative/releases/tag/v1.5.0">Release v1.5.0</a> · <a href="docs/FAQ.md">FAQ</a> · <a href="docs/PRIVACY.md">Privacy</a>
 </p>
 
 <p align="center">
@@ -99,7 +99,7 @@ dsh plugin --profile my-profile remove '@local/dsh-speculative'
 
 Uninstalling does not automatically delete optional `.state` data files; remove them manually if desired. See [FAQ](docs/FAQ.md) for troubleshooting.
 
-## 1.5.0 · Future Canvas (in development)
+## 1.5.0 · Future Canvas
 
 Open a new tab in the DSH right sidebar and choose **Future Canvas**. Send a goal to see possible next steps and the read-only work they share. Select a direction to keep, prioritize or cancel it. Select two to merge them. The canvas command field accepts phrases such as “keep”, “merge”, “final plan” and “what if we go offline?”. The [Chinese walkthrough](docs/ROADMAP.md) includes more examples.
 
@@ -182,12 +182,12 @@ All optional. Full list and defaults live in `readConfig` in [`index.js`](index.
 
 Read the full [Privacy Notice](docs/PRIVACY.md).
 
-## Verification for 1.4.0
+## Verification for 1.5.0
 
 - Upgrading from 1.3.0? Install 1.3.1 or later and restart DSH. This fixes loading from `node_modules`.
-- All **231 tests** passed on Windows and Ubuntu with Node 22 and 24. [CI results](research/ci-evidence.json)
+- All **247 tests** passed on Windows and Ubuntu with Node 22 and 24. [CI results](research/ci-evidence.json)
 - The [release report](research/release-evidence.json) checks the tested commit against the CI and product evidence.
-- In an isolated DSH 0.3.0-rc.5 Web profile, we used Edge and a scripted local model to verify installation, enablement, disablement, removal, editable suggestions, read reuse and fallback after file changes. [Acceptance scope](research/product-release-evidence.json)
+- In an isolated DSH 0.3.0-rc.5 Web profile, we used Edge and a scripted local model to verify installation, enablement, disablement, removal, canvas controls, replay, editable drafts, read reuse and fallback after file changes. [Acceptance scope](research/product-release-evidence.json)
 
 ## Known limits
 
@@ -198,7 +198,7 @@ Read the full [Privacy Notice](docs/PRIVACY.md).
 - Completions use an adjacent action. Native inline decoration and Tab arbitration remain unverified in DSH.
 - Personalized feedback is local; cross-session persistent learning stays off by default and is not fully built out.
 - Dashboard overview counters are cumulative/session-scoped, not reset by calendar day.
-- Light-theme UI was visually reviewed in isolated real browser; screenshots were deleted per operator instruction and not retained. Dark-theme browser re-capture and human multi-session click walkthrough remain unverified beyond automated tests.
+- Canvas commands and replay use local text matching. Scenario previews cover a limited set of assumptions. If you disable the plugin with a canvas tab open, DSH may keep the tab and show an unavailable-view notice.
 - A 300-scenario live paired study is optional performance research and is not a release blocker.
 
 ## Documentation

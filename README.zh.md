@@ -15,8 +15,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/hccccc01333/dsh-speculative/releases/tag/v1.4.0"><img alt="GitHub Release" src="https://img.shields.io/github/v/release/hccccc01333/dsh-speculative?style=flat-square&amp;logo=github&amp;logoColor=white&amp;color=2f6fed"></a>
-  <img alt="Tests" src="https://img.shields.io/badge/tests-231%20passed-2eaa72?style=flat-square&amp;logo=githubactions&amp;logoColor=white">
+  <a href="https://github.com/hccccc01333/dsh-speculative/releases/tag/v1.5.0"><img alt="GitHub Release" src="https://img.shields.io/github/v/release/hccccc01333/dsh-speculative?style=flat-square&amp;logo=github&amp;logoColor=white&amp;color=2f6fed"></a>
+  <img alt="Tests" src="https://img.shields.io/badge/tests-247%20passed-2eaa72?style=flat-square&amp;logo=githubactions&amp;logoColor=white">
   <img alt="DSH" src="https://img.shields.io/badge/DSH-0.3.0--rc.2%2B-2f6fed?style=flat-square">
   <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/github/license/hccccc01333/dsh-speculative?style=flat-square&amp;logo=opensourceinitiative&amp;logoColor=white&amp;color=2eaa72"></a>
 </p>
@@ -28,7 +28,7 @@
 </p>
 
 <p align="center">
-  <a href="README.md">English</a> · <a href="https://github.com/hccccc01333/dsh-speculative/releases/tag/v1.4.0">Release v1.4.0</a> · <a href="docs/FAQ.md">常见问题</a> · <a href="docs/PRIVACY.md">隐私说明</a>
+  <a href="README.md">English</a> · <a href="https://github.com/hccccc01333/dsh-speculative/releases/tag/v1.5.0">Release v1.5.0</a> · <a href="docs/FAQ.md">常见问题</a> · <a href="docs/PRIVACY.md">隐私说明</a>
 </p>
 
 <p align="center">
@@ -98,6 +98,12 @@ dsh plugin --profile my-profile remove '@local/dsh-speculative'
 ```
 
 卸载不会自动删除可选 `.state` 数据文件；需要时手动删除。更多问题看 [FAQ](docs/FAQ.md)。
+
+## 1.5.0 · 未来画布
+
+打开 DSH 右侧边栏，在新标签页选择「未来画布」。发送目标后可查看后续方向和共享材料。点选方向即可保留、调整优先级或取消，选中两个方向可以合并。在画布指令框输入「如果不使用服务器呢？」可在本地推演假设。
+
+「磁场」显示方向之间的关联。「填入草稿」只写入空闲的空输入框，由你检查后发送。「预测回放」对照实际发送的内容和先前建议。关闭画布后停止轮询。无需开启主动建议，也不额外调用模型。[查看使用示例](docs/ROADMAP.md)
 
 ## 1.4.0 · 预测式对话
 
@@ -176,12 +182,12 @@ Dashboard 预设保存后立即作用于运行时：
 
 完整说明见 [隐私说明](docs/PRIVACY.md)。
 
-## 1.4.0 验证结果
+## 1.5.0 验证结果
 
 - 使用 1.3.0 的用户请升级到 1.3.1 或更高版本并重启 DSH，以修复从 `node_modules` 加载失败的问题。
-- Windows 和 Ubuntu 上的 Node 22、24 均通过全部 **231 项测试**。[查看 CI 记录](research/ci-evidence.json)
+- Windows 和 Ubuntu 上的 Node 22、24 均通过全部 **247 项测试**。[查看 CI 记录](research/ci-evidence.json)
 - [发布检查](research/release-evidence.json)会核对候选提交、CI 和实机验收记录。
-- 在隔离的 DSH 0.3.0-rc.5 Web 环境中，用 Edge 和本地模拟模型验证了安装、启停、卸载、建议插入、预读复用和文件变更后的自动回退。[查看验收范围](research/product-release-evidence.json)
+- 在隔离的 DSH 0.3.0-rc.5 Web 环境中，用 Edge 和本地模拟模型验证了安装、启停、卸载、画布控制、预测回放、草稿插入、预读复用和文件变更后的自动回退。[查看验收范围](research/product-release-evidence.json)
 
 ## 已知限制
 
@@ -192,7 +198,7 @@ Dashboard 预设保存后立即作用于运行时：
 - 当前版本使用邻近补全。DSH 尚未提供已验证的普通文本行内灰字和 Tab 仲裁接口。
 - 个性化反馈是本地计数；跨会话持久学习默认关闭且尚未完整建设。
 - Dashboard 概览计数为累计/会话范围，不按自然日重置。
-- 浅色主题已在独立真实浏览器中完成视觉检查；按操作者要求，验证截图查看后已删除、不保留。深色主题真实截图及人工多会话连续切换点击仍仅由自动化测试覆盖。
+- 画布指令和预测回放使用本地文字匹配，沙盘支持的假设类型有限。禁用插件时，DSH 可能保留已打开的画布标签并提示暂无可用的查看方式。
 - 300 场景 live 配对实验是可选性能研究，不作为发布门槛。
 
 ## 文档

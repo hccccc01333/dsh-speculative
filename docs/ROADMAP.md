@@ -1,6 +1,6 @@
 # DSH Speculative 实施路线
 
-从 V1.2.0 起步，先解决「准备状态能否相信」，再解决「何时值得提示」，最后扩展到会话协作和长期学习。V1.2.1 已通过[发布验收](https://github.com/hccccc01333/dsh-speculative/blob/v1.2.1/research/release-evidence.json)。V1.3.1 已通过[发布验收](https://github.com/hccccc01333/dsh-speculative/blob/v1.3.1/research/release-evidence.json)。V1.4 已通过[发布验收](../research/release-evidence.json)，V1.5 已进入本地开发验证，V1.6 及以后仍为计划。实际版本以 [package.json](../package.json) 和发布记录为准。
+从 V1.2.0 起步，先解决「准备状态能否相信」，再解决「何时值得提示」，最后扩展到会话协作和长期学习。V1.2.1 已通过[发布验收](https://github.com/hccccc01333/dsh-speculative/blob/v1.2.1/research/release-evidence.json)。V1.3.1 已通过[发布验收](https://github.com/hccccc01333/dsh-speculative/blob/v1.3.1/research/release-evidence.json)。V1.4 已通过[发布验收](https://github.com/hccccc01333/dsh-speculative/blob/v1.4.0/research/release-evidence.json)，V1.5 已通过[发布验收](../research/release-evidence.json)，V1.6 及以后仍为计划。实际版本以 [package.json](../package.json) 和发布记录为准。
 
 [产品设计](FUTURE_UI.md) · [DSH 扩展点核查](DSH_EXTENSIONS.md) · [产品工程原则](../AGENTS.md)
 
@@ -73,11 +73,11 @@ node --permission --allow-fs-read=* --test --test-isolation=none test/v121-prepa
 
 **条件功能**　候选答案和幽灵段落仍关闭。当前实现不生成额外回答，不处理隐藏推理，不写入正式历史。没有可靠段落锚点时使用原生选区和输入区，避免改动消息正文。
 
-**版本验证**　[客户端回归](../test/client.test.mjs)覆盖迟到点击、历史加载、重试、权限、超时、选区变化与可选扩展缺席。在 Windows 隔离 DSH Web 0.3.0-rc.5 中用实际打包安装的插件、Edge 和延迟响应的本地脚本模型，核对了回声与工具预测、正式回答后的单条追问、停止生成、选区解释、撤销和 420 像素暗色窄屏。切回旧会话时不重放之前显示的追问。模型返回一次 503 时，重试过程和恢复后均未重复提示。详见[实机验收记录](../research/product-release-evidence.json)和[发布检查](../research/release-evidence.json)。
+**版本验证**　[客户端回归](../test/client.test.mjs)覆盖迟到点击、历史加载、重试、权限、超时、选区变化与可选扩展缺席。在 Windows 隔离 DSH Web 0.3.0-rc.5 中用实际打包安装的插件、Edge 和延迟响应的本地脚本模型，核对了回声与工具预测、正式回答后的单条追问、停止生成、选区解释、撤销和 420 像素暗色窄屏。切回旧会话时不重放之前显示的追问。模型返回一次 503 时，重试过程和恢复后均未重复提示。详见[实机验收记录](https://github.com/hccccc01333/dsh-speculative/blob/v1.4.0/research/product-release-evidence.json)和[发布检查](https://github.com/hccccc01333/dsh-speculative/blob/v1.4.0/research/release-evidence.json)。
 
 ## 第四阶段 · V1.5 Future Canvas
 
-**1.5.0 开发版**。在 DSH 右侧边栏的新标签页选择「未来画布」。无需打开主动建议。插件不会主动展开右栏，隐藏或关闭标签就停止轮询。宿主缺少右栏服务时，输入和聊天继续工作。
+**1.5.0**。在 DSH 右侧边栏的新标签页选择「未来画布」。无需打开主动建议。插件不会主动展开右栏，隐藏或关闭标签就停止轮询。宿主缺少右栏服务时，输入和聊天继续工作。
 
 1. 发送具体目标，如「总结 sample.txt 的内容」。只从 DSH 已接收的用户消息生成方向。画布列出目标、两到三个初始方向和未决问题。共享材料只展示一次，字母对应各个使用方向。
 2. 点击方向标题选中它，或用 Tab 和回车操作。在**画布指令框**输入「这个方向先保留」「这个不用准备」「先研究产品价值」或「回到刚才那个方向」。对象不唯一时须先选择。旧方向恢复时重新检查现有材料，跨轮锁定只携带方向，不携带旧的就绪状态。
@@ -86,7 +86,7 @@ node --permission --allow-fs-read=* --test --test-isolation=none test/v121-prepa
 5. 在指令框输入「如果不使用服务器呢？」等假设，比较各自影响。沙盘使用本地规则，支持服务器、离线和预算情景，未知影响会提示复核。不额外执行工具或模型调用。
 6. 下一条消息实际提交后展开「预测回放」。按方向文字匹配解释命中、转向、未采用和当时的准备状态，标出已生效的学习反馈。没有语义模型评分。每会话最多 10 个方向、4 个锁定、8 轮回放，30 分钟内无新确认消息则过期。
 
-[分支回归](../test/future-canvas.test.mjs) · [客户端回归](../test/client.test.mjs) · [宿主集成回归](../test/v121-integration.test.mjs)。开发验证使用 Windows 隔离 DSH Web 0.3.0-rc.5、Edge 和本地脚本模型。正式发布验收另行记录。
+[分支回归](../test/future-canvas.test.mjs) · [客户端回归](../test/client.test.mjs) · [宿主集成回归](../test/v121-integration.test.mjs)。在 Windows 隔离 DSH Web 0.3.0-rc.5 中，使用 Edge 和本地脚本模型验证了画布操作、草稿保护、共享材料失效和原生回退。Windows 和 Ubuntu 上的 Node 22、24 均通过 247 项测试。详见[实机验收记录](../research/product-release-evidence.json)和[发布检查](../research/release-evidence.json)。
 
 ## 后续版本 · V1.6 至 V2.0
 

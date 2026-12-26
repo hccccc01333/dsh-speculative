@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.5.0 — Future Canvas (unreleased)
+## 1.5.0 — Future Canvas (2026-12-26)
 
 - Compare predicted directions and shared materials in the optional DSH right sidebar.
 - Keep, reprioritize, merge, fold, cancel or restore paths with local commands. Preserve shared reads until their last consumer leaves.
