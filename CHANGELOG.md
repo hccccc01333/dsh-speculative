@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.6.0 — Cognitive Augmentation (unreleased)
+## 1.6.0 — Cognitive Augmentation (2026-12-26)
 
 - Offer one optional, editable check for missing requirements, relevant capabilities, task steps, conflicting instructions or a more useful explanation.
 - Remember explicit constraints in the current session and workspace. Recheck the editor before insertion and honor dismissals on subsequent edits.

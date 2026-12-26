@@ -1,6 +1,6 @@
 # DSH Speculative 实施路线
 
-从 V1.2.0 起步，先解决「准备状态能否相信」，再解决「何时值得提示」，最后扩展到会话协作和长期学习。V1.2.1 已通过[发布验收](https://github.com/hccccc01333/dsh-speculative/blob/v1.2.1/research/release-evidence.json)。V1.3.1 已通过[发布验收](https://github.com/hccccc01333/dsh-speculative/blob/v1.3.1/research/release-evidence.json)。V1.4 已通过[发布验收](https://github.com/hccccc01333/dsh-speculative/blob/v1.4.0/research/release-evidence.json)，V1.5 已通过[发布验收](https://github.com/hccccc01333/dsh-speculative/blob/v1.5.0/research/release-evidence.json)。V1.6 为开发版，V1.7 及以后仍为计划。实际版本以 [package.json](../package.json) 和发布记录为准。
+从 V1.2.0 起步，先解决「准备状态能否相信」，再解决「何时值得提示」，最后扩展到会话协作和长期学习。V1.2.1 已通过[发布验收](https://github.com/hccccc01333/dsh-speculative/blob/v1.2.1/research/release-evidence.json)。V1.3.1 已通过[发布验收](https://github.com/hccccc01333/dsh-speculative/blob/v1.3.1/research/release-evidence.json)。V1.4 已通过[发布验收](https://github.com/hccccc01333/dsh-speculative/blob/v1.4.0/research/release-evidence.json)，V1.5 已通过[发布验收](https://github.com/hccccc01333/dsh-speculative/blob/v1.5.0/research/release-evidence.json)。V1.6 已通过[发布验收](../research/release-evidence.json)。V1.7 及以后仍为计划。实际版本以 [package.json](../package.json) 和发布记录为准。
 
 [产品设计](FUTURE_UI.md) · [DSH 扩展点核查](DSH_EXTENSIONS.md) · [产品工程原则](../AGENTS.md)
 
@@ -86,9 +86,9 @@ node --permission --allow-fs-read=* --test --test-isolation=none test/v121-prepa
 5. 在指令框输入「如果不使用服务器呢？」等假设，比较各自影响。沙盘使用本地规则，支持服务器、离线和预算情景，未知影响会提示复核。不额外执行工具或模型调用。
 6. 下一条消息实际提交后展开「预测回放」。按方向文字匹配解释命中、转向、未采用和当时的准备状态，标出已生效的学习反馈。没有语义模型评分。每会话最多 10 个方向、4 个锁定、8 轮回放，30 分钟内无新确认消息则过期。
 
-[分支回归](../test/future-canvas.test.mjs) · [客户端回归](../test/client.test.mjs) · [宿主集成回归](../test/v121-integration.test.mjs)。在 Windows 隔离 DSH Web 0.3.0-rc.5 中，使用 Edge 和本地脚本模型验证了画布操作、草稿保护、共享材料失效和原生回退。Windows 和 Ubuntu 上的 Node 22、24 均通过 247 项测试。详见[实机验收记录](../research/product-release-evidence.json)和[发布检查](../research/release-evidence.json)。
+[分支回归](../test/future-canvas.test.mjs) · [客户端回归](../test/client.test.mjs) · [宿主集成回归](../test/v121-integration.test.mjs)。在 Windows 隔离 DSH Web 0.3.0-rc.5 中，使用 Edge 和本地脚本模型验证了画布操作、草稿保护、共享材料失效和原生回退。Windows 和 Ubuntu 上的 Node 22、24 均通过 247 项测试。详见[实机验收记录](https://github.com/hccccc01333/dsh-speculative/blob/v1.5.0/research/product-release-evidence.json)和[发布检查](https://github.com/hccccc01333/dsh-speculative/blob/v1.5.0/research/release-evidence.json)。
 
-## V1.6 · 认知增强（1.6.0 开发版）
+## 第五阶段 · V1.6 认知增强（Cognitive Augmentation）
 
 在插件设置中开启「输入补全与下一步建议」（默认关闭）。停笔后，输入框最多显示一项建议，包含原因和可填入的文字。点击「填入草稿」或先「改写」，仍由你发送。点击「忽略」会在当前会话和工作区内静默同类提示。输入法组词、发送中、草稿已变化或校验失败时不会代写。
 
@@ -108,6 +108,8 @@ node --permission --allow-fs-read=* --test --test-isolation=none test/v121-prepa
 - 「匀速运动中速度如何影响路程？」打开实验，通过速度和时间滑块观察路程变化。
 
 识别范围限于本地规则和三种预设工具。明确要求来自 DSH 已接收的用户消息，未发送的草稿和模型输出不作为历史依据。关闭「从建议反馈中学习」后停用个人纠错和历史回答形式适配。切换开关或清除学习数据会清空这些记录。详情见[隐私说明](PRIVACY.md)。
+
+[认知辅助回归](../test/cognitive.test.mjs) · [客户端回归](../test/client.test.mjs) · [宿主集成回归](../test/v121-integration.test.mjs)。Windows 和 Ubuntu 上的 Node 22、24 均通过 271 项测试。隔离 DSH Web 验证覆盖约束取消、旧提示失效、窄屏改写、三种交互工具和文件变更后的回退。详见[实机验收记录](../research/product-release-evidence.json)和[发布检查](../research/release-evidence.json)。
 
 ## 后续版本 · V1.7 至 V2.0
 
