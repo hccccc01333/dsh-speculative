@@ -3,7 +3,7 @@
   "kind": "product-release-evidence",
   "verifiedAt": "2026-12-26T14:15:24.509Z",
   "releaseVersion": "1.7.0",
-  "testedCommit": "3f14ececdff63d455e873f9e860f6c9e340b61e7",
+  "testedCommit": "3b0ef761017d4ebfc81c9a911e56449f08b06b16",
   "runtimeTestedCommit": "3f14ececdff63d455e873f9e860f6c9e340b61e7",
   "lifecycleTestedCommit": "3f14ececdff63d455e873f9e860f6c9e340b61e7",
   "packageSha256": "7e2ddecd6c43a2e7aff41ac668670a1dfce3aa34a7364966370c99742f68131f",
@@ -44,10 +44,11 @@
     "failed": 0,
     "skipped": 0,
     "localCleanup": "Logged fixture cleanup requests and retained local samples. Hosted jobs ran unmodified tests.",
-    "hostedRun": "https://github.com/hccccc01333/dsh-speculative/actions/runs/51958604473",
+    "hostedRun": "https://github.com/hccccc01333/dsh-speculative/actions/runs/51963340666",
     "notes": [
       "The baseline passed 292 tests. Five new tests reproduced short goal handling, retry context and duplication, unrelated inbox removal, clear with unavailable storage and incorrect cycle counts before each fix.",
-      "Both default and four-worker local runs passed. All four hosted logs contained the tested checkout SHA and 297 passes with no skips, cancellations or pending tests."
+      "Both default and four-worker local runs passed. All four hosted logs contained the tested checkout SHA and 297 passes with no skips, cancellations or pending tests.",
+      "The release documentation and evidence changed after DSH acceptance. All runtime files match the tested installation. The package digest identifies the original archive used in DSH. The final documentation commit passed all four hosted jobs."
     ]
   },
   "knownLimits": [
