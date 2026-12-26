@@ -3,7 +3,7 @@
   "kind": "product-release-evidence",
   "verifiedAt": "2026-12-26T10:55:54.778Z",
   "releaseVersion": "1.4.0",
-  "testedCommit": "a220961bdacd26bd2f3aa47b6384955a2f0e83a0",
+  "testedCommit": "37b4badeb8f062015198340bcbff42e992b4fa3c",
   "scope": "Windows, Node 24.19.0, isolated DSH Web 0.3.0-rc.5 and headless Edge. The workspace contained synthetic fixtures only. Hosted CI exercised Windows and Ubuntu on Node 22 and 24.",
   "checks": {
     "install": true,
@@ -41,10 +41,10 @@
     "failed": 0,
     "skipped": 0,
     "localCleanup": "Temporary fixture cleanup requests were logged and the fixtures retained in the isolated directory. All hosted jobs executed unmodified tests.",
-    "hostedRun": "https://github.com/hccccc01333/dsh-speculative/actions/runs/51937555740",
+    "hostedRun": "https://github.com/hccccc01333/dsh-speculative/actions/runs/51938512279",
     "notes": [
       "Initial local run passed 229 tests. Real Web sessions exposed replay on navigation and redundant example suggestions. Both new tests failed before the fixes. Afterward all 231 passed locally and in all four CI jobs.",
-      "Disable check used 444b043746badd5f4bef4ab5becf388273e70610. Reinstalled the fixed package for the remaining runtime, UI and uninstall checks. Only README and roadmap edits followed the runtime retest."
+      "Disable check used 444b043746badd5f4bef4ab5becf388273e70610. Reinstalled the fixed package for the remaining runtime, UI and uninstall checks. Only release documentation and generated reports changed after the runtime retest."
     ]
   },
   "knownLimits": [
