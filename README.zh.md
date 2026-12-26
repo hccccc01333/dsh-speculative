@@ -16,7 +16,7 @@
 
 <p align="center">
   <a href="https://github.com/hccccc01333/dsh-speculative/releases/tag/v1.3.1"><img alt="GitHub Release" src="https://img.shields.io/github/v/release/hccccc01333/dsh-speculative?style=flat-square&amp;logo=github&amp;logoColor=white&amp;color=2f6fed"></a>
-  <img alt="Tests" src="https://img.shields.io/badge/tests-217%20passed-2eaa72?style=flat-square&amp;logo=githubactions&amp;logoColor=white">
+  <img alt="Tests" src="https://img.shields.io/badge/tests-231%20passed-2eaa72?style=flat-square&amp;logo=githubactions&amp;logoColor=white">
   <img alt="DSH" src="https://img.shields.io/badge/DSH-0.3.0--rc.2%2B-2f6fed?style=flat-square">
   <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/github/license/hccccc01333/dsh-speculative?style=flat-square&amp;logo=opensourceinitiative&amp;logoColor=white&amp;color=2eaa72"></a>
 </p>
@@ -99,7 +99,7 @@ dsh plugin --profile my-profile remove '@local/dsh-speculative'
 
 卸载不会自动删除可选 `.state` 数据文件；需要时手动删除。更多问题看 [FAQ](docs/FAQ.md)。
 
-## 1.4.0 开发版 · 预测式对话
+## 1.4.0 候选版 · 预测式对话
 
 开启「输入补全与下一步建议」后，等待回答时可看到简短的目标和工具预测。正式回答到达后，这些提示会收起。完整回答最多提供一条可编辑追问，展开「换个角度」可查看延伸方向。选中短语后，可在「引用文本」旁点击「举例解释」。全程不额外调用模型。已发布的 1.3.1 不含这些新功能。
 
@@ -176,10 +176,10 @@ Dashboard 预设保存后立即作用于运行时：
 
 完整说明见 [隐私说明](docs/PRIVACY.md)。
 
-## 1.3.1 验证结果
+## 1.4.0 候选版验证结果
 
 - 使用 1.3.0 的用户请升级到 1.3.1 或更高版本并重启 DSH，以修复从 `node_modules` 加载失败的问题。
-- Windows 和 Ubuntu 上的 Node 22、24 均通过全部 **217 项测试**。[查看 CI 记录](research/ci-evidence.json)
+- Windows 和 Ubuntu 上的 Node 22、24 均通过全部 **231 项测试**。[查看 CI 记录](research/ci-evidence.json)
 - [发布检查](research/release-evidence.json)会核对候选提交、CI 和实机验收记录。
 - 在隔离的 DSH 0.3.0-rc.5 Web 环境中，用 Edge 和本地模拟模型验证了安装、启停、卸载、建议插入、预读复用和文件变更后的自动回退。[查看验收范围](research/product-release-evidence.json)
 
