@@ -15,8 +15,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/hccccc01333/dsh-speculative/releases/tag/v1.2.0-product"><img alt="GitHub Release" src="https://img.shields.io/github/v/release/hccccc01333/dsh-speculative?style=flat-square&amp;logo=github&amp;logoColor=white&amp;color=2f6fed"></a>
-  <img alt="Tests" src="https://img.shields.io/badge/tests-166%20passed-2eaa72?style=flat-square&amp;logo=githubactions&amp;logoColor=white">
+  <a href="https://github.com/hccccc01333/dsh-speculative/releases/tag/v1.2.1"><img alt="GitHub Release" src="https://img.shields.io/github/v/release/hccccc01333/dsh-speculative?style=flat-square&amp;logo=github&amp;logoColor=white&amp;color=2f6fed"></a>
+  <img alt="Tests" src="https://img.shields.io/badge/tests-198%20passed-2eaa72?style=flat-square&amp;logo=githubactions&amp;logoColor=white">
   <img alt="DSH" src="https://img.shields.io/badge/DSH-0.3.0--rc.2%2B-2f6fed?style=flat-square">
   <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/github/license/hccccc01333/dsh-speculative?style=flat-square&amp;logo=opensourceinitiative&amp;logoColor=white&amp;color=2eaa72"></a>
 </p>
@@ -28,7 +28,7 @@
 </p>
 
 <p align="center">
-  <a href="README.md">English</a> · <a href="https://github.com/hccccc01333/dsh-speculative/releases/tag/v1.2.0-product">Release v1.2.0</a> · <a href="docs/FAQ.md">常见问题</a> · <a href="docs/PRIVACY.md">隐私说明</a>
+  <a href="README.md">English</a> · <a href="https://github.com/hccccc01333/dsh-speculative/releases/tag/v1.2.1">Release v1.2.1</a> · <a href="docs/FAQ.md">常见问题</a> · <a href="docs/PRIVACY.md">隐私说明</a>
 </p>
 
 <p align="center">
@@ -186,14 +186,11 @@ Dashboard 预设保存后立即作用于运行时：
 
 完整说明见 [隐私说明](docs/PRIVACY.md)。
 
-## 上一发布版本 1.2.0 的验证结果
+## 1.2.1 验证结果
 
-- `node --test "test/*.test.mjs"` → **166 / 166 通过**。
-- 产品发布检查 `node tools/release-evidence.mjs` → `1.2.0` **GO**，missing `[]`。
-- 发布提交 `b329143` 的 hosted CI（run `51789856764`）Node 22/24 × Windows/Ubuntu 全部成功。
-- 全新 profile `specinstall12` 从 GitHub 安装得到 `1.2.0`，`--dump-config` 显示 `dsh-speculative enabled: true`。
-- 独立项目内 `DSH_HOME` + 独立 headless Edge 真实界面走查：实际输入/回车提交后显示建议，真实鼠标点击建议填入可编辑草稿；后端反馈仅记录 clicked+inserted，submitted 为 0，未自动发送；临时截图查看后已删除。
-- 逐项完成/部分/宿主受限的发布审查：[`research/v1.2-release-review.md`](research/v1.2-release-review.md) · [`真实浏览器验证证据`](research/v1.2-ui-verification.json)。
+- Windows 和 Ubuntu 上的 Node 22、24 均通过全部 **198 项测试**。[查看 CI 记录](research/ci-evidence.json)
+- [发布检查](research/release-evidence.json)的 19 项条件全部通过。
+- 在隔离的 DSH 0.3.0-rc.5 Web 环境中，用 Edge 和本地模拟模型验证了安装、启停、卸载、建议插入、预读复用和文件变更后的自动回退。[查看验收范围](research/product-release-evidence.json)
 
 ## 已知限制
 

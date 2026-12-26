@@ -15,8 +15,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/hccccc01333/dsh-speculative/releases/tag/v1.2.0-product"><img alt="GitHub Release" src="https://img.shields.io/github/v/release/hccccc01333/dsh-speculative?style=flat-square&amp;logo=github&amp;logoColor=white&amp;color=2f6fed"></a>
-  <img alt="Tests" src="https://img.shields.io/badge/tests-166%20passed-2eaa72?style=flat-square&amp;logo=githubactions&amp;logoColor=white">
+  <a href="https://github.com/hccccc01333/dsh-speculative/releases/tag/v1.2.1"><img alt="GitHub Release" src="https://img.shields.io/github/v/release/hccccc01333/dsh-speculative?style=flat-square&amp;logo=github&amp;logoColor=white&amp;color=2f6fed"></a>
+  <img alt="Tests" src="https://img.shields.io/badge/tests-198%20passed-2eaa72?style=flat-square&amp;logo=githubactions&amp;logoColor=white">
   <img alt="DSH" src="https://img.shields.io/badge/DSH-0.3.0--rc.2%2B-2f6fed?style=flat-square">
   <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/github/license/hccccc01333/dsh-speculative?style=flat-square&amp;logo=opensourceinitiative&amp;logoColor=white&amp;color=2eaa72"></a>
 </p>
@@ -28,7 +28,7 @@
 </p>
 
 <p align="center">
-  <a href="README.zh.md">简体中文</a> · <a href="https://github.com/hccccc01333/dsh-speculative/releases/tag/v1.2.0-product">Release v1.2.0</a> · <a href="docs/FAQ.md">FAQ</a> · <a href="docs/PRIVACY.md">Privacy</a>
+  <a href="README.zh.md">简体中文</a> · <a href="https://github.com/hccccc01333/dsh-speculative/releases/tag/v1.2.1">Release v1.2.1</a> · <a href="docs/FAQ.md">FAQ</a> · <a href="docs/PRIVACY.md">Privacy</a>
 </p>
 
 <p align="center">
@@ -186,14 +186,11 @@ All optional. Full list and defaults live in `readConfig` in [`index.js`](index.
 
 Read the full [Privacy Notice](docs/PRIVACY.md).
 
-## Verification for the previous release (1.2.0)
+## Verification for 1.2.1
 
-- **166 / 166 tests pass** with `node --test "test/*.test.mjs"`.
-- Product release gate: `node tools/release-evidence.mjs` → **GO** for `1.2.0`, missing `[]`.
-- Hosted CI green on Node 22/24 × Windows/Ubuntu for release commit `b329143` (run `51789856764`).
-- Clean profile `specinstall12` installed `1.2.0` from GitHub and composed `dsh-speculative enabled: true`.
-- Real isolated DSH Web UI + separate headless Edge: actual composer input/Enter submit, suggestions displayed, actual mouse click filled the editable draft, feedback recorded clicked/inserted only, no auto-send. Temporary screenshots were deleted after review.
-- Release review with complete/partial/host-limited breakdown: [`research/v1.2-release-review.md`](research/v1.2-release-review.md) · [`UI verification evidence`](research/v1.2-ui-verification.json).
+- All **198 tests** passed on Windows and Ubuntu with Node 22 and 24. [CI results](research/ci-evidence.json)
+- All 19 [release checks](research/release-evidence.json) passed.
+- In an isolated DSH 0.3.0-rc.5 Web profile, we used Edge and a scripted local model to verify installation, enablement, disablement, removal, editable suggestions, read reuse and fallback after file changes. [Acceptance scope](research/product-release-evidence.json)
 
 ## Known limits
 
