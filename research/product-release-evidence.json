@@ -1,9 +1,9 @@
 {
   "schemaVersion": 2,
   "kind": "product-release-evidence",
-  "verifiedAt": "2026-12-26T07:32:03.221Z",
-  "releaseVersion": "1.3.0",
-  "testedCommit": "6536fed11053e124060ec78fac56b1fb053195e5",
+  "verifiedAt": "2026-12-26T08:33:37.028Z",
+  "releaseVersion": "1.3.1",
+  "testedCommit": "0a5bd5204ba80a84d687ad2606af7cef1b9c79f3",
   "scope": "Windows, Node 24.19.0, isolated DSH Web 0.3.0-rc.5 and headless Edge. The workspace contained synthetic fixtures only. Hosted CI exercised Windows and Ubuntu on Node 22 and 24.",
   "checks": {
     "install": true,
@@ -20,39 +20,36 @@
     "uiVerified": true
   },
   "evidence": {
-    "install": "DSH plugin CLI installed @local/dsh-speculative 1.3.0 offline through a local link into a fresh copy of the shipped web profile. Both dependency and bundle were registered.",
-    "enable": "The composed configuration resolved the enabled bundle. The authenticated stats endpoint reported 1.3.0, and the dashboard appeared after enabling. The final host restart loaded the updated client and restored the default opt-out.",
-    "disable": "With the disable overlay the bundle was marked disabled and stats returned HTTP 404. DSH completed a two-step native read and the tool output contained the fixture marker.",
-    "uninstall": "The CLI removed the dependency and bundle. It left one Windows junction. After verifying the approved path and target, the junction alone was detached non-recursively. The final composed configuration had no plugin ID or bundle entry. The junction was absent, the entry point hash was unchanged and git diff was clean.",
-    "realDshCore": "On the final candidate, five turns ran through the DSH web composer with its read-only tools and a scripted loopback model. Two requested reads and three were ordinary messages. The final suggestion was explicitly inserted, edited and sent. The host recorded one insertion and one edit before submission, followed by one submission, one settlement and zero natural hits.",
-    "reuseCorrectness": "The first final read of sample.txt showed Prepared, one stored draft read, one skipped duplicate stream read, one committed read hit and zero misses. The tool output contained the expected marker.",
-    "intentChangeAdjust": "Removing the performance objective from a compound draft displayed the corresponding removal. Commands and simulated IME composition hid suggestions. Automated integration cases cover cancellation of obsolete work, shared tasks, stale revisions and cross-workspace responses.",
-    "fileChangeInvalidation": "The next read was prepared, then the fixture was changed on disk before submission. The ready label disappeared on refresh. Committed read hits remained at one and misses rose to one.",
-    "autoFallback": "The changed-file turn executed a fresh read. The actual tool message contained the replacement marker and lacked the previous marker. The native turn completed.",
-    "noExtraFees": "The final host issued seven local model requests for five submitted turns (2, 2, 1, 1, 1), including two tool results. No idle model requests were observed. Extra model calls and network prediction were disabled and the prediction call counter was zero.",
-    "boundedMemory": "A 10,000-generation stress run rotated 128 session IDs, two files and two intents with four feedback events each. All four checkpoints showed 64 sessions, 128 plans, 128 tasks and 512 pending feedback items. Post-GC heap ranged from 9,678,928 to 9,768,336 bytes. Clearing the stores reduced all four counts to zero. The real host scheduler completed all six submitted jobs with no failures or timeouts and drained to zero active and queued.",
-    "uiVerified": "In Edge the dashboard started with hints off. Explicit opt-in worked. Verified a native placeholder, editable insertion, undo, refinement, ambiguity prompt, intent changes, preparation progress and invalidation. The final client preserved Chinese action words and quoted spaces in filenames and suppressed attachment advice when upload was declined. At 420 px in dark mode the document width was 420 px and reduced motion disabled animation."
+    "install": "Reproduced ERR_UNSUPPORTED_NODE_MODULES_TYPE_STRIPPING and HTTP 404 with the v1.3.0 archive. Built a v1.3.1 tarball with pnpm pack and used DSH plugin add offline into a fresh shipped web profile. Verified a physical node_modules installation and successful import with native type stripping disabled.",
+    "enable": "The real DSH stats endpoint and Speculative panel reported 1.3.1. Completion was off initially and enabled by explicit opt-in.",
+    "disable": "With the plugin disabled, the stats route returned 404 and DSH completed a native two-step read with the new marker.",
+    "uninstall": "A separate isolated profile registered a link to the actual installed package. DSH plugin remove removed both the bundle and dependency. The approved leftover junction was detached after checking its target. The composed config was clean, the junction absent and the target entry hash unchanged.",
+    "realDshCore": "In the actual DSH Web composer, accepted a Chinese completion, undid it and submitted file read requests through the real read-only tool.",
+    "reuseCorrectness": "The first read reused one committed result, with zero misses. The model endpoint received the expected initial file marker. The redundant streamed read was skipped.",
+    "intentChangeAdjust": "Undo restored the original draft in the composer. The suite checks cancellation, compatible retention, session and revision changes and handling of stale responses.",
+    "fileChangeInvalidation": "Changed the sample after the second draft showed Prepared. The ready indicator disappeared, committed hits stayed at one and misses rose to one.",
+    "autoFallback": "The subsequent formal tool result contained the replacement marker and lacked the old one.",
+    "noExtraFees": "Two enabled turns and one disabled turn used the local model for one tool request and one response each. No idle model calls were observed. Prediction calls were zero.",
+    "boundedMemory": "With native type stripping disabled, 10,000 generations in installed JS across 128 rotating IDs held 64 sessions, 128 plans, 128 tasks and 512 feedback entries at all four checkpoints. All returned to zero on clearing. The host scheduler drained all six jobs.",
+    "uiVerified": "Headless Edge verified the actual settings panel, opt-in, completion, native undo, readiness and invalidation."
   },
   "regression": {
     "node": "v24.19.0",
     "platform": "win32",
-    "tests": 215,
-    "passed": 215,
+    "tests": 217,
+    "passed": 217,
     "failed": 0,
     "skipped": 0,
     "localCleanup": "Temporary fixture cleanup requests were logged and the fixtures retained in the isolated directory. All hosted jobs executed unmodified tests.",
-    "hostedRun": "https://github.com/hccccc01333/dsh-speculative/actions/runs/51919571196",
+    "hostedRun": "https://github.com/hccccc01333/dsh-speculative/actions/runs/51922263092",
     "notes": [
-      "The first local suite and hosted run passed 214 tests. Real DSH exposed filename truncation and an unwanted attachment prompt. A new regression failed on the original code, then passed after the fix. The client changes were rechecked after a full DSH restart.",
-      "The first candidate was installed and disabled before the attachment fix. The linked profile loaded the final candidate for re-enablement, UI, reuse, fallback and removal. No package, server or lifecycle code changed between those candidates.",
-      "Only release documentation and generated acceptance reports changed after the real DSH retest. The final documentation commit passed all four hosted jobs."
+      "The installed-package regression failed on the v1.3.0 runtime. The fixed package passed on Node 24.19.0 and 24.24.0 locally. Only release documentation changed between the runtime check and hosted candidate."
     ]
   },
   "knownLimits": [
-    "The model decisions were scripted locally. No paid provider, normal user profile or desktop-shell interaction was used. This check makes no claim about paid model latency.",
-    "Installation used the local development link. The CLI left a junction that required separate removal.",
-    "IME composition was simulated. The stress sample checks bounded state and is not a long-running leak proof."
+    "Used an isolated Windows web profile and a scripted loopback model. No paid model latency or desktop-shell tests.",
+    "Uninstall verification used a separate link to the installed package. The physical installation was retained. The bounded stress test is a sample."
   ],
-  "runtimeTestedCommit": "3371d6ff6fcc4248b76cb9e481f47bd2cebc8cde",
-  "lifecycleTestedCommit": "1ee228f95bbaaf8e2d0ddf9596fe98da7c15ed71"
+  "runtimeTestedCommit": "7d58200b0bdd35f16dc6d00156981526eeeb7391",
+  "lifecycleTestedCommit": "7d58200b0bdd35f16dc6d00156981526eeeb7391"
 }
