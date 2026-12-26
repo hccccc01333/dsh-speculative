@@ -205,3 +205,18 @@ test('a temporary storage outage cannot report a successful clear then resurface
   await lib.clear();
   assert.deepEqual(stored, {});
 });
+
+test('workflow detection favors coverage over fragments of a shorter repeating cycle', async () => {
+  const { submit, view } = session();
+  for (let count = 1; count <= 13; count++) {
+    for (const step of pair) await submit(step);
+    if (count >= 2) {
+      assert.equal(view().pattern.steps.length, 2);
+      assert.equal(view().pattern.count, Math.min(12, count));
+    }
+  }
+  const three = session();
+  for (const step of [...pair, pair[0], ...pair, pair[0]]) await three.submit(step);
+  assert.equal(three.view().pattern.steps.length, 3);
+  assert.equal(three.view().pattern.count, 2);
+});

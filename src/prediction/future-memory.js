@@ -47,7 +47,9 @@ function transitions(trace) {
 // Bounded 24-entry history. A sequence must recur without sharing turns.
 // Prefer longer sequences, then the first occurrence to avoid rotating A,B into B,A.
 function repeated(trace) {
-  for (let n = Math.min(6, Math.floor(trace.length / 2)); n >= 2; n--) {
+  // Prefer the most covered actions, then the shortest equally supported cycle.
+  let best, covered = 0;
+  for (let n = 2; n <= 6 && n * 2 <= trace.length; n++) {
     for (let i = 0; i <= trace.length - n * 2; i++) {
       const steps = trace.slice(i, i + n);
       if (steps.includes(null) || new Set(steps).size < 2) continue;
@@ -56,9 +58,14 @@ function repeated(trace) {
       for (let j = i + n; j <= trace.length - n; j++) {
         if (steps.every((s, k) => trace[j + k] === s)) { count++; j += n - 1; }
       }
-      if (count >= 2) return { steps, count };
+      if (count >= 2 && n * count > covered) {
+        best = { steps, count };
+        covered = n * count;
+        if (covered === trace.length) return best;
+      }
     }
   }
+  return best;
 }
 
 export function validSteps(steps) {
