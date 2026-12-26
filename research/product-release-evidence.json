@@ -1,13 +1,13 @@
 {
   "schemaVersion": 2,
   "kind": "product-release-evidence",
-  "verifiedAt": "2026-12-26T12:47:28.934Z",
-  "releaseVersion": "1.6.0",
-  "testedCommit": "bb42c7d0eb9316ed12c2c2cb425837075ac0a4ee",
-  "runtimeTestedCommit": "6e2372c5a2d8abeb3e0c82af5d07f84ee5bde427",
-  "lifecycleTestedCommit": "6e2372c5a2d8abeb3e0c82af5d07f84ee5bde427",
-  "packageSha256": "7843a6a5031d4e221c8d3c58c13d3eb319cd48dbb0d28a54db04d8408e5293db",
-  "scope": "Windows, Node 24.19.0, isolated DSH Web 0.3.0-rc.5, headless Edge, synthetic samples and loopback scripted model. Hosted CI on Windows and Ubuntu with Node 22 and 24.",
+  "verifiedAt": "2026-12-26T14:15:24.509Z",
+  "releaseVersion": "1.7.0",
+  "testedCommit": "3f14ececdff63d455e873f9e860f6c9e340b61e7",
+  "runtimeTestedCommit": "3f14ececdff63d455e873f9e860f6c9e340b61e7",
+  "lifecycleTestedCommit": "3f14ececdff63d455e873f9e860f6c9e340b61e7",
+  "packageSha256": "7e2ddecd6c43a2e7aff41ac668670a1dfce3aa34a7364966370c99742f68131f",
+  "scope": "Windows, Node 24.19.0, isolated DSH Web 0.3.0-rc.5, headless Edge, synthetic samples and scripted loopback provider. Hosted CI on Windows and Ubuntu with Node 22 and 24.",
   "checks": {
     "install": true,
     "enable": true,
@@ -23,37 +23,36 @@
     "uiVerified": true
   },
   "evidence": {
-    "install": "Installed the pnpm archive offline in a fresh DSH Web profile. Verified 125 installed files against the checkout, comparing package.json as parsed JSON and other files byte for byte.",
-    "enable": "DSH reported 1.6.0 with proactive hints off. Opting in activated draft checks. After restart the empty canvas carried no previous goal. Re-enabling hints restored the prior-correction flow for new messages.",
-    "disable": "The DSH disable overlay returned 404 for stats, canvas and guidance. The native read completed with the updated marker. The retained tab displayed the host's unavailable-view notice.",
-    "uninstall": "DSH loaded a link to the physical package in a separate lifecycle profile. DSH remove cleared the dependency and bundle. Confirmed the remaining junction target and detached just that authorized link. Verified absence of the link and plugin in the composed base profile. All 125 package files still matched.",
-    "realDshCore": "Exercised the native editor and right sidebar. A confirmed report limit appeared in a new draft. Removing it suppressed the reminder immediately and after submission. A dismissal survived rephrasing. Edited the meeting-note suggestion and checked a confirmed audience on the next draft. Verified capability discovery, task completion, design scope, learning hints, narration correction, insertion and native undo.",
-    "reuseCorrectness": "Three directions shared one verified sample read. The first formal tool call recorded one range hit and one intent-plan hit with zero misses. The loopback tool continuation contained the original marker.",
-    "intentChangeAdjust": "Cancelling a direction kept the two remaining consumers ready. Two distinct submitted directions earned separate feedback. Clearing learning invalidated a visible reminder, attempting to insert it left the draft unchanged and learning sessions stayed at zero.",
-    "fileChangeInvalidation": "After preparing a second draft, changed the sample file. Both active directions and their shared material became expired on revalidation. The editor retained the draft.",
-    "autoFallback": "The second formal read recorded one miss and no additional hit. DSH returned the replacement marker without the original. A missing sample in a different workspace produced a failed preparation and did not block chat.",
-    "noExtraFees": "Loopback-only scripted provider. Across the initial build, fixed package and disabled control there were 18 user requests and three required tool continuations. Prediction calls were zero, the extra model budget was zero and network prediction was off.",
-    "boundedMemory": "The installed package completed 10,000 canvas generations and 10,000 guidance cycles across 128 session IDs. The 64-session limit evicted old reminders. At every 2,500-generation checkpoint the canvas and planner held 64 sessions each, with 192 plans, 128 tasks and 512 pending feedback items. Replay peaked at eight turns. Clear reset retained state. The core file run completed all ten scheduled jobs with zero failures, active jobs or queued jobs.",
-    "uiVerified": "Headless Edge exercised edit, dismiss, insertion, undo and reset. Grouped values 1,200 and 2,300 generated two bars, editable and restorable. A mixed year/month term produced no trial calculation. The whole-year calculator updated at zero interest. Sliders updated the distance. With dark mode and reduced motion at 420 px, the document and canvas fit the viewport and the 411 px guidance area had no horizontal overflow during editing."
+    "install": "Packed 1.7.0 from the candidate and installed the tarball offline into a new DSH Web profile. All 127 shipped files matched the checkout (parsed JSON comparison for the manifest).",
+    "enable": "DSH reported version 1.7.0. Canvas and Future Memory loaded with proactive hints off. Re-enabling the same installation restored the routes and controls.",
+    "disable": "Restarted with the plugin disabled. Stats, canvas and guidance returned 404. A normal conversation and native read completed with the changed sample. DSH retained an inactive tab shell.",
+    "uninstall": "DSH plugin remove removed the dependency from a separate linked profile. pnpm left a junction. Verified its path and target and detached that single approved junction. The profile then loaded dsh-base without the plugin. Rechecked all 127 target files.",
+    "realDshCore": "In DSH Web, two completed explain/exercise cycles followed by another explanation showed the exercise prediction with 2/2 support. Parked a goal, interrupted it twice, and resumed. One full task survived both stops and cleared on completion. The canvas command opened an editable recent workflow.",
+    "reuseCorrectness": "Three directions shared one verified sample.txt preparation. A native two-line read recorded one range hit and the tool result contained the original marker.",
+    "intentChangeAdjust": "A short summary prompt became the current goal. Cancelling a direction reduced shared owners from three to two. A change to an unrelated explanation left no previous file material in the canvas.",
+    "fileChangeInvalidation": "Changed the sample after the second preparation was ready. Canvas marked the shared material expired before submission. Two real read lookups totaled one range hit and one miss.",
+    "autoFallback": "On the miss DSH read the updated marker without the original text. After privacy clear, a stale workflow button left the composer empty and displayed a refresh notice. The saved store was empty and stayed clear across restart.",
+    "noExtraFees": "Only a scripted loopback model was configured for conversation and tool continuations. Prediction calls were zero, extra model calls per turn zero and network prediction false. Scheduler returned to zero active and queued jobs.",
+    "boundedMemory": "Ran 10000 iterations each for planning, guidance and Future Memory against the installed package. Across 128 rotating IDs, memory held at most 64 sessions and 8 inbox tasks each. Only the 8000 completed turns were rewarded. The rolling 24-action window counted 12 pairs. Planning stayed within 192 plans, 128 tasks and 512 pending feedback items. Clear released tracked state.",
+    "uiVerified": "Verified editable drafts and native undo, session-only workflow, explicit save, preview and download. Only reviewed steps returned in a new session after restart. DSH listed the exported /dsh-workflow as user-only after manual placement at the isolated Git project root and restart. At 420px in dark reduced-motion mode the canvas, memory and preview fit without horizontal overflow."
   },
   "regression": {
     "node": "v24.19.0",
     "platform": "win32",
-    "tests": 271,
-    "passed": 271,
+    "tests": 297,
+    "passed": 297,
     "failed": 0,
     "skipped": 0,
     "localCleanup": "Logged fixture cleanup requests and retained local samples. Hosted jobs ran unmodified tests.",
-    "hostedRun": "https://github.com/hccccc01333/dsh-speculative/actions/runs/51952564752",
+    "hostedRun": "https://github.com/hccccc01333/dsh-speculative/actions/runs/51958604473",
     "notes": [
-      "Baseline passed 268 tests. Three new regressions failed on the original candidate for a revoked length limit, a fractional-year mortgage term and grouped chart numbers. Reinstalled the fixed package and repeated the three cases in DSH.",
-      "Default and four-worker local runs passed. All four hosted logs showed the candidate SHA and 271 passing tests without skips, cancellations or pending cases.",
-      "The final documentation and evidence updates left all tested runtime files unchanged. The archive digest and the runtime and lifecycle commit IDs identify the original DSH installation. All four CI jobs passed again on the documentation commit."
+      "The baseline passed 292 tests. Five new tests reproduced short goal handling, retry context and duplication, unrelated inbox removal, clear with unavailable storage and incorrect cycle counts before each fix.",
+      "Both default and four-worker local runs passed. All four hosted logs contained the tested checkout SHA and 297 passes with no skips, cancellations or pending tests."
     ]
   },
   "knownLimits": [
-    "Local rules and three predefined widgets. Mortgage preview requires whole years. No general semantic interpretation.",
-    "Tested DSH Web with a scripted provider. No native desktop or paid-model latency measurements. The host reported a connection startup delay before becoming ready.",
-    "Uninstall exercised an isolated linked profile. The physical package and test samples were retained. Stress results are bounded observations."
+    "Used real DSH Web with a deterministic provider. Native desktop interaction, paid-model quality and latency were outside this run.",
+    "The host can take time to start. For project Skill discovery in nested folders DSH uses the nearest Git root.",
+    "Uninstall covered an isolated linked profile and required manual junction cleanup. The target package and samples were retained. Stress observations cover bounded test runs."
   ]
 }
