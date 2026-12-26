@@ -126,17 +126,17 @@ More captures/diagrams: [showcase/README.md](showcase/README.md).
 | Area | What it actually does |
 | --- | --- |
 | **Draft prediction** | Reads draft input, normalizes paths, prefetches likely `read`, `git.log`, `git.status/diff/show`, `grep`, `glob` previews. Continuous typing still sends the latest eligible draft by a 900ms max wait while retaining 350ms debounce. |
-| **Stream prediction** | Parses read-only tool-call deltas while the model streams and prepares exact short-lived previews for `read`, `grep`, `glob`, `files.list`, `git.status/diff/show`. |
+| **Stream prediction** | Prefetches `read` from streaming arguments. Streamed `grep`, `glob`, `files.list` and `git.status/diff/show` previews require a version covering the entire query. Standard installations without one use native execution. |
 | **Compatible job retention** | New draft revisions keep identical in-flight read work instead of restarting it, and cancel work that is no longer compatible. |
 | **Bounded in-flight sharing** | A formal `read` may wait up to 25ms (`inFlightWaitMs`, 0–200) for a matching in-flight prefetch; then the normal validation decides reuse. |
 | **Read reuse** | Exact and verified range projection; multiple verified cached fragments can be joined with overlap dedupe. Gaps or conflicting overlaps fall back to native. |
-| **Git reuse** | `git log` reused only for the same cwd, format, limit and HEAD; other git previews require exact validated arguments. |
+| **Git reuse** | `git log` requires matching cwd, format, limit and HEAD. Other Git previews require exact arguments and a version covering all query inputs. |
 | **SWAN range policy** | L0 exact hinted range, L1 adjacent extension, L2 bounded 128-line blocks, L3 small file full read (≤96KiB), plus L4 up to one likely related test/spec file. Large files are never prefetched whole. |
 | **Local intent memory** | Per-session compact memory across coding, learning, docs, papers, fiction, data, product and daily topics. Handles corrections, topic switches, expiry, feedback and clear; no invented intent when context is missing. |
 | **Draft vs confirmed intent** | Typing only updates temporary draft state. Stable goal/topic/corrections update only when a real submission is observed; clearing or abandoning a draft never pollutes learned intent. |
 | **Session-isolated predictions** | Predictions and plans bind to session/instance/turn/revision. `/api/speculative/next-intents` returns only the validated current session; global stats expose aggregate counts only. |
 | **Dynamic next-step wording** | Suggestions use concrete entities and the confirmed goal, not just fixed templates: a named test file becomes “检查 reuse.js 的相关测试与边界行为”; a story premise becomes “继续创作…”. |
-| **Intent → evidence planning** | `IntentPreparationEngine` compiles predicted needs into requirements/tasks for explicitly named files, merges shared resources across intents, ranks utility, schedules through the existing read prefetcher, and cancels stale plans. Non-code needs use ready conversation context without speculative file reads. |
+| **Intent → evidence planning** | Idle work shares one bounded read per named file. Code, documents, papers and tables use 128, 96, 192 and 1 leading lines respectively. Conversation alone needs no tool call. Estimated benefit guides scheduling and is excluded from measured savings. |
 | **Evidence pool & metadata** | Stores bounded references only. Real stored reads derive document heading index, paper section index, code symbol index, or CSV/TSV field schema; raw file text is not copied into the pool. |
 | **Idle preparation** | After 1.5s stable idle, predicts and prepares bounded low-cost tasks (budget follows the active mode); cancels immediately on typing, submission, tool/model or session activity. |
 | **Proactive next-step hints** | Off by default. When enabled, shows up to 3 suggestions only on an empty composer, bound to the current session. Buttons show real plan progress (`Preparing n/n`, `Prepared n/n`, `Context ready`). Click fills an editable draft via `inputActions.setDraft`; never auto-sends. |
@@ -169,7 +169,7 @@ All optional. Full list and defaults live in `readConfig` in [`index.js`](index.
 | `proactiveHints` | `false` | Composer next-step suggestions |
 | `retainCompatibleJobs` | `true` | Keep identical in-flight read work across revisions |
 | `inFlightWaitMs` | `25` | Hard cap for a formal read waiting on matching in-flight work |
-| `searchReuseEnabled` | `false` | Exact grep reuse (TTL 3s, off by default because TTL is not a freshness proof) |
+| `searchReuseEnabled` | `false` | Controls streamed and committed grep reuse. Both require a verified query version even when enabled. Retention is 3 seconds. |
 | `extraModelCallsPerTurn` | `0` | Hard per-turn extra model predictor budget |
 | `networkPrediction` / `persistentLearning` | `false` / `false` | Predictive networking / persisted behavior learning |
 | `auditFile` | `''` | Optional local audit/state location |
@@ -181,12 +181,12 @@ All optional. Full list and defaults live in `readConfig` in [`index.js`](index.
 - Draft text is temporary until confirmed submission. EvidencePool stores references plus bounded structural metadata (headings/symbols/schema), never raw file contents.
 - Dashboard → **Clear learned preferences** or `POST /api/speculative/privacy/clear` clears local preference counters and current predictions.
 - Audit entries carry hashed targets only; diagnostics export recursively redacts sensitive fields.
-- Optional `.state` files are written only when `auditFile` is configured. SQLite prediction history requires explicit `persistentLearning=true`.
+- New installations default to audit logging off. Dashboard settings stay in memory without `auditFile`. Existing configurations that specify a log file continue logging. Older records may contain plain paths. SQLite prediction history also requires explicit `persistentLearning=true`.
 - No external model provider is bundled; A4 model-assisted prediction is unavailable by default.
 
 Read the full [Privacy Notice](docs/PRIVACY.md).
 
-## Verification
+## Verification for the previous release (1.2.0)
 
 - **166 / 166 tests pass** with `node --test "test/*.test.mjs"`.
 - Product release gate: `node tools/release-evidence.mjs` → **GO** for `1.2.0`, missing `[]`.
@@ -198,7 +198,7 @@ Read the full [Privacy Notice](docs/PRIVACY.md).
 ## Known limits
 
 - This is a lightweight local implementation, not a trained model or a paper reproduction. Intent prediction uses rules, session feedback and tool trajectories.
-- Automatic preparation currently reads explicitly named files; independent multi-tool dependency chains (for example glob → matched test file → read) and cross-file dependency graphs are not built yet.
+- In 1.2.1 the first dependency chain covers explicit requests to inspect tests for a single named JS/TS source file. It searches `test/<stem>.test.*` and reads at most one match. Other layouts and general cross-file dependency graphs remain unsupported.
 - Range tiers use fixed size/hint thresholds today; they are not yet adapted from historical hit rate or resource pressure.
 - Multi-segment reuse only joins verified cached pieces. A missing gap falls back to native, whose result is then cached; there is no separate background gap-fetch before fallback.
 - Proactive hints use confidence ≥ 0.6, empty-draft and enable-switch gating, with session isolation and real plan-progress labels; full timing/evidence proof and per-N-turn throttling remain partial.
@@ -209,6 +209,7 @@ Read the full [Privacy Notice](docs/PRIVACY.md).
 
 ## Documentation
 
+- [Future UI product design](docs/FUTURE_UI.md) · [DSH extension points](docs/DSH_EXTENSIONS.md) · [V1.2.1–V2.0 roadmap](docs/ROADMAP.md) (Chinese)
 - [FAQ and troubleshooting](docs/FAQ.md)
 - [Privacy Notice](docs/PRIVACY.md)
 - [Release review V1.2](research/v1.2-release-review.md)

@@ -9,6 +9,17 @@ const REQUIRED_PRODUCT_CHECKS = [
   'install', 'enable', 'disable', 'uninstall', 'realDshCore', 'reuseCorrectness', 'intentChangeAdjust',
   'fileChangeInvalidation', 'autoFallback', 'noExtraFees', 'boundedMemory', 'uiVerified',
 ];
+const MATRIX = [22, 24].flatMap(node => ['ubuntu-latest', 'windows-latest'].map(os => `Node ${node} on ${os}`));
+
+// The report commit may follow the tested commit. Compare the actual code
+// and workflow, allowing only the generated evidence records to differ.
+function matchesCandidate(root, sha) {
+  if (!/^[a-f0-9]{40}$/.test(sha ?? '')) return false;
+  const scope = ['.', ':!research/ci-evidence.json', ':!research/product-release-evidence.json', ':!research/release-evidence.json'];
+  const git = args => spawnSync('git', args, { cwd: root, encoding: 'utf8', timeout: 15000 });
+  const extra = git(['ls-files', '--others', '--exclude-standard', '--', ...scope]);
+  return extra.status === 0 && !extra.stdout.trim() && git(['diff', '--quiet', sha, '--', ...scope]).status === 0;
+}
 
 /**
  * Product-first V1.0 gate. 300-scenario paired experiments and statistical
@@ -21,21 +32,26 @@ export async function evaluateReleaseEvidence({ root = process.cwd(), runTests =
   const checks = [], missing = [];
   const add = (id, ok, detail) => { checks.push({ id, ok: Boolean(ok), detail }); if (!ok) missing.push(id); };
 
-  add('final-version-1.2.0', pkg.version === '1.2.0', `version=${pkg.version}`);
+  add('final-version-1.2.1', pkg.version === '1.2.1', `version=${pkg.version}`);
   if (runTests) {
-    const r = spawnSync(process.execPath, ['--test', 'test/*.test.mjs'], { cwd: root, encoding: 'utf8', timeout: 180000 });
+    const r = spawnSync(process.execPath, ['--test', '--test-reporter=spec', 'test/*.test.mjs'], { cwd: root, encoding: 'utf8', timeout: 180000 });
     const out = `${r.stdout ?? ''}\n${r.stderr ?? ''}`;
     const pass = Number((out.match(/ℹ pass (\d+)/) ?? [])[1] ?? 0);
     const fail = Number((out.match(/ℹ fail (\d+)/) ?? [])[1] ?? 1);
-    add('local-test-suite', r.status === 0 && pass > 0 && fail === 0, `pass=${pass} fail=${fail}`);
+    const tests = Number(out.match(/ℹ tests (\d+)/)?.[1] ?? 0);
+    add('local-test-suite', r.status === 0 && tests === pass && pass > 0 && fail === 0, `tests=${tests} pass=${pass} fail=${fail}`);
   } else add('local-test-suite', false, 'not run in library mode');
 
   const ci = readJson(path.join(root, 'research/ci-evidence.json'));
-  add('hosted-ci-green', ci?.conclusion === 'success' && Array.isArray(ci.jobs) && ci.jobs.length >= 2 && ci.jobs.every((j) => j.conclusion === 'success'),
+  add('hosted-ci-green', ci?.conclusion === 'success' && Array.isArray(ci.jobs) && MATRIX.every(name => ci.jobs.some(j => j.name === name && j.conclusion === 'success')) && ci.jobs.every(j => j.conclusion === 'success'),
     `conclusion=${ci?.conclusion ?? 'none'}`);
 
   const productF = path.join(root, 'research/product-release-evidence.json');
   const product = readJson(productF);
+  add('tested-candidate', Boolean(ci?.headSha) && ci.headSha === product?.testedCommit && matchesCandidate(root, ci.headSha),
+    `ci=${ci?.headSha ?? 'none'} product=${product?.testedCommit ?? 'none'}`);
+  add('product-evidence-version', product?.releaseVersion === pkg.version,
+    `evidence=${product?.releaseVersion ?? 'none'} package=${pkg.version}`);
   for (const key of REQUIRED_PRODUCT_CHECKS) {
     add(`product-${key}`, product?.checks?.[key] === true, `file=${existsSync(productF) ? 'present' : 'missing'} value=${String(product?.checks?.[key])}`);
   }

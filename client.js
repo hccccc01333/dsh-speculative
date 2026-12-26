@@ -25,23 +25,6 @@ window.__ModuleLoader__.load({
       return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0;
     }
 
-    function summarizeStats(data) {
-      if (data === null || typeof data !== 'object') return null;
-      const reuse = data.reuse !== null && typeof data.reuse === 'object' ? data.reuse : {};
-      const gitReuse = data.gitReuse !== null && typeof data.gitReuse === 'object' ? data.gitReuse : {};
-      const hits = countOf(reuse.exactHits) + countOf(reuse.rangeHits) + countOf(gitReuse.exactHits);
-      let prefetched = 0;
-      for (const key of PREFETCH_KEYS) {
-        const bucket = data[key];
-        if (bucket !== null && typeof bucket === 'object') prefetched += countOf(bucket.stored);
-      }
-      if (data.gitPrefetch !== null && typeof data.gitPrefetch === 'object') {
-        prefetched += countOf(data.gitPrefetch.ok);
-      }
-      const ready = countOf(data.planning && typeof data.planning === 'object' ? data.planning.ready : 0);
-      return hits + prefetched + ready > 0 ? { hits, prefetched, ready } : null;
-    }
-
     function DraftProbe(props) {
       const { useInput, sessionId } = props;
       const draft = useInput((state) => state.draft);
@@ -202,7 +185,6 @@ window.__ModuleLoader__.load({
 
     function SpeculativeStatus(props) {
       const rawStats = useStatsPoll();
-      const summary = summarizeStats(rawStats);
       const [dismissed, setDismissed] = React.useState(false);
       const sessionId = props && typeof props.sessionId === 'string' ? props.sessionId : '';
       const [intentState, setIntentState] = React.useState({ sessionId: '', predictions: [], plans: [], revision: -1 });
@@ -224,7 +206,8 @@ window.__ModuleLoader__.load({
       }
       // Never read another session's state, even before the effect clears it.
       const currentIntentState = intentState && intentState.sessionId === sessionId ? intentState : { sessionId, predictions: [], plans: [], revision: -1 };
-      const latest = Array.isArray(currentIntentState.predictions) ? currentIntentState.predictions : [];
+      const latest = Array.isArray(currentIntentState.predictions) && (!currentIntentState.expiresAt || currentIntentState.expiresAt > Date.now())
+        ? currentIntentState.predictions : [];
       const recordedCount = rawStats && rawStats.nextIntent && rawStats.nextIntent.sessions && typeof rawStats.nextIntent.sessions.recorded === 'number' ? rawStats.nextIntent.sessions.recorded : 0;
       React.useEffect(() => { setDismissed(false); }, [sessionId]);
       // The hero composer has no composer.dock entry yet; this overlay publishes its draft so live prediction works before the first message.
@@ -258,6 +241,10 @@ window.__ModuleLoader__.load({
       React.useEffect(() => {
         setIntentState({ sessionId, predictions: [], plans: [], revision: -1 });
         insertionRef.current = null;
+      }, [sessionId]);
+      // Refresh visible plans on the existing stats tick, even if the prediction count is unchanged.
+      const refreshPlans = rawStats?.nextIntent?.proactiveHints && !dismissed && inputPhase === 'plain' && !draftText ? rawStats : null;
+      React.useEffect(() => {
         if (!sessionId || typeof fetch !== 'function') return undefined;
         let active = true;
         const controller = typeof AbortController === 'function' ? new AbortController() : null;
@@ -269,12 +256,12 @@ window.__ModuleLoader__.load({
             setIntentState((current) => {
               if (!current || current.sessionId !== sessionId) return current;
               const incomingRevision = Number.isInteger(data.revision) ? data.revision : -1;
-              if (Number.isInteger(current.revision) && incomingRevision < current.revision) return current;
+              if (data.revision !== null && Number.isInteger(current.revision) && incomingRevision < current.revision) return current;
               return { sessionId, predictions: Array.isArray(data.predictions) ? data.predictions : [], plans: Array.isArray(data.plans) ? data.plans : [], revision: incomingRevision, expiresAt: data.expiresAt };
             });
           }).catch(() => {});
         return () => { active = false; if (controller) controller.abort(); };
-      }, [sessionId, recordedCount]);
+      }, [sessionId, recordedCount, refreshPlans]);
       // Live draft interpretation: server-side preview memory is temporary and never affects confirmed intent or learning.
       const trimmedDraft = String(draftText || '').trim();
       const commandLike = trimmedDraft.startsWith('/') || trimmedDraft.startsWith('@');
@@ -338,12 +325,9 @@ window.__ModuleLoader__.load({
           ),
         );
       }
-      const statusParts = [];
-      if (summary) {
-        if (summary.hits > 0) statusParts.push(`Reused ${summary.hits} result${summary.hits === 1 ? '' : 's'}`);
-        if (summary.ready > 0) statusParts.push(`Prepared ${summary.ready} resource${summary.ready === 1 ? '' : 's'}`);
-        else if (summary.prefetched > 0 && summary.hits === 0) statusParts.push('Preparing resources');
-      }
+      const reuse = objectOf(rawStats?.reuse);
+      const hits = countOf(reuse.exactHits) + countOf(reuse.rangeHits) + countOf(rawStats?.gitReuse?.exactHits);
+      const statusParts = hits ? [`Reused ${hits} result${hits === 1 ? '' : 's'}`] : [];
       if (suggestions.length === 0) return null;
       return React.createElement(
         'div',
@@ -358,13 +342,15 @@ window.__ModuleLoader__.load({
           React.createElement('span', { style: { width: '1px', height: '18px', background: COLORS.border } }),
           suggestions.map((item, index) => {
             const plan = (Array.isArray(currentIntentState.plans) ? currentIntentState.plans : []).find((candidate) => candidate && candidate.intentId === item.id);
-            const planTasks = plan && Array.isArray(plan.tasks) ? plan.tasks : [];
+            const planTasks = plan && Array.isArray(plan.tasks) ? plan.tasks.filter(task => task.capability !== 'file.glob') : [];
             const readyCount = planTasks.filter((task) => task && task.status === 'ready').length;
             let progressLabel = '';
-            if (plan) {
+            if (plan && (!plan.expiresAt || plan.expiresAt > Date.now())) {
               if (planTasks.length > 0) {
                 if (readyCount === planTasks.length && plan.status === 'ready') progressLabel = `Prepared ${readyCount}/${planTasks.length}`;
-                else if (plan.status === 'preparing' || readyCount > 0) progressLabel = `Preparing ${readyCount}/${planTasks.length}`;
+                else if (plan.status === 'preparing') progressLabel = `Preparing ${readyCount}/${planTasks.length}`;
+                else if (plan.status === 'partial') progressLabel = `Partial ${readyCount}/${planTasks.length}`;
+                else if (plan.status === 'cancelling') progressLabel = 'Stopping';
               } else if (plan.status === 'ready') progressLabel = 'Context ready';
             }
             const ready = progressLabel === 'Context ready' || progressLabel.startsWith('Prepared');
@@ -532,19 +518,17 @@ window.__ModuleLoader__.load({
       ];
     }
 
-    function SettingsPrototype(props) {
+    function PluginSettings(props) {
       const saved = props && props.savedSettings && typeof props.savedSettings === 'object' ? props.savedSettings : {};
       const [mode, setMode] = React.useState(saved.mode || 'balanced');
       const [concurrency, setConcurrency] = React.useState(saved.backgroundConcurrency || 2);
-      const [network, setNetwork] = React.useState(saved.allowNetworkPrediction === true);
-      const [extraModel, setExtraModel] = React.useState(saved.allowExtraModelPrediction === true);
+      const network = saved.allowNetworkPrediction === true;
+      const extraModel = saved.allowExtraModelPrediction === true;
       const [localLearning, setLocalLearning] = React.useState(saved.localLearning !== false);
       const [proactiveHints, setProactiveHints] = React.useState(saved.proactiveHints === true);
       const [status, setStatus] = React.useState('');
       const current = props && typeof props.settings === 'object' && props.settings !== null ? props.settings : {};
       const config = {
-        prototypeOnly: true,
-        note: 'Preview settings only; this does not modify DSH configuration.',
         mode,
         backgroundConcurrency: concurrency,
         allowNetworkPrediction: network,
@@ -578,7 +562,10 @@ window.__ModuleLoader__.load({
               localLearning,
               proactiveHints,
             }),
-          }).then((response) => response.json()).then((result) => setStatus(result.persisted ? 'Saved to dashboard settings' : 'Saved in memory'))
+          }).then((response) => {
+            if (!response.ok) throw new Error('Settings unavailable');
+            return response.json();
+          }).then((result) => setStatus(result.persisted ? 'Saved to dashboard settings' : 'Saved in memory'))
             .catch(() => setStatus('Save unavailable'));
         } catch {
           setStatus('Save unavailable');
@@ -616,21 +603,20 @@ window.__ModuleLoader__.load({
         );
       return React.createElement(
         'section',
-        { 'aria-label': 'Speculative settings prototype', style: { border: `1px solid ${COLORS.border}`, borderRadius: '8px', padding: '14px', display: 'flex', flexDirection: 'column', gap: '10px' } },
-        React.createElement('h3', { style: { margin: 0, fontSize: '14px', fontWeight: 600 } }, 'Settings prototype'),
+        { 'aria-label': 'Speculative settings', style: { border: `1px solid ${COLORS.border}`, borderRadius: '8px', padding: '14px', display: 'flex', flexDirection: 'column', gap: '10px' } },
         React.createElement('div', { style: { color: COLORS.muted, fontSize: '12px' } }, 'Plugin-local preferences only. Host DSH configuration is not overwritten.'),
         React.createElement(
           'div',
           { style: { display: 'flex', flexWrap: 'wrap', gap: '6px', alignItems: 'center' } },
           React.createElement('span', null, 'Mode'),
-          option('Conservative', mode === 'conservative', () => { setMode('conservative'); setProactiveHints(false); }, 'conservative'),
-          option('Balanced', mode === 'balanced', () => { setMode('balanced'); setProactiveHints(false); }, 'balanced'),
-          option('Aggressive', mode === 'aggressive', () => { setMode('aggressive'); setProactiveHints(true); }, 'aggressive'),
+          option('Conservative', mode === 'conservative', () => { setMode('conservative'); setConcurrency(1); setProactiveHints(false); }, 'conservative'),
+          option('Balanced', mode === 'balanced', () => { setMode('balanced'); setConcurrency(2); setProactiveHints(false); }, 'balanced'),
+          option('Aggressive', mode === 'aggressive', () => { setMode('aggressive'); setConcurrency(4); setProactiveHints(true); }, 'aggressive'),
         ),
         React.createElement(
           'label',
           { style: { display: 'flex', gap: '8px', alignItems: 'center', fontSize: '12px' } },
-          'Background concurrency',
+          'Concurrency limit (capped by mode)',
           React.createElement('input', {
             type: 'number', min: 1, max: 8, value: concurrency,
             onChange: (event) => setConcurrency(Math.max(1, Math.min(8, Number(event.target.value) || 1))),
@@ -640,14 +626,15 @@ window.__ModuleLoader__.load({
         React.createElement(
           'div',
           { style: { display: 'flex', flexWrap: 'wrap', gap: '12px', fontSize: '12px' } },
-          React.createElement('label', null, React.createElement('input', { type: 'checkbox', checked: network, onChange: (event) => setNetwork(event.target.checked) }), ' Allow network prediction'),
-          React.createElement('label', null, React.createElement('input', { type: 'checkbox', checked: extraModel, onChange: (event) => setExtraModel(event.target.checked) }), ' Allow extra model prediction'),
-          React.createElement('label', null, React.createElement('input', { type: 'checkbox', checked: localLearning, onChange: (event) => setLocalLearning(event.target.checked) }), ' Local learning'),
+          React.createElement('span', { style: { color: COLORS.muted } }, 'Local predictions only'),
+          React.createElement('label', null, React.createElement('input', { type: 'checkbox', checked: localLearning, onChange: (event) => setLocalLearning(event.target.checked) }), ' Learn from suggestions'),
           React.createElement('label', null, React.createElement('input', { type: 'checkbox', checked: proactiveHints, onChange: (event) => setProactiveHints(event.target.checked) }), ' Proactive next-step hints'),
         ),
-        React.createElement('pre', { style: { margin: 0, padding: '10px', overflow: 'auto', border: `1px solid ${COLORS.border}`, borderRadius: '6px', fontSize: '11px', background: COLORS.surface } }, json),
+        React.createElement('details', null,
+          React.createElement('summary', { style: { cursor: 'pointer', fontSize: '12px' } }, 'View settings JSON'),
+          React.createElement('pre', { style: { margin: 0, padding: '10px', overflow: 'auto', fontSize: '11px' } }, json)),
         React.createElement('div', { style: { display: 'flex', gap: '8px', alignItems: 'center' } },
-          React.createElement('button', { type: 'button', onClick: save, style: { padding: '4px 10px', borderRadius: '6px', border: `1px solid ${COLORS.accent}`, background: COLORS.surface, color: COLORS.text, cursor: 'pointer', fontSize: '12px' } }, 'Save prototype settings'),
+          React.createElement('button', { type: 'button', onClick: save, style: { padding: '4px 10px', borderRadius: '6px', border: `1px solid ${COLORS.accent}`, background: COLORS.surface, color: COLORS.text, cursor: 'pointer', fontSize: '12px' } }, 'Save settings'),
           React.createElement('button', { type: 'button', onClick: copy, style: { padding: '4px 10px', borderRadius: '6px', border: `1px solid ${COLORS.border}`, background: COLORS.surface, color: COLORS.text, cursor: 'pointer', fontSize: '12px' } }, 'Copy JSON'),
           React.createElement('button', { type: 'button', onClick: clearLearning, style: { padding: '4px 10px', borderRadius: '6px', border: `1px solid ${COLORS.border}`, background: COLORS.surface, color: COLORS.text, cursor: 'pointer', fontSize: '12px' } }, 'Clear learned preferences'),
           React.createElement('span', { style: { color: COLORS.muted, fontSize: '12px' } }, status),
@@ -718,8 +705,8 @@ window.__ModuleLoader__.load({
         metricCard('Prefetched results', prefetched, 'prefetched'),
         metricCard('Stale drops', staleDrops, 'stale'),
         metricCard('Active jobs', activeJobs, 'active'),
-        metricCard('Tracked saved ms', numberText(objectOf(stats.performance).trackedSavedMs), 'saved'),
-        metricCard('Scheduler work ms', numberText(objectOf(stats.scheduler).totalDurationMs), 'work'),
+        metricCard('Tracked saved ms', objectOf(stats.performance).trackedSavedMs, 'saved'),
+        metricCard('Scheduler work ms', objectOf(stats.scheduler).totalDurationMs ?? objectOf(stats.performance).schedulerTotalDurationMs, 'work'),
       ];
 
       const reuseHeaders = ['Cache', 'Entries', 'Lookups', 'Exact hits', 'Range hits', 'Misses', 'Stores', 'Stale drops'];
@@ -846,7 +833,7 @@ window.__ModuleLoader__.load({
       if (taskRows.length === 0) taskRows.push(['—', '—', 'No tasks prepared yet', '—', '—']);
       const nextIntent = objectOf(stats.nextIntent);
       const idleInfo = objectOf(stats.idlePreparation);
-      const predictionStatus = countOf(idleInfo.busy) > 0 ? 'Preparing' : countOf(idleInfo.queued) > 0 ? 'Queued' : 'Predicted';
+      const predictionStatus = countOf(idleInfo.busy) > 0 ? 'Preparing' : countOf(objectOf(stats.scheduler).queued) > 0 ? 'Queued' : 'Predicted';
       const intentSessions = objectOf(nextIntent.sessions);
       const intentFeedback = objectOf(nextIntent.feedback);
       const currentPredictionRows = [
@@ -872,7 +859,7 @@ window.__ModuleLoader__.load({
         React.createElement('h2', { style: { margin: 0, fontSize: '15px', fontWeight: 600 } }, 'Current predictions'),
         tableBlock('Next-step predictions (aggregate)', ['Metric', 'Value', 'Status'], currentPredictionRows, 'next-intents'),
         React.createElement('h2', { style: { margin: 0, fontSize: '15px', fontWeight: 600 } }, 'Personalization settings'),
-        React.createElement(SettingsPrototype, { key: 'settings-prototype', settings: objectOf(stats.settings), savedSettings: objectOf(stats.dashboardSettings) }),
+        React.createElement(PluginSettings, { key: 'plugin-settings', settings: objectOf(stats.settings), savedSettings: objectOf(stats.dashboardSettings) }),
         React.createElement('h2', { style: { margin: 0, fontSize: '15px', fontWeight: 600 } }, 'Privacy & learning'),
         tableBlock('Learned preferences', ['Intent', 'Accepted', 'Rejected'], privacyRows, 'learned-preferences'),
         React.createElement('div', { style: { color: COLORS.muted, fontSize: '12px' } }, `Extra model tokens: ${numberText(objectOf(stats.cost).totalTokens)} · persistence: ${String(objectOf(stats.settings).persistentLearning ?? false)} · network prediction: ${String(objectOf(stats.settings).networkPrediction ?? false)}`),

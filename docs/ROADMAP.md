@@ -1,4 +1,69 @@
-# Roadmap
+# DSH Speculative 实施路线
+
+从 V1.2.0 起步，先解决「准备状态能否相信」，再解决「何时值得提示」，最后扩展到会话协作和长期学习。V1.2.1 已在工作区实现，等待发布验证。V1.3 及以后仍为计划。实际版本以 [package.json](../package.json) 和发布记录为准。
+
+[产品设计](FUTURE_UI.md) · [DSH 扩展点核查](DSH_EXTENSIONS.md) · [产品工程原则](../AGENTS.md)
+
+## 版本顺序
+
+| 版本 | P0 核心交付 | P1 后续能力 | P2 条件成熟后验证 |
+| --- | --- | --- | --- |
+| V1.2.1 工程基础 | 文件身份精确匹配、证据生命周期与有效性验证、任务过期和内存回收 | 实际取消与任务状态同步、差异化证据准备策略、动态预测收益计算、多工具依赖执行 | — |
+| V1.3 Predictive Input | 未来输入框、实时输入补全、呼吸式输入框、意图显影、意图差分 | 表达增强、需求歧义检测、附件预测 | — |
+| V1.4 Predictive Conversation | 意图回声、幽灵工具流 | 智能追问、语义旁注、知识延伸、未来对话渐变、理解障碍检测 | 候选答案、幽灵段落 |
+| V1.5 Future Canvas | 动态未来分支、多分支公共资源准备、自然语言分支控制 | 未来锁定、未来合并、未来折叠、预测回放 | 未来磁场、未来沙盘 |
+| V1.6 Cognitive Augmentation | 潜在需求发现、预测式能力发现、遗忘补偿 | 预测式任务补全、返工与分歧预测、预测式个人纠错、预测式答案适配 | 预测式交互生成 |
+| V1.7 Future Memory | 个性化意图预测、行为转移学习 | 预测式任务恢复、工作流学习、工作流结晶、自动生成 Skill | 未来收件箱 |
+| V2.0 Predictive Cognitive Layer | 输入、对话、执行、认知辅助、记忆与画布联动 | 按运行证据调整默认策略 | — |
+
+## 第一阶段 · V1.2.1
+
+[意图准备引擎](../src/planning/intent-preparer.ts) 将 ready 限定为本次所需的材料已覆盖。[入口](../index.js) 展示进度前复查记录，[正式读取](../src/reuse.js) 仍独立校验，失败时走原生工具。V1.2.1 已实现以下七项。
+
+| 能力 | 实现与验证边界 |
+| --- | --- |
+| 文件身份 | 用会话、实际工作区、任务代次和完整规范路径认领记录，保留大小写。核对设备、文件号、创建及变更时间、大小、模式和可用的宿主身份。无法确定的路径不参与准备。 |
+| 证据有效性 | [证据池](../src/execution/evidence-pool.ts) 持有[缓存](../src/store.js)记录编号、摘要、行范围、到期时间和结构摘要。记录淘汰、范围不全、权限或版本变化都会阻止就绪。 |
+| 到期与回收 | 每会话仅保留当前一代，最多 3 个计划、4 项任务。会话上限取配置与 128 中较小值，证据最多 512 条。计划最长 15 分钟，证据最长 10 分钟且不晚于缓存过期。过期、替换和销毁均解除引用。 |
+| 取消同步 | [预取器](../src/prefetch.js) 和[调度器](../src/execution/scheduler.ts) 传递取消信号。队列中的任务可撤回，运行中任务等工具实际返回后确认停止。 |
+| 差异化准备 | 代码、文档、论文文本和表格分别读取前 128、96、192、1 行。纯对话只引用已确认上下文。 |
+| 预计收益 | 用意图置信度和会话命中反馈估算概率，乘预计等待时间，再扣除校验与队列争用开销。少于 3 次原生读取时使用 40 ms 先验，最多安排 2 项任务。收益非正不调度，估算不计入实测节省。 |
+| 工具依赖 | 明确要求检查单个 JS/TS 源文件的测试时，[任务图](../src/planning/task-graph.ts) 先通过只读适配器查找 `test/<文件名>.test.*`，再选一个工作区内的匹配项有界读取。预算不足、越界、工具缺失、结果不完整或无匹配时停止。发现结果不服务正式查询。 |
+
+调用 `POST /api/speculative/prepare/cancel` 时传入 `sessionId`、`taskId`。多方共享时传入 `intentId` 仅撤回该意图，不传则保留共享任务。返回的 `status` 为 `shared`、`requested`、`stopped`、`inactive` 或 `unknown`，仅确认停止时 `canceled` 为真。任务编号从 `GET /api/speculative/next-intents?sessionId=…` 取得。
+
+回归入口包括[计划和时钟测试](../test/v121-preparation.test.mjs)、[模拟宿主集成测试](../test/v121-integration.test.mjs)、[原有计划测试](../test/v12-planner.test.mjs)与[客户端测试](../test/client.test.mjs)。以下命令只读取仓库样本，不清理文件。
+
+```sh
+node --permission --allow-fs-read=* --test --test-isolation=none test/v121-preparation.test.mjs test/v121-integration.test.mjs test/v12-planner.test.mjs test/client.test.mjs
+```
+
+## 第二阶段 · V1.3
+
+1. **先收敛旧界面。** 在 [客户端](../client.js) 集中选择提示位置和时机。关闭主动建议时不弹出候选。移除常驻长浮条和重复进度，将设置页中的技术表格与 JSON 收入诊断区。保留隐私控制及明确的设置保存反馈。
+2. **先验证空输入，再验证有输入。** 用 `conversation.input.placeholder` 试验未发送的候选问题。普通草稿使用 `captureInsertion` 和 `insertText` 接受后缀。无法接入行内装饰时，用输入框附近的短提示，不接管 Tab。先以本地固定候选验证交互，再接入真实预测。
+3. **把后端状态接到界面。** 确认任务已开始才显示准备中。只显示当前会话和当前草稿的有效材料。仅在复杂请求或方向发生重要变化时显示目标、约束和差分。
+4. **补充表达与附件推荐。** 用学习、创作、办公和编程用例检验价值。推荐附件不触发上传。
+
+验收以用户能正常完成输入为准。覆盖候选消失、自主接受、撤销、编辑后发送、发送失败、输入法、命令菜单、附件、会话切换及无障碍。对照 [客户端测试](../test/client.test.mjs) 和 [宿主实机清单](DSH_EXTENSIONS.md)。若仅完成邻近提示，应明确标记行内灰字和 Tab 仍待验证。
+
+## 第三阶段 · V1.4 至 V2.0
+
+| 顺序 | 第一条可用流程 | 独立验收 |
+| --- | --- | --- |
+| V1.4 | 受控的目标提示 → 单独标明预测任务 → 最新回答的一个追问 → 用户选择是否继续 | 正式回答到达后撤下回声。中断、重试、滚动历史时不重复提示。选区功能缺席时保留原生引用。额外生成保持关闭 |
+| V1.5 | 用户打开画布 → 查看当前目标和两个方向 → 保留一个、取消另一个 → 回看实际结果 | 默认不打开右栏。共享资源不会误取消。指代不清时先澄清。关闭画布或缺少右栏服务时聊天照常 |
+| V1.6 | 从已确认约束识别一项可能遗漏 → 解释理由 → 用户接受、忽略或纠正 | 用学习、写作和办公案例覆盖有用提示与应静默场景。不能把猜测写成用户要求。拒绝后不重复打扰 |
+| V1.7 | 会话内识别重复顺序 → 恢复中断任务 → 展示可编辑工作流草案 | 只有成功行为参与正向学习。清除后不再引用旧偏好。跨会话保存、文件写入和生成 Skill 分别确认 |
+| V2.0 | 连续完成普通输入、异步准备、分支调整、正式调用、回放和清除 | 使用隔离的真实 DSH 验证安装、启停、卸载、资源上限、错误回退、费用与隐私。关闭插件后原生工作流不受影响 |
+
+每版单独验证并记录可用、受宿主限制和未实现的范围。效果证据优先选择实际可复用结果、错误回退、前台等待、额外开销和用户打扰情况。没有真实观测时保留未知值。论文复现与大规模付费对照不作为产品发布条件。
+
+---
+
+# Historical roadmap · V0.0–V1.0
+
+> The following notes preserve the earlier research plan. For current work use the product roadmap above and [AGENTS.md](../AGENTS.md).
 
 **Version ladder policy (2026-12-24):** one plan milestone per minor version, no bundling. Current **0.9.0-dev** completed the V0.9 implementation checklist (live verification carried to V1.0 gates); next work is **V1.0 release evidence only**. See [`docs/VERSION_LADDER.md`](VERSION_LADDER.md).
  — DSH Speculative V0.0–V1.0

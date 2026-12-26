@@ -130,6 +130,7 @@ export class DshToolAdapter {
       : {};
     const agent = options.agent ?? this.#defaultAgent;
     const decision = await this.authorize({ name: request.name, arguments: args }, agent);
+    signal.throwIfAborted();
     if (!decision.allowed) throw new Error(`tool not authorized: ${request.name}: ${decision.reason}`);
 
     const callId = `spec_${++this.#sequence}_${Date.now()}`;
@@ -149,6 +150,7 @@ export class DshToolAdapter {
     if (options.toolStep !== undefined) batch.toolStep = options.toolStep;
     if (!this.#scheduler) return this.#tools.execute(batch);
     return this.#scheduler.submit({
+      signal,
       priority: this.#priority,
       cost: this.#schedulerCost,
       ...(this.#schedulerTimeoutMs !== undefined ? { timeoutMs: this.#schedulerTimeoutMs } : {}),

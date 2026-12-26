@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import path from 'node:path';
-import { realpath, stat as fsStat } from 'node:fs/promises';
+import { realpath } from 'node:fs/promises';
+import { readStamp } from './version.js';
 import { sha256Text } from './hash.js';
 import { choosePrefetchRange, suggestRelatedReadPaths } from './execution/range-policy.ts';
 
@@ -65,6 +66,7 @@ export function createPrefetcher({
   allows = (exec) => exec.name === 'read',
   realpathFn = realpath,
   versionProbe,
+  identityProbe,
   candidateWeight = (candidate) =>
     typeof candidate.confidence === 'number' ? candidate.confidence : 0,
   minWeightedConfidence = 0,
@@ -81,16 +83,6 @@ export function createPrefetcher({
     cancelled: 0,
     error: 0,
   };
-
-  async function statGuard(filePath) {
-    try {
-      const info = await fsStat(filePath);
-      if (!info.isFile()) return null;
-      return { size: info.size, mtimeMs: info.mtimeMs, ctimeMs: info.ctimeMs };
-    } catch {
-      return null;
-    }
-  }
 
   function report(event) {
     if (event && typeof event.outcome === 'string' && Object.hasOwn(counters, event.outcome)) {
@@ -137,12 +129,12 @@ export function createPrefetcher({
           candidate.arguments.path.length > 0,
       )
       .map((candidate) => ({ candidate, weight: candidateWeight(candidate, snapshot) }))
-      .filter((item) => item.weight >= threshold)
+      .filter((item) => snapshot.taskId || item.weight >= threshold)
       .sort((a, b) => b.weight - a.weight)
-      .slice(0, maxPerDraft)
+      .slice(0, typeof maxPerDraft === 'function' ? maxPerDraft() : maxPerDraft)
       .map((item) => item.candidate);
     if (targets.length === 0) return;
-    if (maxRelated > 0) {
+    if (!snapshot.taskId && maxRelated > 0) {
       const seenPaths = new Set(targets.map((candidate) => path.normalize(candidate.arguments.path)));
       const related = [];
       for (const target of targets) {
@@ -157,14 +149,14 @@ export function createPrefetcher({
       }
       targets.push(...related);
     }
-    let jobKey = requestedJobKey;
-    if (retainCompatibleJobs && requestedJobKey === sessionId) {
+    let jobKey = snapshot.taskId ? Symbol(snapshot.taskId) : requestedJobKey;
+    if (!snapshot.taskId && retainCompatibleJobs && requestedJobKey === sessionId) {
       const resourceKey = targets.map((candidate) => path.normalize(candidate.arguments.path)).sort().join('\u001f');
       jobKey = `${sessionId}:retain:${resourceKey}`;
       // Same resources as an in-flight job: attach to the existing work instead of restarting it.
       if (active.has(jobKey)) return;
       for (const activeKey of [...active.keys()]) {
-        if (activeKey.startsWith(`${sessionId}:retain:`)) cancel(activeKey);
+        if (typeof activeKey === 'string' && active.get(activeKey)?.sessionId === sessionId && activeKey.startsWith(`${sessionId}:retain:`)) cancel(activeKey);
       }
     } else {
       cancel(jobKey);
@@ -172,26 +164,27 @@ export function createPrefetcher({
     if (!tools || !workingDirectory || typeof workingDirectory.ensure !== 'function') return;
 
     const agent = getAgent?.(sessionId);
-    if (!agent) return;
+    if (!agent || snapshot.signal?.aborted) return;
 
     const controller = new AbortController();
     let resolveDone;
     const done = new Promise((resolve) => { resolveDone = resolve; });
     active.set(jobKey, { controller, revision: snapshot.revision, instanceId: snapshot.instanceId, sessionId, targets: [], requestedPaths: targets.map((candidate) => path.normalize(candidate.arguments.path)), completed: false, done, resolveDone });
     counters.scheduled += 1;
-    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(timeoutMs)]);
-    signal.addEventListener(
-      'abort',
-      () => {
-        const current = active.get(jobKey);
-        if (current && current.controller === controller) active.delete(jobKey);
-        current?.resolveDone?.();
-      },
-      { once: true },
-    );
-    void run(snapshot, agent, targets, signal, controller, jobKey).catch(() => {
-      finish(jobKey, controller);
-    });
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(timeoutMs), ...(snapshot.signal ? [snapshot.signal] : [])]);
+    const abort = () => {
+      const current = active.get(jobKey);
+      if (current?.controller !== controller) return;
+      current.resolveDone();
+      active.delete(jobKey);
+    };
+    signal.addEventListener('abort', abort, { once: true });
+    return run(snapshot, agent, targets, signal, controller, jobKey)
+      .catch(() => undefined)
+      .finally(() => {
+        signal.removeEventListener('abort', abort);
+        finish(jobKey, controller);
+      });
   }
 
   async function run(snapshot, agent, targets, signal, controller, jobKey) {
@@ -242,11 +235,12 @@ export function createPrefetcher({
       finish(jobKey, controller);
       return;
     }
+    if (snapshot.taskId && (snapshot.workspace !== path.resolve(cwd) || snapshot.workspace !== realRoot)) return;
     const verified = [];
     for (const item of readable) {
       try {
         const realTarget = await realpathFn(item.absolute);
-        if (isInside(realRoot, realTarget)) verified.push(item);
+        if (isInside(realRoot, realTarget) && (!snapshot.taskId || realTarget === item.absolute)) verified.push(item);
       } catch {
         // Nonexistent or unreadable targets are not prefetched.
       }
@@ -270,7 +264,8 @@ export function createPrefetcher({
     const guards = [];
     for (const { absolute } of readable) {
       let beforeVersion = null;
-      let beforeStat = null;
+      const beforeStat = await readStamp(absolute);
+      if (snapshot.taskId && (!beforeStat || beforeStat.size > maxFileBytes)) return;
       if (typeof versionProbe === 'function') {
         try {
           const probed = await versionProbe(agent, absolute, signal);
@@ -279,10 +274,8 @@ export function createPrefetcher({
           beforeVersion = null;
         }
       }
-      if (beforeVersion === null) beforeStat = await statGuard(absolute);
-      let size = 0;
-      try { size = (await fsStat(absolute)).size; } catch { size = 0; }
-      guards.push({ beforeVersion, beforeStat, size });
+      const beforeIdentity = snapshot.taskId && identityProbe ? await identityProbe(agent, absolute, signal) : null;
+      guards.push({ beforeVersion, beforeIdentity, beforeStat, size: beforeStat?.size ?? 0 });
     }
     if (controller.signal.aborted || signal.aborted) {
       report({ event: 'prefetch', outcome: 'stale', ms: now() - startedAt });
@@ -305,7 +298,7 @@ export function createPrefetcher({
 
     let batch;
     try {
-      batch = await speculation.run({ agentId: agent.id, allows }, () => {
+      batch = await speculation.run({ agentId: agent.id, allows, prefetch: true }, () => {
         if (adapter) {
           return (async () => {
             const batches = await Promise.all(
@@ -349,6 +342,7 @@ export function createPrefetcher({
       return;
     }
 
+    let resultRef;
     for (let index = 0; index < readable.length; index += 1) {
       const absolute = readable[index].absolute;
       const item = batch?.results?.[index];
@@ -368,20 +362,25 @@ export function createPrefetcher({
           definition,
           args: { file_path: absolute, ...readable[index].readArgs },
           result: item.result,
+          taskId: snapshot.taskId,
+          workspace: snapshot.workspace,
+          onRecorded: (id) => { resultRef = id; },
           signal,
           source: readable[index].target.source ?? null,
           related: readable[index].target.related === true,
           beforeVersion: guards[index]?.beforeVersion ?? null,
+          beforeIdentity: guards[index]?.beforeIdentity ?? null,
           beforeStat: guards[index]?.beforeStat ?? null,
         });
       } catch {
         stored = false;
       }
-      if (stored && typeof onStored === 'function') {
+      if (stored && !snapshot.taskId && typeof onStored === 'function') {
         try {
           await onStored({
             agent,
             snapshot,
+            resultRef,
             absolute,
             args: { file_path: absolute, ...readable[index].readArgs },
             related: readable[index].target.related === true,
@@ -402,6 +401,7 @@ export function createPrefetcher({
       });
     }
     finish(jobKey, controller);
+    return resultRef;
   }
 
   async function waitFor(sessionId, absolutePath, rawPath = null, waitMs = 25) {
@@ -433,6 +433,10 @@ export function createPrefetcher({
   return {
     schedule,
     cancel,
+    cancelSession(sessionId) {
+      for (const [key, job] of active) if (job.sessionId === sessionId) cancel(key);
+    },
+    cancelAll() { for (const key of active.keys()) cancel(key); },
     waitFor,
     size: () => active.size,
     stats: () => ({ ...counters, active: active.size }),

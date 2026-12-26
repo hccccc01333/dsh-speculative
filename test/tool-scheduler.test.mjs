@@ -6,6 +6,21 @@ import { speculation } from '../src/prefetch.js';
 
 const tick = (ms = 15) => new Promise((resolve) => setTimeout(resolve, ms));
 
+test('a foreground call queued behind cancellation runs outside the old prefetch scope', async () => {
+  const scheduler = new AsyncScheduler({ maxConcurrent: 1 });
+  const task = new AbortController();
+  const background = speculation.run({ agentId: 's1', prefetch: true }, () =>
+    scheduler.submit({ priority: 'background', signal: task.signal, run: async signal => {
+      await new Promise(resolve => signal.addEventListener('abort', resolve, { once: true }));
+    } }));
+  await Promise.resolve();
+  task.abort();
+  const formal = createScheduledToolExecutor({ scheduler });
+  const result = formal({ name: 'read', agent: { id: 's1' } }, async () => speculation.getStore());
+  await assert.rejects(background, /cancelled/);
+  assert.equal(await result, undefined);
+});
+
 test('formal tool calls are foreground-scheduled and preempt background speculation', async () => {
   const scheduler = new AsyncScheduler({ maxConcurrent: 1 });
   let backgroundStarted = false;

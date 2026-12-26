@@ -165,6 +165,10 @@ export class IntentMemoryStore {
   }
 
   #domain(text: string): DomainRule {
+    const fileTopic = /\.(csv|tsv)\b/i.test(text) ? 'data'
+      : /\.(md|markdown|txt|pdf)\b/i.test(text) ? (/论文|文献|研究|paper|\.pdf\b/i.test(text) ? 'paper' : 'docs')
+      : /\.(js|mjs|cjs|jsx|tsx?|py|go|rs|java|json|ya?ml|html|css|toml|xml)\b/i.test(text) ? 'coding' : null;
+    if (fileTopic) return DOMAIN_RULES.find((rule) => rule.topic === fileTopic)!;
     for (const rule of DOMAIN_RULES) if (rule.topic !== 'general' && rule.pattern.test(text)) return rule;
     return DOMAIN_RULES[DOMAIN_RULES.length - 1];
   }
@@ -207,7 +211,11 @@ export class IntentMemoryStore {
     memory.currentTopic = domain.topic;
     memory.currentGoal = input.slice(0, 240);
     memory.updatedAt = this.#now();
-    for (const match of input.matchAll(/(?:[A-Za-z0-9_.-]+\/)+[A-Za-z0-9_.-]+|[A-Za-z0-9_-]+\.(?:js|ts|tsx|json|md|yml|yaml|py|java|go|rs|css|html)/g)) uniquePush(memory.mentionedEntities, match[0], 16);
+    // Never reinterpret the suffix of an absolute path, traversal or URL as a local file.
+    memory.mentionedEntities = [];
+    for (const match of input.matchAll(/(?<![\w.:/\\~-])(?:\.\/)?(?:[\w.-]+[\\/])*[\w.-]+\.[a-z0-9]{1,8}(?![\w/\\-])/gi)) {
+      if (!match[0].split(/[\\/]/).includes('..')) uniquePush(memory.mentionedEntities, match[0], 16);
+    }
     const constraints = input.split(/[。.;；\n]/).map((s) => s.trim()).filter((s) => /(只看|只读|只输出|不要|别|必须|优先|简洁|简短|中文|英文|限制|禁止|最多|最少|只需|不需要)/.test(s));
     for (const constraint of constraints.slice(0, 3)) uniquePush(memory.userConstraints, constraint, 8);
     const isCorrection = /(不对|错了|不是这个|我是说|改成|应该是|纠正|重来|别那么|太复杂|简化|降低.*复杂)/.test(input);
@@ -292,7 +300,7 @@ export class IntentMemoryStore {
       const candidate: PredictedIntent = {
         id: `intent-${memory.sessionId}-${++this.#sequence}`, type: template.type, description: contextualDescription(template, memory), confidence: Number(confidence.toFixed(3)), source: [...new Set(sources)],
         requiredEvidence: [...template.requiredEvidence], possibleTools: [...template.possibleTools], estimatedCost: 0,
-        estimatedBenefit: Math.round(80 + confidence * 120), expiresAt: now + this.#ttlMs,
+        estimatedBenefit: 0, expiresAt: now + this.#ttlMs,
       };
       const key = `${candidate.type}:${candidate.description}`;
       if (!byType.has(key) || byType.get(key)!.confidence < candidate.confidence) byType.set(key, candidate);

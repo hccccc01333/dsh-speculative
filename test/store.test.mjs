@@ -33,9 +33,9 @@ test('store expires records after ttlMs', () => {
   let clock = 0;
   const store = new ReuseStore({ maxEntries: 8, ttlMs: 1000, now: () => clock });
   store.add(entry('a'));
-  clock = 1000;
+  clock = 999;
   assert.equal(store.candidates('read', 'D:\\repo\\a.txt', 'schema-1', 'session-1').length, 1);
-  clock = 1001;
+  clock = 1000;
   assert.equal(store.candidates('read', 'D:\\repo\\a.txt', 'schema-1', 'session-1').length, 0);
   assert.equal(store.stats().entries, 0);
 });

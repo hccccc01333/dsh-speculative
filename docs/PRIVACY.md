@@ -29,6 +29,11 @@ Dashboard stats are aggregate/sanitized. The diagnostic recorder redacts sensiti
 
 ## Local state files
 
+New installations leave `auditFile` unset. Older profiles may explicitly set
+it to `reuse-audit.jsonl`. Set it to an empty string to stop logging. Existing
+logs may contain raw paths and are left untouched. With auditing disabled,
+dashboard settings stay in memory.
+
 When `auditFile` is configured, the plugin may write:
 
 - the audit log at the configured path (hashed targets only);

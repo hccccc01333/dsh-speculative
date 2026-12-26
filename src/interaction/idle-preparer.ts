@@ -1,13 +1,14 @@
 export interface IdlePreparerOptions {
   readonly delayMs?: number;
   readonly cooldownMs?: number;
-  readonly onIdle: (sessionId: string) => void | Promise<void>;
+  readonly onIdle: (sessionId: string, signal: AbortSignal) => void | Promise<void>;
   readonly setTimer?: (fn: () => void, ms: number) => any;
   readonly clearTimer?: (timer: any) => void;
   readonly now?: () => number;
 }
 
 interface IdleState {
+  controller?: AbortController;
   timer: any;
   scheduledAt: number;
   lastFiredAt: number;
@@ -35,6 +36,8 @@ export function createIdlePreparer(options: IdlePreparerOptions) {
   const clearPending = (sessionId: string, countCancelled = true): void => {
     const state = sessions.get(sessionId);
     if (!state) return;
+    state.controller?.abort();
+    state.controller = undefined;
     if (state.timer !== null) {
       try { clearTimer(state.timer); } catch { /* timer best-effort */ }
       state.timer = null;
@@ -46,11 +49,10 @@ export function createIdlePreparer(options: IdlePreparerOptions) {
   const stateOf = (sessionId: string): IdleState => {
     let state = sessions.get(sessionId);
     if (!state) {
-      // Bound memory: keep at most 128 sessions; evict the oldest inactive entry with no timer.
       if (sessions.size >= 128) {
-        for (const [id, old] of sessions) {
-          if (old.timer === null) { sessions.delete(id); break; }
-        }
+        const oldest = sessions.keys().next().value!;
+        clearPending(oldest);
+        sessions.delete(oldest);
       }
       state = { timer: null, scheduledAt: 0, lastFiredAt: -Infinity, firedForCurrentIdle: false };
       sessions.set(sessionId, state);
@@ -79,10 +81,14 @@ export function createIdlePreparer(options: IdlePreparerOptions) {
         state.lastFiredAt = now();
         fired += 1;
         busy += 1;
+        const controller = state.controller = new AbortController();
         Promise.resolve()
-          .then(() => options.onIdle(sessionId))
+          .then(() => controller.signal.aborted ? undefined : options.onIdle(sessionId, controller.signal))
           .catch(() => { errors += 1; })
-          .finally(() => { busy -= 1; });
+          .finally(() => {
+            if (state.controller === controller) state.controller = undefined;
+            busy -= 1;
+          });
       }, delayMs);
       return;
     }
@@ -101,6 +107,8 @@ export function createIdlePreparer(options: IdlePreparerOptions) {
   return {
     notify,
     cancel,
+    clear(sessionId: string) { cancel(sessionId); sessions.delete(sessionId); },
+    clearAll() { for (const id of sessions.keys()) cancel(id); sessions.clear(); },
     dispose(): void {
       disposed = true;
       for (const id of [...sessions.keys()]) clearPending(id, false);

@@ -1,3 +1,5 @@
+import { streamPreviewKey } from './stream-tool-preview.js';
+
 function clone(value) {
   if (value === undefined) return value;
   if (typeof structuredClone === 'function') {
@@ -6,25 +8,16 @@ function clone(value) {
   try { return JSON.parse(JSON.stringify(value)); } catch { return value; }
 }
 
-function canonical(value) {
-  if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
-  if (value && typeof value === 'object') {
-    return `{${Object.keys(value).sort().map((key) => `${JSON.stringify(key)}:${canonical(value[key])}`).join(',')}}`;
-  }
-  return JSON.stringify(value);
-}
-
 /**
  * Short-lived exact-match cache for read-only tool previews inferred from the
- * live assistant stream. Scoped per agent/tool/arguments; TTL heuristic and
- * session-drop invalidation only (not a workspace-version guarantee).
+ * live assistant stream or a committed search. TTL bounds retention. Only a
+ * matching version covering the entire result scope authorizes a hit.
  */
 export function createToolPreviewCache({ ttlMs = 3000, maxEntries = 64, now = () => Date.now() } = {}) {
   const entries = new Map();
   const counters = { stored: 0, hits: 0, misses: 0, dropped: 0, expired: 0 };
   const safeTtl = Number.isFinite(ttlMs) && ttlMs > 0 ? ttlMs : 3000;
   const safeMax = Number.isInteger(maxEntries) && maxEntries > 0 ? maxEntries : 64;
-  const keyOf = (sessionId, toolName, args) => `${sessionId}\u0000${toolName}\u0000${canonical(args)}`;
   const expire = () => {
     const current = now();
     for (const [key, entry] of entries) {
@@ -32,13 +25,15 @@ export function createToolPreviewCache({ ttlMs = 3000, maxEntries = 64, now = ()
     }
   };
   return {
-    remember(sessionId, toolName, args, result) {
+    remember(sessionId, toolName, args, result, version) {
+      if (typeof version !== 'string' || !version.trim()) return false;
       if (typeof sessionId !== 'string' || sessionId.length === 0 || typeof toolName !== 'string' || toolName.length === 0) return false;
-      if (!result || typeof result !== 'object' || result.isError !== false) return false;
+      if (!result || typeof result !== 'object' || result.isError !== false ||
+          result.concludesTurn === true || result.additionalContexts?.length) return false;
       expire();
-      const key = keyOf(sessionId, toolName, args ?? {});
+      const key = streamPreviewKey(sessionId, toolName, args ?? {});
       entries.delete(key);
-      entries.set(key, Object.freeze({ result: clone(result), createdAt: now() }));
+      entries.set(key, Object.freeze({ result: clone(result), version, createdAt: now() }));
       while (entries.size > safeMax) {
         const oldest = entries.keys().next().value;
         if (typeof oldest !== 'string') break;
@@ -48,10 +43,11 @@ export function createToolPreviewCache({ ttlMs = 3000, maxEntries = 64, now = ()
       counters.stored += 1;
       return true;
     },
-    lookup(sessionId, toolName, args) {
+    lookup(sessionId, toolName, args, version) {
+      if (typeof sessionId !== 'string' || !sessionId) return null;
       expire();
-      const entry = entries.get(keyOf(sessionId, toolName, args ?? {}));
-      if (!entry) { counters.misses += 1; return null; }
+      const entry = entries.get(streamPreviewKey(sessionId, toolName, args ?? {}));
+      if (!entry || entry.version !== version) { counters.misses += 1; return null; }
       counters.hits += 1;
       return clone(entry.result);
     },

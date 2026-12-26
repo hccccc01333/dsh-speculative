@@ -126,17 +126,17 @@ dsh plugin --profile my-profile remove '@local/dsh-speculative'
 | 能力 | 实际做什么 |
 | --- | --- |
 | **草稿预测** | 读取输入草稿、规范化路径，预取可能的 `read`、`git.log`、`git.status/diff/show`、`grep`、`glob` 预览。连续打字仍有 900ms 最大等待，同时保留 350ms 防抖。 |
-| **流式预测** | 解析模型流里只读工具调用参数片段，为 `read`、`grep`、`glob`、`files.list`、`git.status/diff/show` 准备短期精确预览。 |
+| **流式预测** | 从工具参数片段提前准备 `read`。`grep`、`glob`、`files.list` 和 `git.status/diff/show` 的流式预览需要覆盖整个查询范围的版本信息。标准安装缺少该信息时由原生工具执行。 |
 | **兼容任务保留** | 新 revision 到来时，相同资源的在途 read 不重启；不兼容的任务取消。 |
 | **在途等待共享** | 正式 `read` 最多等 25ms（`inFlightWaitMs`，0–200）让匹配的在途预取完成，然后仍由统一验证决定是否复用。 |
 | **读取复用** | 精确命中与验证通过的范围投影；多个已验证缓存片段可合并、重叠去重。缺口或重叠内容冲突回退原生。 |
-| **Git 复用** | `git log` 仅在同 cwd、格式、limit、HEAD 时复用；其他 git 预览要求参数精确验证。 |
+| **Git 复用** | `git log` 仅在同 cwd、格式、limit、HEAD 时复用。其他 Git 预览还需验证参数和完整查询范围的版本。 |
 | **SWAN 范围策略** | L0 精确提示范围、L1 相邻扩展、L2 有界 128 行块、L3 ≤96KiB 小文件全读；L4 最多预取 1 个可能相关的 test/spec 文件。大文件绝不整读。 |
 | **本地意图记忆** | 会话内紧凑记忆，覆盖编程、学习、文档、论文、小说、数据、产品、日常；支持纠正、话题切换、过期、反馈、清空；上下文不足不硬猜。 |
 | **草稿意图与正式意图分离** | 打字只更新临时草稿状态；只有观察到真实提交才更新稳定 goal/topic/corrections；清空或放弃草稿不会污染学习到的意图。 |
 | **会话隔离预测** | 预测和计划绑定 session/instance/turn/revision；`/api/speculative/next-intents` 只返回经过验证的当前会话；全局统计只含聚合计数。 |
 | **动态下一步文案** | 建议结合具体实体与确认目标，不只是一套固定模板：命名测试文件会变成“检查 reuse.js 的相关测试与边界行为”；小说前提会生成具体续写方向。 |
-| **意图 → 证据计划** | `IntentPreparationEngine` 把预测需求编译为明确命名文件的证据需求与任务，跨意图合并共享资源，按 utility 排序，经现有 read prefetcher 调度并取消旧计划；非编程需求使用已满足的对话上下文，不虚构文件读取。 |
+| **意图 → 证据计划** | 空闲时多个意图共享同一文件的有界读取。代码、文档、论文、表格分别读取前 128、96、192、1 行，纯对话不调用工具。预计收益只用于调度，不计入实际节省时间。 |
 | **证据池与结构元数据** | 只保存有界引用；真实存储后的 read 结果派生文档标题索引、论文章节索引、代码符号索引、CSV/TSV 字段 schema；不复制原始正文进证据池。 |
 | **空闲准备** | 稳定空闲 1.5 秒后按当前模式预算准备有界低成本任务；打字、提交、工具/模型/会话活动立即使任务让出。 |
 | **主动下一步建议** | 默认关闭；开启后仅在空输入框、当前会话内显示最多 3 条建议。按钮显示真实计划状态 `Preparing n/n`、`Prepared n/n`、`Context ready`；点击只通过 `inputActions.setDraft` 填入可编辑草稿，绝不自动发送。 |
@@ -169,7 +169,7 @@ Dashboard 预设保存后立即作用于运行时：
 | `proactiveHints` | `false` | 输入区下一步建议 |
 | `retainCompatibleJobs` | `true` | 同资源在途读取跨 revision 保留 |
 | `inFlightWaitMs` | `25` | 正式 read 等待匹配在途任务的硬上限 |
-| `searchReuseEnabled` | `false` | 精确 grep 复用（TTL 3s；默认关闭，TTL 不是新鲜度证明） |
+| `searchReuseEnabled` | `false` | 控制流式和草稿提交后的 grep 复用。开启后仍须验证查询范围版本，缓存保留 3 秒。 |
 | `extraModelCallsPerTurn` | `0` | 每轮额外模型预测调用硬上限 |
 | `networkPrediction` / `persistentLearning` | `false` / `false` | 预测性联网 / 持久化行为学习 |
 | `auditFile` | `''` | 可选本地审计/状态位置 |
@@ -181,12 +181,12 @@ Dashboard 预设保存后立即作用于运行时：
 - 草稿文本在确认提交前只是临时状态；EvidencePool 只保存引用与有界结构元数据（标题/符号/schema），不保存原始正文。
 - Dashboard 的 **Clear learned preferences** 或 `POST /api/speculative/privacy/clear` 清空本地偏好计数和当前预测。
 - 审计只写哈希目标；Diagnostics 导出递归脱敏敏感字段。
-- 只有配置 `auditFile` 才写可选 `.state` 文件；SQLite 预测历史必须显式打开 `persistentLearning=true`。
+- 新安装默认关闭审计。未配置 `auditFile` 时，Dashboard 设置只在内存中生效。旧配置如显式指定了日志文件，仍会写入新记录，历史日志可能包含明文路径。SQLite 预测历史还须显式打开 `persistentLearning=true`。
 - 没有捆绑外部模型 provider；A4 模型辅助默认不可用。
 
 完整说明见 [隐私说明](docs/PRIVACY.md)。
 
-## 验证结果
+## 上一发布版本 1.2.0 的验证结果
 
 - `node --test "test/*.test.mjs"` → **166 / 166 通过**。
 - 产品发布检查 `node tools/release-evidence.mjs` → `1.2.0` **GO**，missing `[]`。
@@ -198,7 +198,7 @@ Dashboard 预设保存后立即作用于运行时：
 ## 已知限制
 
 - 这是轻量本地实现，不是训练模型或论文复现。意图预测基于规则、会话反馈和工具轨迹。
-- 自动准备目前读取明确命名的文件；`glob → 匹配测试文件 → read` 等独立多工具依赖链和跨文件依赖图尚未实现。
+- 1.2.1 的首条依赖链覆盖明确要求检查单个 JS/TS 源文件测试的场景。在 `test/<文件名>.test.*` 中最多选取一个匹配项读取。其他测试目录布局和通用跨文件依赖图尚未覆盖。
 - 范围层级目前采用固定大小/提示阈值，还没有根据历史命中率或资源压力自适应调层。
 - 多段复用只合并已经验证的缓存片段；缺口会先回退原生并缓存原生返回，还没有独立后台缺口补读。
 - 主动建议已具备会话隔离、真实计划进度与 basic 门禁（confidence ≥ 0.6 + 空草稿 + 开关）；完整时机/证据证明与每 N 轮节流仍部分。
@@ -209,6 +209,7 @@ Dashboard 预设保存后立即作用于运行时：
 
 ## 文档
 
+- [Future UI 产品设计](docs/FUTURE_UI.md) · [DSH 扩展点核查](docs/DSH_EXTENSIONS.md) · [V1.2.1 至 V2.0 实施路线](docs/ROADMAP.md)
 - [常见问题与故障排查](docs/FAQ.md)
 - [隐私说明](docs/PRIVACY.md)
 - [V1.2 发布审查](research/v1.2-release-review.md)

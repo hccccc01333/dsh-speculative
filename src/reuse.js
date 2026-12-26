@@ -1,9 +1,9 @@
 import path from 'node:path';
 import { canonicalArgs, isReadArgs, isReadValue, projectReadValue } from './derive.js';
 import { sha256Text } from './hash.js';
-import { fileDigest as defaultFileDigest } from './version.js';
+import { fileDigest as defaultFileDigest, readStamp } from './version.js';
 import { speculation } from './prefetch.js';
-import { stat as fsStat } from 'node:fs/promises';
+import { realpath } from 'node:fs/promises';
 import { performance } from 'node:perf_hooks';
 
 export function definitionFingerprint(definition) {
@@ -113,25 +113,32 @@ export function createReuseService({
     }
   }
 
-  async function fileStatGuard(exec, filePath) {
+  const fileStatGuard = (_exec, filePath) => readStamp(filePath);
+  const sameStat = (a, b) => Boolean(a?.key && a.key === b?.key);
+
+  async function validateReference(exec, id, requested) {
+    const entry = store.get(id);
     try {
-      const info = await fsStat(filePath);
-      if (!info.isFile()) return null;
-      return { size: info.size, mtimeMs: info.mtimeMs, ctimeMs: info.ctimeMs };
-    } catch (error) {
-      if (exec.signal?.aborted) throw error;
-      return null;
+      if (!entry || !entry.stamp || entry.agentId !== exec.agent?.id ||
+          entry.canonicalPath !== requested || !exec.definition ||
+          entry.schemaId !== definitionFingerprint(exec.definition)) return false;
+      if (entry.workspace) {
+        if (!resolvePath || await resolvePath(exec.agent, exec.signal, '.') !== entry.workspace ||
+            await realpath(requested) !== requested || await realpath(entry.workspace) !== entry.workspace) return false;
+      }
+      if (entry.identity && await providerIdentity(exec, requested) !== entry.identity) return false;
+      if (entry.fsVersion && await providerVersion(exec, requested) !== entry.fsVersion) return false;
+      if ((await readStamp(requested))?.key !== entry.stamp || await digest(exec, requested) !== entry.version) return false;
+      return !exec.signal?.aborted && (await readStamp(requested))?.key === entry.stamp && store.get(id) === entry;
+    } catch {
+      return false;
     }
   }
 
-  function sameStat(a, b) {
-    return Boolean(
-      a &&
-        b &&
-        a.size === b.size &&
-        a.mtimeMs === b.mtimeMs &&
-        a.ctimeMs === b.ctimeMs,
-    );
+  const timings = { samples: 0, waitMs: 0, checks: 0, verificationMs: 0 };
+  function observe(field, count, duration) {
+    const n = Math.min(16, ++timings[count]);
+    timings[field] += (Math.min(3000, duration) - timings[field]) / n;
   }
 
   async function absolutePathFor(exec, filePath) {
@@ -149,9 +156,6 @@ export function createReuseService({
   async function tryServe(exec, args, schemaId, agentId) {
     const requested = args.file_path;
     const speculative = speculation.getStore();
-    const fileField = speculative
-      ? { target: sha256Text(requested).slice(0, 12) }
-      : { file: requested };
     store.noteLookup();
     const candidates = store.candidates('read', pathKey(requested), schemaId, agentId);
     if (candidates.length === 0) {
@@ -159,6 +163,7 @@ export function createReuseService({
       return null;
     }
 
+    const target = sha256Text(requested).slice(0, 12);
     const argKey = canonicalArgs(args);
     const digests = new Map();
     const providerVersions = new Map();
@@ -169,7 +174,12 @@ export function createReuseService({
         store.drop(entry.id);
         continue;
       }
-      if (typeof entry.identity === 'string' && entry.identity.length > 0 && typeof fsIdentity === 'function') {
+      if (entry.stamp && !await validateReference(exec, entry.id, requested)) {
+        store.drop(entry.id);
+        try { onStale(agentId, entry.canonicalPath); } catch { /* optional */ }
+        continue;
+      }
+      if (!entry.stamp && typeof entry.identity === 'string' && entry.identity.length > 0 && typeof fsIdentity === 'function') {
         if (!identities.has(requested)) {
           identities.set(requested, await providerIdentity(exec, requested));
         }
@@ -179,10 +189,10 @@ export function createReuseService({
         }
       }
 
-      let verified = false;
-      let verifiedBy = null;
+      let verified = Boolean(entry.stamp);
+      let verifiedBy = verified ? 'sha256' : null;
       let currentProvider = null;
-      if (typeof entry.fsVersion === 'string' && entry.fsVersion.length > 0) {
+      if (!entry.stamp && typeof entry.fsVersion === 'string' && entry.fsVersion.length > 0) {
         if (!providerVersions.has(entry.canonicalPath)) {
           providerVersions.set(
             entry.canonicalPath,
@@ -195,7 +205,7 @@ export function createReuseService({
           if (verified) verifiedBy = 'fs';
         }
       }
-      if (currentProvider === null) {
+      if (!entry.stamp && currentProvider === null) {
         if (!digests.has(entry.canonicalPath)) {
           digests.set(entry.canonicalPath, await digest(exec, entry.canonicalPath));
         }
@@ -205,7 +215,7 @@ export function createReuseService({
       }
       if (!verified) {
         store.drop(entry.id);
-        audit({ event: 'stale', tool: 'read', ...fileField });
+        audit({ event: 'stale', tool: 'read', target });
         try {
           onStale(agentId, entry.canonicalPath);
         } catch {
@@ -216,7 +226,7 @@ export function createReuseService({
 
       if (argKey === entry.argsCanonical) {
         store.hit(entry.id, 'exact');
-        audit({ event: 'hit', kind: 'exact', tool: 'read', ...fileField, verifiedBy });
+        audit({ event: 'hit', kind: 'exact', tool: 'read', target, verifiedBy });
         if (!speculative && entry.source) {
           try {
           onHit(entry.source, agentId, typeof entry.nativeDurationMs === 'number' ? entry.nativeDurationMs : 0, exec.callId ?? exec.id ?? exec.__specCallId ?? null, 'exact');
@@ -232,7 +242,7 @@ export function createReuseService({
         if (isReadValue(entry.value)) verifiedSegments.push(entry);
         if (regionReuse === 'off') continue;
         if (regionReuse === 'shadow') {
-          audit({ event: 'region-shadow', tool: 'read', ...fileField, verifiedBy, offset: projected.offset, limit: args.limit });
+          audit({ event: 'region-shadow', tool: 'read', target, verifiedBy, offset: projected.offset, limit: args.limit });
           continue;
         }
         store.hit(entry.id, 'range');
@@ -240,7 +250,7 @@ export function createReuseService({
           event: 'hit',
           kind: 'range',
           tool: 'read',
-          ...fileField,
+          target,
           verifiedBy,
           offset: projected.offset,
           limit: args.limit
@@ -261,16 +271,16 @@ export function createReuseService({
       const combined = combineVerifiedSegments(verifiedSegments, args);
       if (combined?.conflict) {
         for (const entry of verifiedSegments) store.drop(entry.id);
-        audit({ event: 'region-conflict', tool: 'read', ...fileField, segments: verifiedSegments.length });
+        audit({ event: 'region-conflict', tool: 'read', target, segments: verifiedSegments.length });
         store.noteMiss();
         return null;
       }
       if (combined) {
         if (regionReuse === 'shadow') {
-          audit({ event: 'region-shadow', tool: 'read', ...fileField, joined: true, segments: combined.used.length });
+          audit({ event: 'region-shadow', tool: 'read', target, joined: true, segments: combined.used.length });
         } else {
           store.hit(combined.used[0].id, 'range');
-          audit({ event: 'hit', kind: 'range', tool: 'read', ...fileField, verifiedBy: 'multi-segment', offset: combined.value.offset, limit: args.limit, segments: combined.used.length });
+          audit({ event: 'hit', kind: 'range', tool: 'read', target, verifiedBy: 'multi-segment', offset: combined.value.offset, limit: args.limit, segments: combined.used.length });
           if (!speculative && combined.used[0].source) {
             try {
               onHit(combined.used[0].source, agentId, typeof combined.used[0].nativeDurationMs === 'number' ? combined.used[0].nativeDurationMs : 0, exec.callId ?? exec.id ?? exec.__specCallId ?? null, 'derived');
@@ -293,10 +303,10 @@ export function createReuseService({
     schemaId,
     agentId,
     result,
-  auditStore = true,
-  source = null,
-  guard = null,
-  nativeDurationMs = null,
+    auditStore = true,
+    source = null,
+    guard = null,
+    nativeDurationMs = null,
   ) {
     if (!result || result.isError !== false) return false;
     if (result.concludesTurn === true) return false;
@@ -341,22 +351,34 @@ export function createReuseService({
       }
     }
 
-    store.add({
+    if (guard?.taskId) {
+      if (!guard.workspace || !guard.beforeStat || !projectReadValue(value, args) ||
+          guard.beforeIdentity !== identity ||
+          value.path !== args.file_path || await realpath(value.path) !== value.path ||
+          !value.lines.length || value.lines.length > args.limit || value.offset !== args.offset ||
+          (guard.beforeVersion != null && !storedFsVersion)) return false;
+    }
+    if (guard?.beforeStat && !sameStat(guard.beforeStat, await readStamp(value.path))) return false;
+    if (exec.signal?.aborted) return false;
+    const id = store.add({
       tool: 'read',
       agentId,
       requestedPath: pathKey(args.file_path),
       schemaId,
       argsCanonical: canonicalArgs(args),
       canonicalPath: value.path,
-    version,
-    fsVersion: storedFsVersion,
-    identity,
-    value,
-    ...(typeof nativeDurationMs === 'number' && nativeDurationMs >= 0 ? { nativeDurationMs } : {}),
+      version,
+      fsVersion: storedFsVersion,
+      identity,
+      value,
+      ...(guard?.onRecorded && guard.beforeStat ? { stamp: guard.beforeStat.key } : {}),
+      ...(guard?.taskId ? { taskId: guard.taskId, workspace: guard.workspace } : {}),
+      ...(typeof nativeDurationMs === 'number' && nativeDurationMs >= 0 ? { nativeDurationMs } : {}),
       source
     });
+    guard?.onRecorded?.(id);
     if (auditStore) {
-      audit({ event: 'store', tool: 'read', file: args.file_path, offset: value.offset, lines: value.lines.length });
+      audit({ event: 'store', tool: 'read', target: sha256Text(args.file_path).slice(0, 12), offset: value.offset, lines: value.lines.length });
     }
     if (source) {
       try {
@@ -369,6 +391,7 @@ export function createReuseService({
   }
 
   async function handle(exec, next) {
+    if (speculation.getStore()?.prefetch) return next();
     if (!exec || exec.name !== 'read' || exec.host !== undefined) return next();
     const agentId = exec.agent?.id;
     if (typeof agentId !== 'string' || agentId.length === 0) return next();
@@ -395,7 +418,9 @@ export function createReuseService({
 
     let served = null;
     try {
+      const started = performance.now();
       served = await tryServe(exec, normalizedArgs, schemaId, agentId);
+      if (served && !speculative) observe('verificationMs', 'checks', performance.now() - started);
     } catch (error) {
       if (exec.signal?.aborted) return next();
       served = null;
@@ -416,11 +441,12 @@ export function createReuseService({
     const nativeStartedAt = performance.now();
     const result = await next();
     const nativeDurationMs = Math.max(0, performance.now() - nativeStartedAt);
+    if (!speculative && result?.isError === false) observe('waitMs', 'samples', nativeDurationMs);
     try {
-    await remember(exec, normalizedArgs, schemaId, agentId, result, !speculative, null, {
-      beforeVersion,
-      beforeStat,
-    }, nativeDurationMs);
+      await remember(exec, normalizedArgs, schemaId, agentId, result, !speculative, null, {
+        beforeVersion,
+        beforeStat,
+      }, nativeDurationMs);
     } catch {
       // Cache population must never change a tool call's outcome.
     }
@@ -436,6 +462,8 @@ export function createReuseService({
     source = null,
     beforeVersion = null,
     beforeStat = null,
+    beforeIdentity = null,
+    onRecorded, taskId, workspace,
   }) {
     const agentId = agent?.id;
     if (typeof agentId !== 'string' || agentId.length === 0) return false;
@@ -445,7 +473,7 @@ export function createReuseService({
     try {
       return await remember({ agent, signal }, args, schemaId, agentId, result, false, source, {
         beforeVersion,
-        beforeStat,
+        beforeStat, beforeIdentity, onRecorded, taskId, workspace,
       });
     } catch {
       return false;
@@ -456,6 +484,8 @@ export function createReuseService({
     handle,
     stats: () => store.stats(),
     recordResult,
+    validateReference,
+    timings: () => ({ ...timings }),
     dropPrefetched: (agentId, source = null) => store.dropPrefetched(agentId, source),
   };
 }

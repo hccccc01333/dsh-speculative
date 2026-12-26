@@ -1,6 +1,9 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+
 export type JobPriority = 'background' | 'normal' | 'foreground';
 
 export interface ScheduledJob<T = unknown> {
+  readonly signal?: AbortSignal;
   readonly id?: string;
   readonly priority?: JobPriority;
   readonly timeoutMs?: number;
@@ -121,9 +124,13 @@ export class AsyncScheduler {
       ? job.timeoutMs
       : undefined;
 
-    return new Promise<T>((resolve, reject) => {
+    if (job.signal?.aborted) return Promise.reject(new Error('scheduler job cancelled'));
+    const cancel = () => this.cancel(id);
+    const result = new Promise<T>((resolve, reject) => {
       const queued: QueuedEntry = {
-        job: timeoutMs === undefined ? job : { ...job, timeoutMs },
+        // The previous job's completion may pump the queue in a different
+        // speculation scope. Preserve the context of the submitting caller.
+        job: { ...job, timeoutMs, run: AsyncLocalStorage.bind((signal: AbortSignal) => job.run(signal)) },
         id,
         priority,
         cost,
@@ -133,9 +140,11 @@ export class AsyncScheduler {
       };
       this.#counters.submitted += 1;
       this.#queue.push(queued);
+      job.signal?.addEventListener('abort', cancel, { once: true });
       this.#queue.sort((a, b) => PRIORITY_RANK[b.priority] - PRIORITY_RANK[a.priority] || a.sequence - b.sequence);
       this.#pump();
     });
+    return job.signal ? result.finally(() => job.signal?.removeEventListener('abort', cancel)) : result;
   }
 
   #activeCost(): number {
@@ -205,7 +214,10 @@ export class AsyncScheduler {
     }
 
     Promise.resolve()
-      .then(() => entry.job.run(controller.signal))
+      .then(() => {
+        entry.job.signal?.throwIfAborted();
+        return entry.job.run(controller.signal);
+      })
       .then(
         (value) => {
           this.#finish(active, null, value);

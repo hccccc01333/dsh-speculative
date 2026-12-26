@@ -229,9 +229,9 @@ draft text.
   per-session job keys. Agent disposal clears the agent's draft, history, n-gram, read
   cache, command cache, active jobs, stream state, and feedback session bucket.
 - Draft text, raw git commands, stdout/stderr, and file contents never appear in the
-  audit file or stats. Non-speculative read `store`/`hit`/`stale` events keep the raw
-  requested file path; speculative read `hit`/`stale` events replace it with a 12-hex
-  SHA-256 `target` prefix, and speculative reads never emit `store`. Command
+  audit file or stats. Audit logging is opt-in. All read audit events identify
+  paths by a 12-hex SHA-256 `target` prefix. Speculative reads never emit `store`.
+  Older audit files may contain raw paths. Command
   hit/stale/store audit records contain the canonical plan and a 12-hex SHA-256 prefix
   of the resolved workdir target; git-prefetch records use hashed targets where
   available. A relative `auditFile` that lexically resolves outside the plugin's `.state`

@@ -1,5 +1,20 @@
 import { createHash } from 'node:crypto';
-import { open } from 'node:fs/promises';
+import { open, stat, access, constants } from 'node:fs/promises';
+
+// A digest alone cannot distinguish a replacement with identical contents.
+export async function readStamp(filePath) {
+  try {
+    await access(filePath, constants.R_OK);
+    const s = await stat(filePath, { bigint: true });
+    if (!s.isFile()) return null;
+    return {
+      size: Number(s.size),
+      key: [s.dev, s.ino, s.birthtimeNs, s.ctimeNs, s.mtimeNs, s.size, s.mode].join('/'),
+    };
+  } catch {
+    return null;
+  }
+}
 
 export async function fileDigest(filePath, { maxBytes, signal } = {}) {
   if (typeof filePath !== 'string' || filePath.length === 0) return null;

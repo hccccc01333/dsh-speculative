@@ -81,6 +81,8 @@ test('status and dashboard components render aggregate stats with a stub React',
     streamPrefetch: null,
     gitPrefetch: { scheduled: 1, ok: 1, failed: 0, skipped: 0, cancelled: 0, stale: 0, error: 0, active: 0 },
     feedback: { rule: { stored: 2, hits: 2, score: 0.75, weight: 1.25 } },
+    performance: { trackedSavedMs: 12.5 },
+    scheduler: { totalDurationMs: 981 },
   };
   const fakeReact = {
     createElement(type, props, ...children) {
@@ -115,6 +117,8 @@ test('status and dashboard components render aggregate stats with a stub React',
 
   const dashboard = registrations.find(({ options }) => options.id === 'dsh-speculative-dashboard');
   const text = textOf(dashboard.component());
+  assert.match(text, /Tracked saved ms 12\.500/);
+  assert.match(text, /Scheduler work ms 981/);
   for (const expected of ['Speculative acceleration', 'v0.9.0-dev', 'Download diagnostics', 'Work overview', 'Current predictions', 'Next-step predictions', 'Personalization settings', 'Privacy & learning', 'Learned preferences', 'Technical details', 'Reuse caches', 'Prefetch jobs', 'Adaptive feedback', 'Prediction & adaptive control', 'Planning, scheduler & transactions', 'Recent scheduler jobs', 'Recent scheduler duration chart (ms, latest 8)', 'Task details (sanitized)', 'Tracked saved ms', 'Scheduler work ms', 'rule', '1.250']) {
     assert.equal(text.includes(expected), true, `missing ${expected}`);
   }
@@ -263,6 +267,12 @@ test('proactive hints stay session-scoped and report event lifecycle without pre
     const codeButton = buttons.find((b) => textOf(b).includes('检查 regionReuse 关闭后的回退行为'));
     assert.ok(codeButton);
     assert.ok(textOf(codeButton).includes('Prepared 2/2'), 'progress comes from real plan task states');
+    sessions.s2.plans[0].tasks.unshift({ capability: 'file.glob', status: 'discovered' });
+    slots[0] = { ...stats };
+    assert.match(textOf(await render(propsFor('s2', input, {}))), /Prepared 2\/2/);
+    sessions.s2.plans = [{ ...sessions.s2.plans[0], status: 'expired' }];
+    slots[0] = { ...stats };
+    assert.doesNotMatch(textOf(await render(propsFor('s2', input, {}))), /Prepared|Preparing/);
 
     events.length = 0;
     const noHostActions = await render(propsFor('s2', input, {}));

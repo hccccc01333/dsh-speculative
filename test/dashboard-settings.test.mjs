@@ -50,5 +50,6 @@ test('dashboard settings persist to plugin state beside the configured audit fil
   apply(harness(dir, routes3), { enabled: true, auditFile });
   const settings3 = routes3.find((route) => route.path === '/api/speculative/settings');
   const fallback = await (await settings3.fetch(new Request('http://localhost/api/speculative/settings'))).json();
+  assert.equal(fallback.persisted, false);
   assert.deepEqual(fallback.settings, { mode: 'balanced', backgroundConcurrency: 2, allowNetworkPrediction: false, allowExtraModelPrediction: false, localLearning: true, proactiveHints: false });
 });

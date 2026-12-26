@@ -1,17 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import os from 'node:os';
+import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { apply } from '../index.js';
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-test('V0.4 demo: unsent draft prefetches a read through the scheduler; formal read reuses it without a native call', async (t) => {
-  const dir = await mkdtemp(path.join(os.tmpdir(), 'dsh-v04-e2e-'));
-  t.after(() => rm(dir, { recursive: true, force: true }));
-  const file = path.join(dir, 'demo.txt');
-  await writeFile(file, 'alpha\nbeta\ngamma');
+test('V0.4 demo: unsent draft prefetches a read through the scheduler; formal read reuses it without a native call', async () => {
+  const file = fileURLToPath(new URL('./fixtures/demo.txt', import.meta.url));
+  const dir = path.dirname(file);
+  let workspaceVersion = 'demo-v1';
 
   const definition = {
     name: 'read',
@@ -153,6 +151,7 @@ test('V0.4 demo: unsent draft prefetches a read through the scheduler; formal re
     streamPrefetchEnabled: true,
     gitPrefetchEnabled: false,
     searchReuseEnabled: true,
+    getPreviewVersion: () => workspaceVersion,
     auditFile: '',
   });
   const draftRoute = routes.find((route) => route.path === '/api/speculative/draft');
@@ -287,6 +286,13 @@ test('V0.4 demo: unsent draft prefetches a read through the scheduler; formal re
   assert.equal(nativeGreps, nativeBeforeGrepFormal, 'formal exact grep should reuse committed search result');
   const afterGrepStats = await (await statsRoute.fetch(new Request('http://localhost/api/speculative/stats'))).json();
   assert.ok(afterGrepStats.searchReuse.hits >= 1);
+  workspaceVersion = 'demo-v2';
+  await tools.execute({
+    calls: [{ type: 'tool-call', id: 'formal-grep-2', name: 'grep', arguments: JSON.stringify({ pattern: 'TODO' }) }],
+    signal: new AbortController().signal,
+    agent: { id: 's1' },
+  });
+  assert.equal(nativeGreps, nativeBeforeGrepFormal + 1, 'a committed grep must also pass the current workspace version check');
 
   // Remaining V0.4 read-only families auto-execute under their own narrow allows predicates and stage previews.
   const auxiliaryCases = [

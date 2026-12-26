@@ -37,7 +37,7 @@ export class ReuseStore {
       }
     }
     const id = ++this.#seq;
-    this.#entries.set(id, { ...entry, value, id, createdAt: now, lastUsedAt: now });
+    this.#entries.set(id, { ...entry, value, id, createdAt: now, expiresAt: now + this.ttlMs, lastUsedAt: now });
     while (this.#entries.size > this.maxEntries) {
       const oldest = this.#entries.keys().next().value;
       this.#entries.delete(oldest);
@@ -46,11 +46,20 @@ export class ReuseStore {
     return id;
   }
 
+  get(id) {
+    const record = this.#entries.get(id);
+    if (record && record.expiresAt <= this.now()) {
+      this.#entries.delete(id);
+      return undefined;
+    }
+    return record;
+  }
+
   candidates(tool, requestedPath, schemaId, agentId) {
     const now = this.now();
     const out = [];
     for (const [id, record] of this.#entries) {
-      if (now - record.createdAt > this.ttlMs) {
+      if (now >= record.expiresAt) {
         this.#entries.delete(id);
         continue;
       }
@@ -99,10 +108,11 @@ export class ReuseStore {
     }
   }
 
-  dropPrefetched(agentId, source = null) {
+  dropPrefetched(agentId, source = null, keep = null) {
     let dropped = 0;
     for (const [id, record] of this.#entries) {
       if (record.agentId !== agentId) continue;
+      if (keep?.has(id)) continue;
       if (typeof record.source !== 'string' || record.source.length === 0) continue;
       if (source !== null && record.source !== source) continue;
       this.#entries.delete(id);
@@ -113,6 +123,8 @@ export class ReuseStore {
   }
 
   stats() {
+    const now = this.now();
+    for (const [id, record] of this.#entries) if (now >= record.expiresAt) this.#entries.delete(id);
     return { entries: this.#entries.size, ...this.#stats };
   }
 

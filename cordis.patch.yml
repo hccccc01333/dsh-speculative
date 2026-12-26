@@ -26,4 +26,3 @@
         maxCommandEntries: 256
         commandTtlMs: 300000
         graphEnabled: true
-        auditFile: reuse-audit.jsonl

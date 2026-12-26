@@ -10,6 +10,8 @@ export interface EvidenceItem {
   readonly createdAt: number;
   readonly expiresAt: number;
   readonly resultRef: string;
+  readonly stamp?: string;
+  readonly range?: { readonly offset: number; readonly limit: number; readonly lines: number };
   readonly complete: boolean;
   readonly metadata?: Readonly<Record<string, unknown>>;
 }
@@ -39,6 +41,20 @@ export class EvidencePool {
     this.#entries.set(item.id, { ...item, sourceTaskIds: [...item.sourceTaskIds], relatedIntentIds: [...item.relatedIntentIds], ...(item.metadata ? { metadata: { ...item.metadata } } : {}) });
     this.#counters.added += 1;
     return true;
+  }
+
+  get(id: string) {
+    const entry = this.#entries.get(id);
+    if (entry && entry.expiresAt <= this.#now()) {
+      this.#entries.delete(id);
+      this.#counters.expired += 1;
+      return undefined;
+    }
+    return entry;
+  }
+
+  remove(id: string) {
+    if (this.#entries.delete(id)) this.#counters.invalidated += 1;
   }
 
   find(sessionId: string, resourceKey: string, kind?: EvidenceItem['kind']): EvidenceItem[] {

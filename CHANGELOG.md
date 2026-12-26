@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.2.1 — Verified idle preparation (unreleased)
+
+- Bind plans to live, bounded read records by session, workspace, task generation, file identity, version and range. Recheck them when showing progress and independently on formal calls.
+- Expire plans and release their work on replacement or disposal. Cancellation reaches queued and running jobs and respects shared consumers.
+- Choose a bounded prefix by content type. Use observed latency, verification cost, hit feedback and scheduler load to skip low-value work.
+- Discover one matching JavaScript or TypeScript test under `test/` with a restricted glob before reading it. Discovery never satisfies a formal search.
+- Prevent duplicate reads on submission and require product evidence for this package version.
+- Resolve late-mounted DSH workspace services on demand. Preserve validated idle evidence through the next draft and submission.
+- Fix dashboard timing cards, preference persistence reporting and mode limits. Verify all four CI jobs and bind the reports to the tested code.
+
 This changelog covers the current 0.9.0-dev V0.9 UI/productization line and the earlier 0.1.0-dev–0.8.0-dev development baselines plus the 0.2.0 preview/prototype history.
 
 ## 0.9.0-dev — V0.9 UI/productization (unreleased)

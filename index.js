@@ -2,7 +2,7 @@ import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ReuseStore } from './src/store.js';
-import { createReuseService } from './src/reuse.js';
+import { createReuseService, definitionFingerprint } from './src/reuse.js';
 import { ReadHistory } from './src/read-history.js';
 import { ToolNgramPredictor, tokenFromToolResult } from './src/sequence-predictor.js';
 import { DraftStore } from './src/draft-store.js';
@@ -13,7 +13,7 @@ import { createToolPreviewCache } from './src/execution/tool-preview-cache.js';
 import { previewFromStreamedToolCall, streamPreviewKey } from './src/execution/stream-tool-preview.js';
 import { SpecBox } from './src/prediction/specbox.ts';
 import { isReadArgs, projectReadValue } from './src/derive.js';
-import { fileDigest } from './src/version.js';
+import { realpath } from 'node:fs/promises';
 import { gitHead, planPwshGitLog } from './src/git-log.js';
 import { deriveHistoryCandidates } from './src/intent-rules.js';
 import { sha256Text } from './src/hash.js';
@@ -123,8 +123,7 @@ export function readConfig(raw) {
     streamPrefetchEnabled: config.streamPrefetchEnabled !== false,
     gitPrefetchEnabled: config.gitPrefetchEnabled !== false,
     retainCompatibleJobs: config.retainCompatibleJobs !== false,
-      smallFileBytes: 96 * 1024,
-      maxFileBytes: config.maxFileBytes,
+    smallFileBytes: 96 * 1024,
     regionReuse: ['off', 'shadow', 'verified'].includes(config.regionReuse) ? config.regionReuse : 'verified',
     nextIntentMode: ['off', 'shadow', 'local', 'model'].includes(config.nextIntentMode) ? config.nextIntentMode : 'local',
     idlePrepare: config.idlePrepare !== false,
@@ -137,6 +136,7 @@ export function readConfig(raw) {
     commandTtlMs: integer(config.commandTtlMs, 300000, 1000, 86400000),
     graphEnabled: config.graphEnabled !== false,
     searchReuseEnabled: config.searchReuseEnabled === true,
+    getPreviewVersion: typeof config.getPreviewVersion === 'function' ? config.getPreviewVersion : null,
     tokenInputPricePerMillion: numberInRange(config.tokenInputPricePerMillion, 0, 0, 1000000),
     tokenOutputPricePerMillion: numberInRange(config.tokenOutputPricePerMillion, 0, 0, 1000000),
     maxSessionTokens: integer(config.maxSessionTokens, 500000, 1, 1000000000),
@@ -171,7 +171,7 @@ export function apply(ctx, rawConfig) {
   const draftPreviewMemory = new IntentMemoryStore({ maxSessions: 16 });
   const sessionPredictions = new SessionPredictionStore({ maxSessions: config.maxDraftSessions });
   const suggestionFeedback = new SuggestionFeedbackTracker();
-  const intentEngine = new IntentPreparationEngine({ maxPlansPerSession: 3, maxEvidence: 512 });
+  const intentEngine = new IntentPreparationEngine({ maxSessions: config.maxDraftSessions, lookup: id => store.get(id) });
   const activeSessionIds = new Set();
   const pendingDraftText = new Map();
   const lastConfirmedDraft = new Map();
@@ -180,6 +180,25 @@ export function apply(ctx, rawConfig) {
   const searchReuse = createSearchReuseCache({ ttlMs: 3000, maxEntries: 64 });
   const toolPreviews = createToolPreviewCache({ ttlMs: 3000, maxEntries: 64 });
   const specbox = new SpecBox({ maxEntries: 64, maxCost: 64, defaultTtlMs: 5000 });
+  // A file stat, directory mtime or Git HEAD cannot cover the inputs of a
+  // workspace query. Only a trusted embedder can supply a complete scope
+  // version (including workspace identity, permissions and tool inputs).
+  const previewVersion = (agent, toolName, args, definition) => {
+    if (!config.getPreviewVersion || !agent?.id || (toolName === 'grep' && !config.searchReuseEnabled)) return null;
+    try {
+      const tool = definition ?? ctx.tools.get?.(toolName, agent);
+      if (tool?.name !== toolName) return null;
+      const version = config.getPreviewVersion({ agent, toolName, args });
+      if (typeof version !== 'string' || !version.trim()) {
+        // The formal path never waits for a provider.
+        if (version instanceof Promise) void version.catch(() => {});
+        return null;
+      }
+      return sha256Text(JSON.stringify([definitionFingerprint(tool), version]));
+    } catch {
+      return null;
+    }
+  };
   const committedHits = { read: 0, git: 0 };
   const noteFormalService = (exec, service) => {
     const agentId = exec?.agent?.id;
@@ -192,7 +211,7 @@ export function apply(ctx, rawConfig) {
   const applyRollback = (failure, sessionId) => {
     const action = rollbackAction(failure);
     rollbackStats[failure] = (rollbackStats[failure] ?? 0) + 1;
-    if (action.dropPrefetchedCache) dropPrefetchedCache?.(sessionId);
+    if (action.dropPrefetchedCache) dropPrefetchedCache?.(sessionId, failure);
     return action;
   };
   const handleFailure = (failure, sessionId) => {
@@ -292,7 +311,7 @@ export function apply(ctx, rawConfig) {
             for (const committed of transactions.committedResults(tx.id)) {
               const meta = committed.meta && typeof committed.meta === 'object' ? committed.meta : null;
               if (meta?.kind === 'files.search' && typeof meta.pattern === 'string' && committed.value?.isError === false) {
-                if (config.searchReuseEnabled) searchReuse.remember(event.sessionId, meta.pattern, committed.value);
+                if (config.searchReuseEnabled) searchReuse.remember(event.sessionId, meta.pattern, committed.value, meta.version);
               }
             }
           } else {
@@ -315,7 +334,17 @@ export function apply(ctx, rawConfig) {
   });
   ctx.effect(() => () => unsubscribeTransactions());
   ctx.on('session/created', (session) => interactionLifecycle.onSession(session, 'created'));
-  ctx.on('session/disposed', (session) => interactionLifecycle.onSession(session, 'disposed'));
+  ctx.on('session/disposed', (session) => {
+    interactionLifecycle.onSession(session, 'disposed');
+    if (session?.id) {
+      clearPreparation(session.id);
+      intentMemory.clear(session.id);
+      draftPreviewMemory.clear(session.id);
+      pendingDraftText.delete(session.id);
+      lastConfirmedDraft.delete(session.id);
+      activeSessionIds.delete(session.id);
+    }
+  });
   ctx.on('agent/status', (payload) => interactionLifecycle.onAgentStatus(payload));
   let predictionRuntime = null;
   let trajectoryPredictor = null;
@@ -393,8 +422,16 @@ export function apply(ctx, rawConfig) {
   }));
 
   const getService = (name) => (typeof ctx.get === 'function' ? ctx.get(name) : undefined);
-  const workingDirectory = getService('workingDirectory');
-  const agents = getService('agents');
+  // DSH can mount these services after the tools plugin. Do not keep a
+  // startup miss (or a disposed provider) for the lifetime of the session.
+  const workingDirectory = {
+    async ensure(agent, signal) {
+      const cwd = await getService('workingDirectory')?.ensure?.(agent, signal);
+      if (typeof cwd !== 'string' || !path.isAbsolute(cwd)) throw new Error('workspace unavailable');
+      return cwd;
+    },
+  };
+  const agents = { get: id => getService('agents')?.get?.(id) };
   const connection = getService('connection');
   const fsService = getService('fs');
   const history = new ReadHistory({
@@ -448,23 +485,29 @@ export function apply(ctx, rawConfig) {
       proactiveHints: source.proactiveHints === true,
     };
   };
+  const idleAllowed = config.idlePrepare;
   const applyRuntimeMode = (mode) => {
-    if (mode === 'conservative') {
-      config.maxPrefetch = Math.min(config.maxPrefetch, 1);
-      config.idlePrepare = false;
-    } else if (mode === 'aggressive') {
-      config.maxPrefetch = Math.max(config.maxPrefetch, 4);
-      config.idlePrepare = true;
-    } else {
-      config.maxPrefetch = Math.max(2, Math.min(4, config.maxPrefetch));
-      config.idlePrepare = true;
+    const cap = mode === 'conservative' ? 1 : mode === 'aggressive' ? 4 : 2;
+    config.maxPrefetch = Math.min(cap, dashboardSettings.backgroundConcurrency);
+    config.idlePrepare = idleAllowed && mode !== 'conservative';
+    if (!config.idlePrepare) {
+      idlePreparer?.clearAll();
+      intentEngine.clearAll();
+      sessionPredictions.clearAll();
     }
-    try { prefetchScheduler?.setMaxConcurrent?.(config.maxPrefetch); } catch { /* scheduler may not exist yet */ }
+    if (!dashboardSettings.localLearning) intentMemory.clearLearning();
+    prefetchScheduler?.setMaxConcurrent(config.maxPrefetch);
   };
   let dashboardSettingsLoaded = Promise.resolve();
+  let dashboardSettingsPersisted = false;
   if (dashboardSettingsPath) {
     dashboardSettingsLoaded = readFile(dashboardSettingsPath, 'utf8')
-      .then((text) => { dashboardSettings = sanitizeDashboardSettings(JSON.parse(text)); config.proactiveHints = dashboardSettings.proactiveHints; applyRuntimeMode(dashboardSettings.mode); })
+      .then((text) => {
+        dashboardSettings = sanitizeDashboardSettings(JSON.parse(text));
+        dashboardSettingsPersisted = true;
+        config.proactiveHints = dashboardSettings.proactiveHints;
+        applyRuntimeMode(dashboardSettings.mode);
+      })
       .catch(() => {});
   }
   ctx.on('agent/assistant-stream', ({ agent, frame }) => {
@@ -516,12 +559,8 @@ export function apply(ctx, rawConfig) {
   const searchInFlight = new Set();
   const streamStates = new Map();
   const streamJobsBySession = new Map();
-  const resolvePath = workingDirectory
-    ? async (agent, signal, filePath) => {
-        const cwd = await workingDirectory.ensure(agent, signal);
-        return path.resolve(cwd, filePath);
-      }
-    : undefined;
+  const resolvePath = async (agent, signal, filePath) =>
+    path.resolve(await workingDirectory.ensure(agent, signal), filePath);
   const fsVersion = fsService
     ? async (agent, filePath, signal) => {
         try {
@@ -567,8 +606,43 @@ export function apply(ctx, rawConfig) {
     onStore: (source, sessionId) => feedback.noteStore(source, sessionId),
     onStale: (sessionId) => handleFailure('file-modified', sessionId)
   });
-  dropPrefetchedCache = (sessionId) => {
-    let dropped = service.dropPrefetched(sessionId);
+  const revalidatePlans = (sessionId, signal) => intentEngine.revalidate(sessionId, async (id, file) => {
+    const agent = agents?.get?.(sessionId);
+    const definition = agent && ctx.tools.get?.('read', agent);
+    const valid = definition && await service.validateReference({ agent, definition, signal }, id, file);
+    if (!valid && !signal?.aborted) store.drop(id);
+    return valid;
+  });
+
+  function clearPreparation(sessionId) {
+    idlePreparer?.clear(sessionId);
+    intentEngine.clearSession(sessionId);
+    sessionPredictions.clear(sessionId);
+    prefetcher?.cancelSession(sessionId);
+    sequencePrefetcher?.cancelSession(sessionId);
+    streamPrefetcher?.cancelSession(sessionId);
+    store.dropAgent(sessionId);
+  }
+  ctx.effect(() => () => {
+    intentEngine.clearAll();
+    prefetcher?.cancelAll();
+    sequencePrefetcher?.cancelAll();
+    streamPrefetcher?.cancelAll();
+  });
+  dropPrefetchedCache = (sessionId, failure) => {
+    // The composer resets after submission. Only discard speculative draft
+    // work here, not live idle evidence or the just-committed read it needs.
+    const keep = new Set();
+    if (['draft-cancelled', 'user-changed-intent', 'final-intent-mismatch', 'stale-revision'].includes(failure)) {
+      for (const ref of intentEngine.readyReferences(sessionId)) keep.add(ref);
+      const tx = transactions.latestCommittedForSession(sessionId);
+      if (tx && failure === 'draft-cancelled') {
+        for (const { meta } of transactions.committedResults(tx.id)) {
+          if (meta?.kind === 'read') keep.add(meta.resultRef);
+        }
+      }
+    }
+    let dropped = store.dropPrefetched(sessionId, null, keep);
     try {
       if (commandStore && typeof commandStore.dropPrefetched === 'function') {
         dropped += commandStore.dropPrefetched(sessionId);
@@ -615,15 +689,19 @@ export function apply(ctx, rawConfig) {
   ctx.on('tools/execute', (exec, next) => {
     if (!exec || speculation.getStore() || exec.host !== undefined) return next();
     const toolName = exec.definition?.name;
-    if (!toolName || !['grep', 'glob', 'files.list', 'git.status', 'git.diff', 'git.show'].includes(toolName)) return next();
+    if (exec.name !== toolName || !['grep', 'glob', 'files.list', 'git.status', 'git.diff', 'git.show'].includes(toolName)) return next();
     let args = exec.arguments;
     if (typeof args === 'string') {
       try { args = JSON.parse(args); } catch { return next(); }
     }
-    const hit = toolPreviews.lookup(exec.agent?.id, toolName, args);
+    if (!args || typeof args !== 'object' || Array.isArray(args) || exec.signal?.aborted) return next();
+    const version = previewVersion(exec.agent, toolName, args, exec.definition);
+    if (!version) return next();
+    const preview = toolPreviews.lookup(exec.agent.id, toolName, args, version);
+    const hit = preview ?? (toolName === 'grep' ? searchReuse.lookup(exec.agent.id, args, version) : null);
     if (!hit) return next();
     noteFormalService(exec, 'exact');
-    audit({ event: 'stream-preview-hit', tool: toolName, target: sha256Text(JSON.stringify(args ?? {})).slice(0, 12) });
+    audit({ event: preview ? 'stream-preview-hit' : 'search-hit', tool: toolName, target: sha256Text(preview ? JSON.stringify(args) : args.pattern).slice(0, 12) });
     return hit;
   });
   ctx.on('tools/execute', async (exec, next) => {
@@ -647,23 +725,12 @@ export function apply(ctx, rawConfig) {
       } catch {
         return next();
       }
-      const normalize = (value) => process.platform === 'win32' ? path.normalize(value).toLowerCase() : path.normalize(value);
       for (const item of committed) {
-        const meta = item.meta && typeof item.meta === 'object' ? item.meta : null;
-        if (!meta || meta.kind !== 'read' || typeof meta.fsVersion !== 'string' && typeof meta.digest !== 'string') continue;
-        const value = item.value;
-        if (!value || typeof value.path !== 'string' || normalize(value.path) !== normalize(requested)) continue;
-        let fresh = false;
-        try {
-          if (typeof meta.fsVersion === 'string' && typeof fsVersion === 'function') {
-            fresh = (await fsVersion(exec.agent, value.path, exec.signal)) === meta.fsVersion;
-          } else if (typeof meta.digest === 'string') {
-            fresh = (await fileDigest(value.path, { maxBytes: config.maxFileBytes, signal: exec.signal })) === meta.digest;
-          }
-        } catch {
-          fresh = false;
-        }
-        if (!fresh) continue;
+        const meta = item.meta;
+        if (meta?.kind !== 'read' || !Number.isSafeInteger(meta.resultRef)) continue;
+        if (!await service.validateReference(exec, meta.resultRef, requested)) continue;
+        const value = store.get(meta.resultRef)?.value;
+        if (!value) continue;
         const start = Number.isInteger(args.offset) && args.offset >= 1 ? args.offset : 1;
         const totalLines = Number.isInteger(value.totalLines) ? value.totalLines : (Array.isArray(value.lines) ? value.lines.length : 0);
         const fullLimit = Math.max(1, totalLines - start + 1);
@@ -710,24 +777,6 @@ export function apply(ctx, rawConfig) {
       return next();
     }
     return next();
-  });
-  ctx.on('tools/execute', (exec, next) => {
-    if (!config.searchReuseEnabled) return next();
-    if (!exec || exec.name !== 'grep' || exec.host !== undefined) return next();
-    if (exec.definition?.name !== 'grep' || speculation.getStore()) return next();
-    let args = exec.arguments;
-    if (typeof args === 'string') {
-      try {
-        args = JSON.parse(args);
-      } catch {
-        return next();
-      }
-    }
-      const hit = searchReuse.lookup(exec.agent?.id, args);
-      if (!hit) return next();
-      noteFormalService(exec, 'exact');
-    audit({ event: 'search-hit', target: sha256Text(String(args.pattern ?? '')).slice(0, 12) });
-    return hit;
   });
   ctx.on('tools/execute', createScheduledToolExecutor({ scheduler: prefetchScheduler, priority: 'foreground' }));
   ctx.on('tools/execute', async (exec, next) => {
@@ -793,39 +842,18 @@ export function apply(ctx, rawConfig) {
       scheduler: prefetchScheduler,
       priority: 'background',
     });
-    const stagePrefetchedResult = async ({ agent, snapshot, absolute, result }) => {
-      if (!agent?.id || !snapshot) return;
+    const stagePrefetchedResult = ({ agent, snapshot, absolute, resultRef }) => {
       const tx = transactions.openForSession(agent.id);
-      if (!tx || tx.revision !== snapshot.revision) return;
+      const entry = store.get(resultRef);
+      if (!tx || tx.revision !== snapshot.revision || !entry?.stamp || entry.agentId !== agent.id) return;
       const taskId = taskIdFor('read', { file_path: absolute });
-      try {
-        let versionMeta = {};
-        try {
-          const provider = typeof fsVersion === 'function' ? await fsVersion(agent, absolute) : null;
-          if (typeof provider === 'string' && provider.length > 0) {
-            versionMeta = { fsVersion: provider };
-          } else {
-            const digest = await fileDigest(absolute, { maxBytes: config.maxFileBytes });
-            if (typeof digest === 'string' && digest.length > 0) versionMeta = { digest };
-          }
-        } catch {
-          versionMeta = {};
-        }
-        const currentTx = transactions.openForSession(agent.id);
-        if (!currentTx || currentTx.revision !== snapshot.revision) return;
-        transactions.registerTasks(currentTx.id, [taskId]);
-        transactions.stageResult(currentTx.id, taskId, result?.value, { kind: 'read', ...versionMeta });
-      } catch {
-        // A stale or non-open transaction is not an error for prefetch.
-      }
+      transactions.registerTasks(tx.id, [taskId]);
+      transactions.stageResult(tx.id, taskId, entry.value, { kind: 'read', resultRef });
     };
     prefetcher = createPrefetcher({
       tools: ctx.tools,
       adapter: readToolAdapter,
-      onStored: async (payload) => {
-        await stagePrefetchedResult(payload);
-        try { intentEngine.onEvidenceStored(payload.agent.id, payload.absolute, 'stored', Date.now(), payload.result); } catch { /* evidence tracking is best-effort */ }
-      },
+      onStored: stagePrefetchedResult,
       retainCompatibleJobs: config.retainCompatibleJobs !== false,
       smallFileBytes: 96 * 1024,
       maxFileBytes: config.maxFileBytes,
@@ -834,9 +862,10 @@ export function apply(ctx, rawConfig) {
       workingDirectory,
       recordResult: service.recordResult,
       audit,
-      maxPerDraft: config.maxPrefetch,
+      maxPerDraft: () => config.maxPrefetch,
       timeoutMs: config.prefetchTimeoutMs,
       versionProbe: fsVersion,
+      identityProbe: fsIdentity,
       candidateWeight: (candidate, snapshot) =>
         (typeof candidate.confidence === 'number' ? candidate.confidence : 0) *
         feedback.weight(candidate.source ?? 'rule', snapshot?.sessionId),
@@ -911,7 +940,7 @@ export function apply(ctx, rawConfig) {
       ? createIdlePreparer({
           delayMs: 1500,
           cooldownMs: 5000,
-          onIdle: async (sessionId) => {
+          onIdle: async (sessionId, signal) => {
             try {
               if (!config.idlePrepare || config.nextIntentMode === 'off') return;
               if (!prefetcher) return;
@@ -920,44 +949,59 @@ export function apply(ctx, rawConfig) {
               if (currentDraft && (currentDraft.phase !== 'plain' || (currentDraft.text ?? '').trim().length > 0)) return;
               const revision = interactionRevisions.get(sessionId)?.revision ?? 0;
               const predictedIntents = intentMemory.predict(sessionId);
-              if (predictedIntents.length > 0) {
-                activeSessionIds.add(sessionId);
-                const created = Date.now();
-                sessionPredictions.record({
-                  sessionId, agentId: sessionId, workspaceId: '', instanceId: 'idle-prepare', turnId: String(revision), revision,
-                  predictions: predictedIntents, createdAt: created, expiresAt: Math.min(...predictedIntents.map((item) => item.expiresAt), created + 15 * 60 * 1000),
-                });
-              }
               const snapshot = intentMemory.snapshot(sessionId);
-              const taskBudget = Math.min(4, Math.max(1, config.maxPrefetch));
-              const compiled = snapshot && predictedIntents.length > 0
-                ? intentEngine.plan({ sessionId, revision, snapshot, predictions: predictedIntents, taskBudget })
-                : { plans: [], tasks: [], sharedCount: 0 };
-              const reads = compiled.tasks.map((task) => ({
-                intentId: task.relatedIntentIds[0] ?? predictedIntents[0]?.id, capability: 'file.read',
-                arguments: { path: task.arguments.path }, confidence: Math.min(0.95, Math.max(0.55, Number(task.utility ?? 0) > 0 ? 0.72 : 0.58)),
-                source: 'intent-plan', taskId: task.id,
-              }));
-              if (reads.length === 0 && predictedIntents.some((intent) => intent.possibleTools.includes('read'))) {
-                const entity = snapshot?.mentionedEntities.find((value) => /\.[A-Za-z0-9]{1,8}$/.test(value));
-                if (entity) reads.push({ intentId: predictedIntents[0].id, capability: 'file.read', arguments: { path: entity }, confidence: predictedIntents[0].confidence, source: 'intent-memory' });
+              if (!snapshot || !predictedIntents.length) return;
+              const agent = agents?.get?.(sessionId);
+              let workspace = '';
+              if (agent && snapshot.mentionedEntities.length) {
+                try {
+                  const cwd = await workingDirectory.ensure(agent, signal);
+                  if (path.isAbsolute(cwd) && path.resolve(cwd) === await realpath(cwd)) workspace = path.resolve(cwd);
+                } catch { /* no trustworthy local workspace */ }
               }
-              if (reads.length === 0) return;
-              const latestDraft = drafts?.get?.(sessionId);
-              if (latestDraft && (latestDraft.phase !== 'plain' || (latestDraft.text ?? '').trim().length > 0)) return;
-              idlePreparation.candidates += reads.length;
+              if (signal.aborted) return;
+              if (workspace) await revalidatePlans(sessionId, signal);
+              if (signal.aborted || !config.idlePrepare || revision !== (interactionRevisions.get(sessionId)?.revision ?? 0)) return;
+              const { active, queued } = prefetchScheduler.stats();
+              const compiled = intentEngine.plan({
+                sessionId, workspaceId: workspace, revision, snapshot, predictions: predictedIntents,
+                taskBudget: config.maxPrefetch,
+                observations: { ...service.timings(), active, queued, hitRate: feedback.score('intent-plan', sessionId) },
+              });
+              activeSessionIds.add(sessionId);
+              const created = Date.now();
+              sessionPredictions.record({
+                sessionId, agentId: sessionId, workspaceId: workspace ? sha256Text(workspace) : '',
+                instanceId: 'idle-prepare', turnId: String(revision), revision,
+                predictions: predictedIntents.map((intent, i) => ({
+                  ...intent, estimatedBenefit: compiled.plans[i]?.expectedBenefit ?? 0,
+                  estimatedCost: compiled.plans[i]?.estimatedCost ?? 0,
+                })),
+                createdAt: created, expiresAt: Math.min(...predictedIntents.map(i => i.expiresAt), created + 900000),
+              });
+              idlePreparation.candidates += compiled.tasks.length;
               if (config.nextIntentMode === 'shadow') {
-                idlePreparation.shadowed += reads.length;
-                audit({ event: 'next-intent-shadow', candidates: reads.length, source: 'trajectory' });
+                idlePreparation.shadowed += compiled.tasks.length;
+                intentEngine.clearSession(sessionId);
                 return;
               }
-              // Model-assisted next intent is opt-in; without an enabled provider or call budget, fall back to local policy.
-              if (config.nextIntentMode === 'model' && config.extraModelCallsPerTurn === 0) {
-                audit({ event: 'next-intent-model-fallback', reason: 'extra-model-calls-disabled' });
-              }
-              prefetcher.schedule({ sessionId, revision, instanceId: 'idle-prepare', phase: 'plain', rawPhase: 'plain', text: '' }, reads);
-              idlePreparation.queued += reads.length;
-              intentEngine.markScheduled(compiled.tasks.map((task) => task.id));
+              await intentEngine.execute(sessionId, compiled.tasks, signal, async (task, taskSignal) => {
+                if (taskSignal.aborted || agents.get(sessionId)?.id !== sessionId || !ctx.tools.get?.('read', agent)) return;
+                if (task.capability === 'file.glob') {
+                  const bounded = AbortSignal.any([taskSignal, AbortSignal.timeout(config.prefetchTimeoutMs)]);
+                  const cwd = await workingDirectory.ensure(agent, bounded);
+                  if (path.resolve(cwd) !== workspace || await realpath(cwd) !== workspace) return;
+                  const testDir = path.join(workspace, 'test');
+                  if (await realpath(testDir) !== testDir || bounded.aborted) return;
+                  idlePreparation.queued++;
+                  const batch = await speculation.run({ agentId: sessionId, allows: exec => exec.name === 'glob' },
+                    () => readToolAdapter.execute({ name: 'glob', arguments: task.arguments }, bounded, { agent }));
+                  return batch?.results?.[0]?.result;
+                }
+                idlePreparation.queued++;
+                return prefetcher.schedule({ sessionId, revision, taskId: task.id, workspace, signal: taskSignal },
+                  [{ capability: 'file.read', arguments: task.arguments, source: 'intent-plan' }]);
+              });
             } catch {
               idlePreparation.errors += 1;
             }
@@ -973,8 +1017,6 @@ export function apply(ctx, rawConfig) {
     ctx.on('tools/pre-execute', (exec, next) => guard.preExecute(exec, next), { prepend: true });
     ctx.on('approval/request', (request, next) => guard.approval(request, next), { prepend: true });
     ctx.on('agent/disposed', ({ agent }) => {
-      prefetcher?.cancel(agent.id);
-      sequencePrefetcher?.cancel(agent.id);
       gitPrefetcher?.cancel(agent.id);
       const streamJobs = streamJobsBySession.get(agent.id);
       if (streamJobs) {
@@ -1066,7 +1108,9 @@ export function apply(ctx, rawConfig) {
           audit({ event: 'stream', tool: 'read', to: sha256Text(path).slice(0, 12) });
         };
         const scheduleToolPreview = (index, toolName, args) => {
-          const previewKey = streamPreviewKey(agent.id, toolName, args);
+          const version = previewVersion(agent, toolName, args);
+          if (!version) return;
+          const previewKey = streamPreviewKey(agent.id, toolName, args) + '\u0000' + version;
           const call = state.calls.get(index) ?? { name: '', args: '', scheduledPath: null, scheduledPreviewKey: null, overflow: false };
           if (call.scheduledPreviewKey === previewKey) return;
           call.scheduledPreviewKey = previewKey;
@@ -1081,7 +1125,7 @@ export function apply(ctx, rawConfig) {
           sessionJobs.add(jobKey);
           void (async () => {
             try {
-              const boxKey = `stream-preview:${streamPreviewKey(agent.id, toolName, args)}`;
+              const boxKey = `stream-preview\u0000${previewKey}`;
               const result = await specbox.prewarm(boxKey, async () => {
                 const batch = await speculation.run(
                   {
@@ -1094,18 +1138,12 @@ export function apply(ctx, rawConfig) {
                     { agent }
                   )
                 );
+                if (previewVersion(agent, toolName, args) !== version) return null;
                 return batch?.results?.[0]?.result ?? null;
               }, { cost: 1 });
-              if (!result || result.isError !== false) return;
-              toolPreviews.remember(agent.id, toolName, args, result);
-              const tx = transactions.openForSession(agent.id);
-              if (tx) {
-                const taskId = taskIdFor(toolName, args);
-                transactions.registerTasks(tx.id, [taskId]);
-                transactions.stageResult(tx.id, taskId, result, toolName === 'grep'
-                  ? { kind: 'files.search', pattern: args.pattern }
-                  : { kind: 'tool.preview', tool: toolName, args });
-              }
+              // Stream work belongs to the assistant attempt, never to an
+              // unrelated draft transaction that opened while it ran.
+              if (!toolPreviews.remember(agent.id, toolName, args, result, version)) return;
               audit({ event: 'stream', tool: toolName, to: sha256Text(streamPreviewKey(agent.id, toolName, args)).slice(0, 12) });
             } catch {
               // Streamed tool preview execution is best-effort.
@@ -1211,7 +1249,7 @@ export function apply(ctx, rawConfig) {
             while (activeSessionIds.size > 256) { const oldest = activeSessionIds.values().next().value; if (typeof oldest === 'string') activeSessionIds.delete(oldest); else break; }
           }
           const rawPhase = snapshot.rawPhase ?? '';
-          if (snapshot.phase === 'plain' && typeof snapshot.text === 'string') {
+          if (snapshot.phase === 'plain' && !['submitting', 'sending'].includes(rawPhase) && typeof snapshot.text === 'string') {
             if (snapshot.text.trim().length > 0) {
               pendingDraftText.set(snapshot.sessionId, snapshot.text);
               intentMemory.observeDraft(snapshot.sessionId, snapshot.text);
@@ -1223,7 +1261,7 @@ export function apply(ctx, rawConfig) {
               draftPreviewMemory.clear(snapshot.sessionId);
             }
           } else if (rawPhase === 'submitting' || rawPhase === 'sending') {
-            const pendingText = pendingDraftText.get(snapshot.sessionId) ?? intentMemory.draftText(snapshot.sessionId);
+            const pendingText = snapshot.text?.trim() || pendingDraftText.get(snapshot.sessionId) || intentMemory.draftText(snapshot.sessionId);
             const prior = lastConfirmedDraft.get(snapshot.sessionId);
             if (pendingText && pendingText.trim().length >= 4 && (!prior || prior.revision !== snapshot.revision || prior.text !== pendingText)) {
               intentMemory.confirmSubmission(snapshot.sessionId, pendingText);
@@ -1238,7 +1276,7 @@ export function apply(ctx, rawConfig) {
                   const item = predicted;
                   if (item && typeof item.description === 'string' && trimmed.length >= 4 && (trimmed === item.description || trimmed.includes(item.description))) {
                     const hit = suggestionFeedback.naturalHit(snapshot.sessionId, String(item.id ?? ''));
-                    if (hit.recorded && hit.weight > 0) intentMemory.feedback(snapshot.sessionId, String(item.id), 'accepted');
+                    if (dashboardSettings.localLearning && hit.recorded && hit.weight > 0) intentMemory.feedback(snapshot.sessionId, String(item.id), 'accepted');
                     break;
                   }
                 }
@@ -1248,6 +1286,8 @@ export function apply(ctx, rawConfig) {
         } catch {
           // Draft and confirmed intent observation must never alter draft behavior.
         }
+        // A submission commits the prior revision. Do not replace its cache record with a second prefetch.
+        if (['submitting', 'sending'].includes(snapshot.rawPhase)) return;
         if (predictionRuntime && snapshot.phase === 'plain' && snapshot.text.trim().length > 0) {
           predictionRuntime.predict({
             sessionId: snapshot.sessionId,
@@ -1330,13 +1370,15 @@ export function apply(ctx, rawConfig) {
                     const revision = snapshot.revision;
                     void (async () => {
                       try {
+                        const args = { pattern };
+                        const before = previewVersion(agent, 'grep', args);
                         const batch = await speculation.run(
                           {
                             agentId: snapshot.sessionId,
                             allows: (exec) => exec.name === 'grep' && exec.arguments?.pattern === pattern
                           },
                           () => readToolAdapter.execute(
-                            { name: 'grep', arguments: { pattern } },
+                            { name: 'grep', arguments: args },
                             AbortSignal.timeout(config.prefetchTimeoutMs),
                             { agent }
                           )
@@ -1347,7 +1389,8 @@ export function apply(ctx, rawConfig) {
                         if (!tx || tx.revision !== revision) return;
                         const taskId = taskIdFor('grep', { pattern });
                         transactions.registerTasks(tx.id, [taskId]);
-                        transactions.stageResult(tx.id, taskId, result, { kind: 'files.search', pattern });
+                        const version = before && previewVersion(agent, 'grep', args) === before ? before : null;
+                        transactions.stageResult(tx.id, taskId, result, { kind: 'files.search', pattern, version });
                       } catch {
                         // Search speculation is best-effort and never affects the draft or formal calls.
                       } finally {
@@ -1550,12 +1593,15 @@ export function apply(ctx, rawConfig) {
             const liveDraft = pendingDraftText.get(sessionId) ?? '';
             const draftPreview = { predictions: liveDraft.trim().length >= 4 ? draftPreviewMemory.predict(sessionId).slice(0, 2).map((item) => ({ id: item.id, type: item.type, description: item.description, confidence: item.confidence, source: item.source })) : [] };
             const revisionParam = url.searchParams.get('revision');
+            await revalidatePlans(sessionId, request.signal);
             const entry = sessionPredictions.query(sessionId, { instanceId: instanceId ?? null, turnId: url.searchParams.get('turnId') ?? null, revision: revisionParam !== null && revisionParam !== '' && Number.isInteger(Number(revisionParam)) ? Number(revisionParam) : null });
             if (!entry) return new Response(JSON.stringify({ ...empty, draftPreview }), { status: 200, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
-            const plans = intentEngine.plans(sessionId).map((plan) => ({
+            const plans = intentEngine.plans(sessionId).filter(plan =>
+              plan.revision === entry.revision && (plan.workspaceId ? sha256Text(plan.workspaceId) : '') === entry.workspaceId
+            ).map((plan) => ({
               id: plan.id, intentId: plan.intentId, goal: plan.goal, status: plan.status, revision: plan.revision, expiresAt: plan.expiresAt,
               requirements: plan.requirements.map((req) => ({ id: req.id, type: req.type, target: req.target, required: req.required, coverage: req.coverage, existingEvidenceIds: req.existingEvidenceIds })),
-              tasks: plan.tasks.map((task) => ({ id: task.id, capability: task.capability, arguments: task.arguments, status: task.status, relatedIntentIds: task.relatedIntentIds, utility: task.utility })),
+              tasks: plan.tasks.map((task) => ({ id: task.id, capability: task.capability, arguments: task.arguments, status: task.status, dependsOn: task.dependsOn, relatedIntentIds: task.relatedIntentIds, utility: task.utility })),
             }));
             return new Response(JSON.stringify({ sessionId: entry.sessionId, agentId: entry.agentId, workspaceId: entry.workspaceId, instanceId: entry.instanceId, turnId: entry.turnId, revision: entry.revision, createdAt: entry.createdAt, expiresAt: entry.expiresAt, predictions: entry.predictions, plans, draftPreview }), {
               status: 200, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
@@ -1623,17 +1669,19 @@ export function apply(ctx, rawConfig) {
                 dashboardSettings = sanitizeDashboardSettings({ ...dashboardSettings, ...payload });
                 config.proactiveHints = dashboardSettings.proactiveHints;
                 applyRuntimeMode(dashboardSettings.mode);
+                dashboardSettingsPersisted = false;
                 if (dashboardSettingsPath) {
                   try {
                     await mkdir(path.dirname(dashboardSettingsPath), { recursive: true });
                     await writeFile(dashboardSettingsPath, `${JSON.stringify(dashboardSettings, null, 2)}\n`, 'utf8');
+                    dashboardSettingsPersisted = true;
                   } catch {
                     // Persistence failure keeps validated in-memory settings.
                   }
                 }
               }
             }
-            return new Response(JSON.stringify({ settings: dashboardSettings, persisted: Boolean(dashboardSettingsPath) }), {
+            return new Response(JSON.stringify({ settings: dashboardSettings, persisted: dashboardSettingsPersisted }), {
               status: 200,
               headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
             });
@@ -1649,6 +1697,8 @@ export function apply(ctx, rawConfig) {
           requestBody: 'buffered',
           fetch: async () => {
             intentMemory.clearLearning();
+            idlePreparer?.clearAll();
+            intentEngine.clearAll();
             sessionPredictions.clearAll();
             suggestionFeedback.clearAll();
             return new Response(JSON.stringify({ cleared: true, learning: intentMemory.stats() }), {
@@ -1670,9 +1720,11 @@ export function apply(ctx, rawConfig) {
             try { payload = await request.json(); } catch { payload = null; }
             const sessionId = typeof payload?.sessionId === 'string' ? payload.sessionId : '';
             const taskId = typeof payload?.taskId === 'string' ? payload.taskId : '';
-            const valid = sessionId.length > 0 && sessionId.length <= 160 && taskId.length > 0 && taskId.length <= 320 && taskId.startsWith(`prep:${sessionId}:`) && activeSessionIds.has(sessionId);
-            const canceled = valid ? intentEngine.cancelTask(taskId) : false;
-            return new Response(JSON.stringify({ canceled }), { status: valid ? 200 : 400, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
+            const valid = sessionId.length > 0 && sessionId.length <= 160 && activeSessionIds.has(sessionId)
+              && taskId.length > 0 && taskId.length <= 320 && (payload.intentId === undefined || typeof payload.intentId === 'string');
+            const status = valid ? intentEngine.requestCancel(sessionId, taskId, payload.intentId) : 'unknown';
+            const canceled = status === 'stopped';
+            return new Response(JSON.stringify({ canceled, status }), { status: status === 'unknown' ? 400 : 200, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
           },
         }),
       'dsh-speculative:prepare-cancel-route',
@@ -1693,7 +1745,7 @@ export function apply(ctx, rawConfig) {
               && typeof event === 'string' && ['displayed', 'clicked', 'inserted', 'edited', 'submitted', 'dismissed', 'abandoned', 'failed'].includes(event);
             const result = valid ? suggestionFeedback.record({ sessionId: payload.sessionId, intentId: payload.intentId, event, natural: payload.natural === true }) : { recorded: false, weight: 0, settled: false };
             let applied = true;
-            if (result.recorded && result.weight !== 0) applied = intentMemory.feedback(payload.sessionId, payload.intentId, result.weight > 0 ? 'accepted' : 'rejected');
+            if (result.recorded && result.weight !== 0) applied = dashboardSettings.localLearning && intentMemory.feedback(payload.sessionId, payload.intentId, result.weight > 0 ? 'accepted' : 'rejected');
             return new Response(JSON.stringify({ recorded: Boolean(result.recorded && applied), weight: result.weight, settled: result.settled ?? false }), {
               status: valid ? 200 : 400,
               headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
@@ -1709,16 +1761,14 @@ export function apply(ctx, rawConfig) {
     costAccountant.clearSession(agent.id);
     intentMemory.clear(agent.id);
     draftPreviewMemory.clear(agent.id);
-    sessionPredictions.clear(agent.id);
+    clearPreparation(agent.id);
     suggestionFeedback.clearSession(agent.id);
     activeSessionIds.delete(agent.id);
     pendingDraftText.delete(agent.id);
     lastConfirmedDraft.delete(agent.id);
-    intentEngine.clearSession(agent.id);
     drafts?.clear(agent.id);
     history.delete(agent.id);
     sequence.delete(agent.id);
-    store.dropAgent(agent.id);
     commandStore?.dropAgent(agent.id);
     feedback.delete(agent.id);
     predictionRuntime?.clearSession(agent.id);
