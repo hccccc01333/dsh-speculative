@@ -1,6 +1,6 @@
 # DSH Speculative 实施路线
 
-从 V1.2.0 起步，先解决「准备状态能否相信」，再解决「何时值得提示」，最后扩展到会话协作和长期学习。V1.2.1 已通过[发布验收](https://github.com/hccccc01333/dsh-speculative/blob/v1.2.1/research/release-evidence.json)。V1.3.1 已通过[发布验收](https://github.com/hccccc01333/dsh-speculative/blob/v1.3.1/research/release-evidence.json)。V1.4 已通过[发布验收](https://github.com/hccccc01333/dsh-speculative/blob/v1.4.0/research/release-evidence.json)，V1.5 已通过[发布验收](https://github.com/hccccc01333/dsh-speculative/blob/v1.5.0/research/release-evidence.json)。V1.6 已通过[发布验收](../research/release-evidence.json)。V1.7 及以后仍为计划。实际版本以 [package.json](../package.json) 和发布记录为准。
+从 V1.2.0 起步，先解决「准备状态能否相信」，再解决「何时值得提示」，最后扩展到会话协作和长期学习。V1.2.1 已通过[发布验收](https://github.com/hccccc01333/dsh-speculative/blob/v1.2.1/research/release-evidence.json)。V1.3.1 已通过[发布验收](https://github.com/hccccc01333/dsh-speculative/blob/v1.3.1/research/release-evidence.json)。V1.4 已通过[发布验收](https://github.com/hccccc01333/dsh-speculative/blob/v1.4.0/research/release-evidence.json)，V1.5 已通过[发布验收](https://github.com/hccccc01333/dsh-speculative/blob/v1.5.0/research/release-evidence.json)。V1.6 已通过[发布验收](https://github.com/hccccc01333/dsh-speculative/blob/v1.6.0/research/release-evidence.json)。V1.7 为开发版，V2.0 仍为计划。实际版本以 [package.json](../package.json) 和发布记录为准。
 
 [产品设计](FUTURE_UI.md) · [DSH 扩展点核查](DSH_EXTENSIONS.md) · [产品工程原则](../AGENTS.md)
 
@@ -109,13 +109,32 @@ node --permission --allow-fs-read=* --test --test-isolation=none test/v121-prepa
 
 识别范围限于本地规则和三种预设工具。明确要求来自 DSH 已接收的用户消息，未发送的草稿和模型输出不作为历史依据。关闭「从建议反馈中学习」后停用个人纠错和历史回答形式适配。切换开关或清除学习数据会清空这些记录。详情见[隐私说明](PRIVACY.md)。
 
-[认知辅助回归](../test/cognitive.test.mjs) · [客户端回归](../test/client.test.mjs) · [宿主集成回归](../test/v121-integration.test.mjs)。Windows 和 Ubuntu 上的 Node 22、24 均通过 271 项测试。隔离 DSH Web 验证覆盖约束取消、旧提示失效、窄屏改写、三种交互工具和文件变更后的回退。详见[实机验收记录](../research/product-release-evidence.json)和[发布检查](../research/release-evidence.json)。
+[认知辅助回归](../test/cognitive.test.mjs) · [客户端回归](../test/client.test.mjs) · [宿主集成回归](../test/v121-integration.test.mjs)。Windows 和 Ubuntu 上的 Node 22、24 均通过 271 项测试。隔离 DSH Web 验证覆盖约束取消、旧提示失效、窄屏改写、三种交互工具和文件变更后的回退。详见[实机验收记录](https://github.com/hccccc01333/dsh-speculative/blob/v1.6.0/research/product-release-evidence.json)和[发布检查](https://github.com/hccccc01333/dsh-speculative/blob/v1.6.0/research/release-evidence.json)。
 
-## 后续版本 · V1.7 至 V2.0
+## 第六阶段 · V1.7 未来记忆（1.7.0 开发版）
+
+在 DSH 右侧「未来画布」展开「未来记忆」。默认开启「从建议反馈中学习」，无需打开主动建议。下列操作都不会自动发送消息。
+
+| 能力 | 试用步骤与预期行为 |
+| --- | --- |
+| 个性化意图预测 | 连续两次先请助手解释概念，再要求出练习题。第三次解释完成后，画布会给出练习建议和次数，空闲预测优先排列匹配方向 |
+| 行为转移学习 | 最近 24 个操作中，同类操作后至少两次出现相同后续动作且占过半时才推荐。记录动作类别，判断依据为 DSH 的完成状态和实际工具结果 |
+| 预测式任务恢复 | 在回答期间停止生成，在收件箱找到未完成请求和本轮已成功的只读工具名。选择「恢复到草稿」会保留原请求并提醒核对材料。成功重试后自动移出 |
+| 工作流学习 | 至少两次出现相同的连续步骤后给出流程候选。两个样本不能共用同一轮，失败或无法识别的动作打断连续性 |
+| 工作流结晶 | 点击「起草工作流」，或在画布指令框输入「以后都按这个流程来」。也可以从最近连续完成的步骤起草。每行一步，允许 2 至 6 步，每步最多 100 字。检查后点击「仅本会话使用」 |
+| 自动生成 Skill | 在本会话流程下选择「生成 Skill」并确认预览。再确认下载才会得到 `SKILL.md`。审核后可自行放入项目 `.dsh/skills/dsh-workflow/SKILL.md`，通过 `/dsh-workflow` 手动调用。插件不自动安装或执行 |
+| 未来收件箱 | 点击方向的「稍后」暂存目标和方向。最多保留 8 项，可填入空闲草稿或移出。暂存不复制文件证据，不增加后台任务 |
+
+工作流草案只使用已识别步骤，不额外调用模型，不读取项目文件。会话记录按工作区隔离，30 分钟过期。出于隐私考虑，不收录超过 320 字或命中敏感信息规则的中断请求。规则匹配不能识别所有意图或敏感信息，保存前请人工核对。
+
+「跨会话保存」需单独确认。通过 DSH 的本地存储服务为当前工作区保留一份流程，最多 32 个工作区。新会话首轮完成后可在同一工作区重新取用。保存不会自动打开跨会话行为学习。宿主缺少存储服务时，仍可在本会话使用。关闭学习会隐藏已保存流程并重置本会话学习。清除学习记录会重置所有工作区的已存流程，不改变已下载的文件。
+
+[记忆和流程测试](../test/future-memory.test.mjs) · [客户端测试](../test/client.test.mjs) · [宿主集成测试](../test/v121-integration.test.mjs) · [隐私说明](PRIVACY.md)
+
+## 后续版本 · V2.0
 
 | 顺序 | 第一条可用流程 | 独立验收 |
 | --- | --- | --- |
-| V1.7 | 会话内识别重复顺序 → 恢复中断任务 → 展示可编辑工作流草案 | 只有成功行为参与正向学习。清除后不再引用旧偏好。跨会话保存、文件写入和生成 Skill 分别确认 |
 | V2.0 | 连续完成普通输入、异步准备、分支调整、正式调用、回放和清除 | 使用隔离的真实 DSH 验证安装、启停、卸载、资源上限、错误回退、费用与隐私。关闭插件后原生工作流不受影响 |
 
 每版单独验证并记录可用、受宿主限制和未实现的范围。效果证据优先选择实际可复用结果、错误回退、前台等待、额外开销和用户打扰情况。没有真实观测时保留未知值。论文复现与大规模付费对照不作为产品发布条件。

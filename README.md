@@ -99,6 +99,12 @@ dsh plugin --profile my-profile remove '@local/dsh-speculative'
 
 Uninstalling does not automatically delete optional `.state` data files; remove them manually if desired. See [FAQ](docs/FAQ.md) for troubleshooting.
 
+## 1.7.0 · Future Memory (in development)
+
+Open **Future Canvas → Future Memory**. After two rounds of “Explain this concept” followed by “Give me an exercise”, the next completed explanation can suggest another exercise. Choose **Later** to keep a direction in the inbox. Interrupted requests can be restored to an empty draft.
+
+Review a repeated workflow or type “draft workflow” in the canvas command field. Keep the edited steps in this session, or separately confirm a workspace save. Generating a Skill preview and downloading `SKILL.md` each require confirmation. The plugin never installs or runs the Skill. [Usage and limits](docs/ROADMAP.md) · [Privacy](docs/PRIVACY.md)
+
 ## 1.6.0 · Cognitive Augmentation
 
 Enable **Completions and next-step hints** to see one suggestion with a reason. For example, send “Use first-person narration in this story”, then type “Continue this story”. Edit, use or dismiss the reminder. Only you send the draft. Hints are off by default.
@@ -181,7 +187,7 @@ All optional. Full list and defaults live in `readConfig` in [`index.js`](index.
 - The plugin performs read-only operations only. It never writes project files, never runs shell commands and never sends messages on its own.
 - Intent memory stays in session memory by default, expires after 30 minutes and clears when the session is disposed or the plugin is disabled. It does not store hidden model reasoning, file contents or full tool results.
 - Draft text is temporary until confirmed submission. EvidencePool stores references plus bounded structural metadata (headings/symbols/schema), never raw file contents.
-- Dashboard → **Clear learned preferences** or `POST /api/speculative/privacy/clear` clears local preference counters and current predictions.
+- Dashboard → **Clear learned preferences** or `POST /api/speculative/privacy/clear` clears local preferences, predictions, inboxes and explicitly saved workflows.
 - Audit entries carry hashed targets only; diagnostics export recursively redacts sensitive fields.
 - New installations default to audit logging off. Dashboard settings stay in memory without `auditFile`. Existing configurations that specify a log file continue logging. Older records may contain plain paths. SQLite prediction history also requires explicit `persistentLearning=true`.
 - No external model provider is bundled; A4 model-assisted prediction is unavailable by default.
@@ -202,7 +208,7 @@ Read the full [Privacy Notice](docs/PRIVACY.md).
 - Range tiers use fixed size/hint thresholds today; they are not yet adapted from historical hit rate or resource pressure.
 - Multi-segment reuse only joins verified cached pieces. A missing gap falls back to native, whose result is then cached; there is no separate background gap-fetch before fallback.
 - Completions use an adjacent action. Native inline decoration and Tab arbitration remain unverified in DSH.
-- Personalized feedback is local; cross-session persistent learning stays off by default and is not fully built out.
+- Personalized feedback is session-local. Only explicitly saved workflow steps carry over to another session in the same workspace.
 - Dashboard overview counters are cumulative/session-scoped, not reset by calendar day.
 - Canvas commands and replay use local text matching. Scenario previews cover a limited set of assumptions. If you disable the plugin with a canvas tab open, DSH may keep the tab and show an unavailable-view notice.
 - A 300-scenario live paired study is optional performance research and is not a release blocker.

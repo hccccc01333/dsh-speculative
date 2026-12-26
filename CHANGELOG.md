@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.7.0 — Future Memory (unreleased)
+
+- Learn next actions and repeated workflows from successful turns within a session. Show the evidence for a suggestion and avoid counting interrupted work as a success.
+- Park directions in the Future Canvas inbox, resume interrupted tasks in an editable draft and recheck the editor before insertion.
+- Review workflows, explicitly save one for a workspace or separately preview and export a manual DSH Skill. Clearing learning resets saved workflows and session history.
+
 ## 1.6.0 — Cognitive Augmentation (2026-12-26)
 
 - Offer one optional, editable check for missing requirements, relevant capabilities, task steps, conflicting instructions or a more useful explanation.

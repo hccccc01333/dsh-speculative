@@ -41,6 +41,7 @@ function harness(t, config = {}) {
   apply({
     tools,
     get(name) {
+      if (name === 'storageDomain') return h.storage;
       if (name === 'workingDirectory') return h.mounted ? { ensure: async () => h.cwd } : undefined;
       if (name === 'agents') return h.mounted ? { get: () => agent } : undefined;
       if (name === 'fs') return {
@@ -60,7 +61,8 @@ function harness(t, config = {}) {
   }, { sequenceEnabled: false, ...config });
   // In the real web profile the host installs workingDirectory after apply().
   h.mounted = true;
-  h.emit = (name, payload) => handlers.get(name)?.forEach(fn => fn(payload));
+  h.emit = (name, ...args) => handlers.get(name)?.forEach(fn => fn(...args));
+  h.end = (turn, kind = 'completed') => h.emit('session/event', agent, { type: 'turn/end', data: { turn, reason: { kind } } });
   h.fetch = async (name, payload, query = '') => {
     const route = routes.get('/api/speculative/' + name);
     const request = new Request('http://localhost' + route.path + '?sessionId=s%3A1' + query,
@@ -73,6 +75,7 @@ function harness(t, config = {}) {
     h.emit('agent/inbox/claimed', { agent, message: { id: 'user-1', role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text }] }, turn: 1 });
     await h.fetch('draft', { ...submit, text: '', revision: 2 });
     h.emit('agent/status', { agent, status: 'running' });
+    h.end(1);
     h.emit('agent/status', { agent, status: 'idle' });
     t.mock.timers.tick(1501);
     await until(async () => (await h.fetch('next-intents')).predictions.length);
@@ -303,6 +306,9 @@ test('sending, rejected messages and synthetic messages cannot confirm a draft o
   assert.equal(before.feedback.submitted, 0);
   claim(message);
   claim(message);
+  assert.equal((await h.fetch('stats')).nextIntent.learning.accepted, 0);
+  h.end(2);
+  await setImmediate();
   const after = (await h.fetch('stats')).nextIntent;
   assert.equal(after.learning.confirmedSubmissions, 2);
   assert.equal(after.feedback.submitted, 1);
@@ -431,7 +437,10 @@ test('canvas replay only advances on confirmed messages and reports actual learn
   await h.fetch('draft', { sessionId: 's:1', instanceId: 'tab', phase: 'plain', revision: 3, text });
   assert.deepEqual((await h.fetch('canvas')).replay, []);
   const message = { role: 'user', id: 'next', source: { kind: 'user' }, content: [{ type: 'text', text }] };
-  for (let i = 0; i < 2; i++) h.emit('agent/inbox/claimed', { agent: { id: 's:1' }, message });
+  for (let i = 0; i < 2; i++) h.emit('agent/inbox/claimed', { agent: { id: 's:1' }, message, turn: 2 });
+  assert.equal((await h.fetch('canvas')).replay[0].suggestions[0].learned, false);
+  h.end(2);
+  await setImmediate();
   const next = await h.fetch('canvas');
   assert.equal(next.replay.length, 1);
   assert.equal(next.replay[0].actual, text);
@@ -496,7 +505,9 @@ test('canvas replay and feedback ignore the previous goal copied into an adopted
   assert.ok(initial.goal.includes(initial.branches[0].label));
   const text = initial.goal + '\n' + initial.branches[2].label;
   h.emit('agent/inbox/claimed', { agent: { id: 's:1' },
-    message: { id: 'adopted', role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text }] } });
+    turn: 2, message: { id: 'adopted', role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text }] } });
+  h.end(2);
+  await setImmediate();
   const [entry] = (await h.fetch('canvas')).replay;
   assert.equal(entry.actual, text);
   assert.deepEqual(entry.suggestions.map(s => s.outcome), ['unused', 'unused', 'hit']);
@@ -599,3 +610,106 @@ for (const nextIntentMode of ['off', 'shadow']) {
     assert.equal(await reply({ token: 'stale' }, 'verify'), false);
   });
 }
+
+function memoryTurns(h) {
+  let turn = 0;
+  return async (text, kind = 'completed') => {
+    h.emit('agent/inbox/claimed', { agent: { id: 's:1' }, turn: ++turn,
+      message: { id: 'm' + turn, role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text }] } });
+    h.end(turn, kind);
+    await setImmediate();
+    return h.fetch('canvas');
+  };
+}
+
+test('only real completed turns train transitions and influence idle prediction order', async t => {
+  const h = harness(t);
+  const submit = memoryTurns(h);
+  const pair = ['请解释递归原理', '出一道练习题'];
+  for (const text of [...pair, ...pair]) await submit(text);
+  const view = await submit(pair[0]);
+  assert.equal(view.memory.pattern.count, 2);
+  assert.equal(view.memory.next.id, 'exercise');
+  h.emit('agent/status', { agent: { id: 's:1' }, status: 'running' });
+  h.emit('agent/status', { agent: { id: 's:1' }, status: 'idle' });
+  t.mock.timers.tick(1501);
+  await until(async () => (await h.fetch('next-intents')).predictions.length);
+  const [next] = (await h.fetch('next-intents')).predictions;
+  assert.equal(next.type, 'exercise');
+  assert.ok(next.source.includes('session-transition'));
+  assert.equal(h.calls.length, 0);
+  const request = await submit('以后都按这个流程来');
+  assert.equal(request.memory.requested, true);
+  assert.equal(request.memory.pattern.count, 2);
+  assert.equal(request.memory.workflow, undefined);
+  assert.equal(request.memory.saved, undefined);
+  const aborted = await submit('分析上次的报告', 'aborted');
+  assert.equal(aborted.memory.inbox[0].kind, 'resume');
+  assert.equal(aborted.memory.next, undefined);
+  const resumed = await submit('继续上次的任务\n分析上次的报告');
+  assert.equal(resumed.memory.inbox.length, 0);
+  h.cwd = path.dirname(process.cwd());
+  assert.equal((await h.fetch('canvas')).memory, undefined);
+});
+
+test('aborted adoption never increments positive preference or marks the replay learned', async t => {
+  const h = harness(t);
+  await h.idle(); await h.done();
+  const first = await h.fetch('canvas');
+  h.emit('agent/inbox/claimed', { agent: { id: 's:1' }, turn: 2, message: {
+    id: 'user-2', role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: first.branches[0].label }] } });
+  h.end(1); h.end(2, 'aborted'); h.end(2);
+  await setImmediate();
+  const view = await h.fetch('canvas');
+  assert.equal(view.replay[0].suggestions[0].learned, false);
+  assert.equal((await h.fetch('stats')).nextIntent.learning.accepted, 0);
+  assert.equal(view.memory.inbox.length, 1);
+});
+
+test('workflow editing, cross-session save and privacy clear have separate effects and stale guards', async t => {
+  const h = harness(t);
+  let saved = {}, writes = 0;
+  h.storage = { open: async () => ({ global: { get: () => saved, set: async next => { saved = next; writes++; } }, close() {} }) };
+  const submit = memoryTurns(h);
+  await submit('请总结这篇文章');
+  const current = await submit('整理成对比表格');
+  const command = (view, action, fields) => h.fetch('canvas', { revision: view.revision,
+    memory: { token: view.memory.token, action, ...fields } });
+  const kept = await command(current, 'keep', { id: current.branches[0].id });
+  assert.equal(kept.memory.inbox.length, 1);
+  assert.equal((await command(current, 'keep', { id: current.branches[0].id })).result, 'stale');
+  const steps = ['Unique PRIVATE_STEP', 'Check the evidence'];
+  const edited = await command(kept, 'workflow', { steps });
+  assert.deepEqual(edited.memory.workflow, steps);
+  assert.equal(writes, 0);
+  assert.equal((await command(edited, 'save')).result, 'stale');
+  assert.equal((await command(current, 'save', { confirm: true })).result, 'stale');
+  assert.equal(writes, 0);
+  const confirmed = await command(edited, 'save', { confirm: true, steps: ['forged','payload'] });
+  assert.equal(writes, 1);
+  assert.deepEqual(confirmed.memory.saved, steps);
+  for (const api of ['stats', 'diagnostics']) assert.ok(!JSON.stringify(await h.fetch(api)).includes('PRIVATE_STEP'));
+  await h.fetch('settings', { localLearning: false });
+  assert.equal((await h.fetch('canvas')).memory, undefined);
+  await h.fetch('settings', { localLearning: true });
+  const fresh = await submit('请解释算法原理');
+  assert.deepEqual(fresh.memory.saved, steps);
+  assert.equal(fresh.memory.workflow, undefined);
+  assert.deepEqual(fresh.memory.inbox, []);
+  assert.equal((await h.fetch('privacy/clear', {})).cleared, true);
+  assert.deepEqual(saved, {});
+  await command(edited, 'save', { confirm: true });
+  assert.deepEqual(saved, {});
+  assert.equal((await submit('总结这篇文章')).memory.saved, undefined);
+});
+
+test('local learning, off and shadow modes suppress workflow capture', async t => {
+  for (const mode of ['off','shadow','local']) {
+    await t.test(mode, async sub => {
+      const h = harness(sub, { nextIntentMode: mode });
+      if (mode === 'local') await h.fetch('settings', { localLearning: false });
+      const submit = memoryTurns(h);
+      assert.equal((await submit('分析上次的报告','aborted')).memory, undefined);
+    });
+  }
+});

@@ -198,7 +198,7 @@ function composer(t, { enabled = true, placeholder = true } = {}) {
       fixture.canvasRequests.push({ sessionId, payload, signal: options.signal });
       if (fixture.delayCanvas) await fixture.delayCanvas.promise;
       const base = { status: 'ready', tasks: ['shared'], sources: [], conflicts: [], pull: 'shared' };
-      result = { sessionId, revision: fixture.canvasRevision ?? 'v1', turn: 1, goal: fixture.labGoal || 'Goal', replay: [], questions: [], materials: [],
+      result = { sessionId, memory: fixture.memory, revision: fixture.canvasRevision ?? 'v1', turn: 1, goal: fixture.labGoal || 'Goal', replay: [], questions: [], materials: [],
         branches: [{ ...base, id: 'a', label: 'Compare options', value: 'positive' },
           { ...base, id: 'b', label: 'Pick one', value: 'unknown' }] };
     }
@@ -244,6 +244,18 @@ function composer(t, { enabled = true, placeholder = true } = {}) {
       if (!dirty) return root;
     }
     assert.fail('canvas render loop');
+  };
+  fixture.memoryPanel = async values => {
+    fixture.memory = { token: 'current', inbox: [], ...values };
+    const panel = await fixture.panel(true);
+    const widget = panel.children.find(n => n?.props?.memory);
+    assert.ok(widget);
+    const componentHooks = [];
+    return () => {
+      hooks = componentHooks;
+      cursor = 0;
+      try { return widget.type(widget.props); } finally { hooks = dockHooks; }
+    };
   };
   fixture.lab = async goal => {
     await fixture.panel(false);
@@ -988,4 +1000,79 @@ test('chart preserves grouped thousands and never invents observations from ambi
   assert.equal(await c.lab('比较：1,200,300'), undefined);
   const plain = await c.lab('比较：1, 200, 300');
   assert.deepEqual(elements(plain(), 'input').map(i => i.props.value), ['1', '200', '300']);
+});
+
+function memoryButton(render, label) {
+  const button = elements(render(), 'button').find(b => b.children[0] === label);
+  assert.ok(button, label);
+  return button.props;
+}
+
+test('memory starts an editable workflow without saving, submitting or creating a Skill', async t => {
+  const c = composer(t, { enabled: false });
+  await c.render();
+  const render = await c.memoryPanel({ recent: ['Read', 'Summarize'], requested: true });
+  const field = elements(render(), 'textarea')[0];
+  assert.equal(field.props.value, 'Read\nSummarize');
+  field.props.onChange({ target: { value: 'Read' } });
+  assert.equal(memoryButton(render, 'Keep in session').disabled, true);
+  field.props.onChange({ target: { value: 'Read\n  Compare  \nVerify' } });
+  await memoryButton(render, 'Keep in session').onClick();
+  assert.deepEqual(c.canvasRequests.at(-1).payload.memory,
+    { token: 'current', action: 'workflow', steps: ['Read', 'Compare', 'Verify'] });
+  assert.equal(c.insertions.length, 0);
+  assert.equal(elements(render(), 'pre').length, 0);
+});
+
+test('saving across sessions needs its own confirmation and cannot implicitly create a Skill', async t => {
+  const c = composer(t);
+  await c.render();
+  const render = await c.memoryPanel({ workflow: ['Read','Compare'], available: true, savedRevision: 'prior' });
+  const count = c.canvasRequests.length;
+  memoryButton(render, 'Save across sessions').onClick();
+  assert.equal(c.canvasRequests.length, count);
+  assert.equal(elements(render(), 'pre').length, 0);
+  await memoryButton(render, 'Confirm workspace save').onClick();
+  assert.deepEqual(c.canvasRequests.at(-1).payload.memory,
+    { token: 'current', action: 'save', confirm: true, savedRevision: 'prior' });
+  assert.equal(c.insertions.length, 0);
+});
+
+test('Skill preview requires confirmation, denies automatic invocation and cannot outlive clear', async t => {
+  const c = composer(t);
+  await c.render();
+  const render = await c.memoryPanel({ workflow: ['Read','Compare'] });
+  memoryButton(render, 'Generate Skill').onClick();
+  assert.equal(elements(render(), 'pre').length, 0);
+  await memoryButton(render, 'Confirm preview').onClick();
+  const markdown = elements(render(), 'pre')[0].children[0];
+  assert.match(markdown, /^---\nname: dsh-workflow\n/);
+  assert.match(markdown, /disable-model-invocation: true/);
+  assert.match(markdown, /1\. Read\n2\. Compare/);
+  assert.equal(c.canvasRequests.filter(r => r.payload).length, 0);
+  const create = t.mock.method(URL, 'createObjectURL', () => 'unused');
+  c.memory = undefined;
+  await memoryButton(render, 'Confirm SKILL.md download').onClick();
+  assert.equal(create.mock.callCount(), 0);
+  assert.equal(c.insertions.length, 0);
+});
+
+test('resume validates the live inbox and never overwrites typed text or submits', async t => {
+  const c = composer(t, { enabled: false });
+  await c.render();
+  const item = { id: 'interrupted', text: 'Check notes', tools: ['read'], kind: 'resume' };
+  const render = await c.memoryPanel({ inbox: [item] });
+  const resume = () => memoryButton(render, 'Resume in draft').onClick();
+  c.delayCanvas = Promise.withResolvers();
+  const pending = resume();
+  await c.type('keep my text');
+  c.delayCanvas.resolve();
+  await pending;
+  assert.equal(c.input.draft, 'keep my text');
+  assert.equal(c.insertions.length, 0);
+  await c.type('');
+  await resume();
+  assert.match(c.input.draft, /Recheck current materials.*\nCheck notes/);
+  assert.equal(c.insertions.length, 1);
+  assert.equal(c.events.length, 0);
 });

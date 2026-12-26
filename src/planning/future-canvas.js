@@ -100,6 +100,7 @@ export class FutureCanvas {
     if (state && Date.now() >= state.expires) { this.clear(id); return; }
     return state;
   }
+  generation(id) { return this.#get(id)?.turn; }
   token(id) { return this.#get(id)?.revision; }
   workspace(id) { return this.#get(id)?.workspace; }
 
@@ -140,6 +141,12 @@ export class FutureCanvas {
     this.#sessions.set(id, { goal, questions: snapshot.unresolvedQuestions.slice(-3), branches, replay,
       intents: new Map(), detached: new Map(), turn: this.#sequence, workspace: old?.workspace, revision: randomUUID(), expires: Date.now() + TTL, folded: false });
     if (this.#sessions.size > this.#limit) this.clear(this.#sessions.keys().next().value);
+  }
+
+  markLearned(id, turn) {
+    const state = this.#get(id);
+    const hit = state?.replay[0]?.suggestions.find(item => item.outcome === 'hit');
+    if (hit && state.turn === turn) hit.learned = true;
   }
 
   // Resolve by semantic type on each idle replan. Intent and task ids are

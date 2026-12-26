@@ -16,6 +16,14 @@ DSH Speculative is a local read-only plugin. It does not have its own network se
 - Formal tool names, call ids, success/failure flags, timing and cache-hit attribution.
 - Small local intent-memory fields for the current session: goal, topic, entities, constraints, corrections, pending/completed task labels, evidence references and predicted intents.
 
+## Future Memory
+
+- The optional learning setting controls the Future Memory panel. Positive feedback requires a real claimed message and a completed DSH turn without an observed failed tool. Predictions use up to 24 recent action labels in the same session and workspace. A completed turn does not guarantee that the answer is correct.
+- The local inbox holds up to eight parked directions or interrupted requests, including short user text and names of completed read-only tools. The plugin skips long and potentially sensitive requests using local rules. Review the text before reuse. Saving a workflow never saves the inbox or transition history.
+- A separate **Confirm workspace save** stores the reviewed steps under a digest of the workspace path in DSH's local `speculative_workflows` storage domain. One workflow per workspace is supported, up to 32 workspaces. This storage is independent of the audit log and SQLite history. Avoid entering secrets. Closing a session or disabling learning leaves these explicitly saved workflows in storage.
+- **Clear learned preferences** resets all saved workflows in this DSH storage domain, session memory, predictions and inboxes. Clear before uninstalling if you want to remove saved steps. A failed storage clear is reported. Review or remove any exported files separately.
+- A Skill preview is generated locally. Only a separate download action exports `SKILL.md` to the browser's download location. The generated Skill requests manual invocation. The plugin does not install it, modify project files or grant the Skill permissions.
+
 ## Defaults
 
 - Intent memory is in-memory per session and expires after 30 minutes; it is cleared when the session is disposed or the plugin is disabled.

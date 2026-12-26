@@ -153,7 +153,7 @@ export class IntentMemoryStore {
   #maxCandidates: number;
   #states = new Map<string, IntentMemory>();
   #drafts = new Map<string, { text: string; updatedAt: number }>();
-  #preferences = new Map<string, { accepted: number; rejected: number }>();
+  #preferences = new Map<string, Map<string, { accepted: number; rejected: number }>>();
   #sequence = 0;
   #counters = { updates: 0, predictions: 0, topicSwitches: 0, corrections: 0, accepted: 0, rejected: 0, expirations: 0, draftUpdates: 0, confirmedSubmissions: 0, cancelledDrafts: 0 };
 
@@ -184,11 +184,11 @@ export class IntentMemoryStore {
     if (typeof sessionId !== 'string' || sessionId.length === 0) return null;
     let memory = this.#states.get(sessionId) ?? null;
     if (memory && this.#now() - memory.updatedAt > this.#ttlMs) {
-      this.#states.delete(sessionId); this.#counters.expirations += 1; memory = null;
+      this.clear(sessionId); this.#counters.expirations += 1; memory = null;
     }
     if (!memory && create) {
       memory = this.#create(sessionId);
-      if (this.#states.size >= this.#maxSessions) { const oldest = this.#states.keys().next().value; if (typeof oldest === 'string') this.#states.delete(oldest); }
+      if (this.#states.size >= this.#maxSessions) { const oldest = this.#states.keys().next().value; if (typeof oldest === 'string') this.clear(oldest); }
       this.#states.set(sessionId, memory);
     }
     if (memory) { this.#states.delete(sessionId); this.#states.set(sessionId, memory); }
@@ -294,7 +294,7 @@ export class IntentMemoryStore {
       if (memory.recentCorrections.length > 0) { sources.push('user-correction'); confidence += 0.07; if (/复杂|简化|简单/.test(memory.recentCorrections.join(' ')) && /fix|plan|implementation|propose/i.test(template.type)) confidence += 0.05; }
       if (template.type === 'inspect-tests' && recentTools.some((t) => ['read', 'grep', 'glob', 'pwsh'].includes(t))) { sources.push('recent-action'); confidence += 0.05; }
       if (recentTools.some((t) => t === 'read')) { sources.push('recent-action'); confidence += 0.02; }
-      const pref = this.#preferences.get(`${memory.currentTopic}:${template.type}`);
+      const pref = this.#preferences.get(sessionId)?.get(`${memory.currentTopic}:${template.type}`);
       if (pref) { if (pref.accepted > 0) confidence += Math.min(0.08, 0.03 * pref.accepted); if (pref.rejected > 0) confidence -= Math.min(0.25, 0.1 * pref.rejected); }
       confidence = Math.max(0.05, Math.min(0.95, confidence));
       const candidate: PredictedIntent = {
@@ -317,11 +317,25 @@ export class IntentMemoryStore {
     if (!memory) return false;
     const intent = memory.predictedIntents.find((item) => item.id === intentId);
     if (!intent) return false;
-    const key = `${memory.currentTopic}:${intent.type}`;
-    const pref = this.#preferences.get(key) ?? { accepted: 0, rejected: 0 };
+    return this.#record(sessionId, memory.currentTopic + ':' + intent.type, outcome);
+  }
+
+  // Capture the old prediction before the new submission changes the topic.
+  pendingAcceptance(sessionId: string, intentId: string): (() => boolean) | undefined {
+    const memory = this.#live(sessionId, false);
+    const intent = memory?.predictedIntents.find(item => item.id === intentId);
+    if (!memory || !intent) return;
+    const key = memory.currentTopic + ':' + intent.type;
+    return () => this.#live(sessionId, false) === memory && this.#record(sessionId, key, 'accepted');
+  }
+
+  #record(sessionId: string, key: string, outcome: 'accepted' | 'rejected'): boolean {
+    const preferences = this.#preferences.get(sessionId) ?? new Map();
+    this.#preferences.set(sessionId, preferences);
+    const pref = preferences.get(key) ?? { accepted: 0, rejected: 0 };
     if (outcome === 'accepted') { pref.accepted += 1; this.#counters.accepted += 1; }
     else { pref.rejected += 1; this.#counters.rejected += 1; }
-    this.#preferences.set(key, pref);
+    preferences.set(key, pref);
     return true;
   }
 
@@ -331,9 +345,17 @@ export class IntentMemoryStore {
     return { ...memory, completedTasks: [...memory.completedTasks], pendingTasks: [...memory.pendingTasks], unresolvedQuestions: [...memory.unresolvedQuestions], mentionedEntities: [...memory.mentionedEntities], userConstraints: [...memory.userConstraints], recentCorrections: [...memory.recentCorrections], evidenceRefs: [...memory.evidenceRefs], predictedIntents: memory.predictedIntents.map((x) => ({ ...x, source: [...x.source], requiredEvidence: [...x.requiredEvidence], possibleTools: [...x.possibleTools] })) };
   }
 
-  clear(sessionId: string): void { this.#states.delete(sessionId); this.#drafts.delete(sessionId); }
+  clear(sessionId: string): void { this.#preferences.delete(sessionId); this.#states.delete(sessionId); this.#drafts.delete(sessionId); }
   clearAll(): void { this.#states.clear(); this.#drafts.clear(); this.#preferences.clear(); }
   clearLearning(): void { this.#preferences.clear(); }
-  learnedPreferences(): Readonly<Record<string, { accepted: number; rejected: number }>> { return Object.fromEntries([...this.#preferences].map(([k, v]) => [k, { ...v }])); }
-  stats() { return { ...this.#counters, sessions: this.#states.size, drafts: this.#drafts.size, learnedKeys: this.#preferences.size }; }
+  learnedPreferences(): Readonly<Record<string, { accepted: number; rejected: number }>> {
+    const totals: Record<string, { accepted: number; rejected: number }> = {};
+    for (const prefs of this.#preferences.values()) for (const [key, value] of prefs) {
+      const t = totals[key] ??= { accepted: 0, rejected: 0 };
+      t.accepted += value.accepted;
+      t.rejected += value.rejected;
+    }
+    return totals;
+  }
+  stats() { return { ...this.#counters, sessions: this.#states.size, drafts: this.#drafts.size, learnedKeys: Object.keys(this.learnedPreferences()).length }; }
 }

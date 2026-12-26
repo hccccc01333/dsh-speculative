@@ -560,6 +560,7 @@ window.__ModuleLoader__.load({
       '.dsh-future .path:after{content:"";width:7px;height:7px;position:absolute;top:20px;left:-4px;border-radius:50%;background:currentColor}.dsh-future .pull:after{background:var(--ink);box-shadow:0 0 0 4px var(--wash)}',
       '.dsh-future .pick{display:flex;text-align:left;gap:7px;padding:6px 8px;width:100%;border-color:transparent;font-weight:500;font-size:13px;overflow-wrap:anywhere}.dsh-future .pick b,.dsh-future .accent{color:var(--ink)}',
       '.dsh-future .info{margin:5px 0 8px 8px}.dsh-future .actions{margin-left:8px}.dsh-future details,.dsh-future .block{border-top:1px solid var(--line);padding:12px 0}.dsh-future summary{cursor:pointer;font-weight:500}',
+      '.dsh-future .memory{margin-top:10px;overflow-wrap:anywhere}.dsh-future .memo{border-left:2px solid var(--ink);padding-left:10px;white-space:pre-wrap}.dsh-future .memory ol{padding-left:23px;margin:6px 0}.dsh-future .memory textarea,.dsh-future .memory pre{box-sizing:border-box;display:block;width:100%;font:inherit;line-height:1.5;padding:8px;border:1px solid var(--line);color:inherit;background:var(--wash);white-space:pre-wrap;overflow-wrap:anywhere;resize:vertical;margin:6px 0}',
       '.dsh-future .item{margin-top:9px}.dsh-future form{padding:10px 0}.dsh-future form input{flex:1 1 135px;padding:7px 8px}.dsh-future .warn{color:inherit;border-left:2px solid #bd8131;padding-left:7px}',
     ].join('');
 
@@ -707,12 +708,106 @@ window.__ModuleLoader__.load({
         h('button', { type: 'button', onClick: () => update(spec.values) }, tr('还原参数', 'Reset values')));
     }
 
+    function skillText(steps) {
+      return [
+        '---', 'name: dsh-workflow', 'description: Run my reviewed workflow when I explicitly request it.',
+        'disable-model-invocation: true', 'user-invocable: true', '---', '',
+        tr('# 我的工作流', '# My workflow'), '',
+        tr('先确认本次目标、材料与权限。缺少输入时先询问。写入、联网或产生费用前分别征得同意。',
+          'Confirm the goal, materials and permissions. Ask for missing inputs and obtain consent before writes, network access or charges.'), '',
+        ...steps.map((step, i) => (i + 1) + '. ' + step), '',
+        tr('说明结果和仍待确认的事项。', 'Report the result and any unresolved questions.'), '',
+      ].join('\n');
+    }
+
+    function MemoryPanel({ memory: m, busy, send, verify, insert, requested }) {
+      const available = m.pattern?.steps || m.recent;
+      const started = (requested || m.requested) && available;
+      const [mode, setMode] = React.useState(started ? 'edit' : '');
+      const [draft, setDraft] = React.useState(started ? available.join('\n') : '');
+      const [preview, setPreview] = React.useState('');
+      const [error, setError] = React.useState('');
+      const button = (title, run, disabled = false) => h('button', { type: 'button', disabled: busy || disabled, onClick: run }, title);
+      const row = (...children) => h('div', { className: 'row item' }, ...children);
+      const edit = steps => { setDraft(steps.join('\n')); setMode('edit'); setPreview(''); setError(''); };
+      const steps = draft.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+      const invalid = steps.length < 2 || steps.length > 6 || steps.some(s => s.length > 100);
+      const cancel = button(tr('取消', 'Cancel'), () => setMode(''));
+      const use = steps => insert(steps.map((s, i) => (i + 1) + '. ' + s).join('\n'));
+      const same = m.workflow && JSON.stringify(m.workflow) === JSON.stringify(m.saved);
+      const flow = (title, list) => list && h('div', { className: 'item' },
+        h('strong', null, title),
+        h('ol', null, ...list.map((s, i) => h('li', { key: i }, s))),
+        row(button(tr('填入流程', 'Use workflow'), () => use(list)), button(tr('编辑', 'Edit'), () => edit(list))));
+      // An export is a user-initiated download. No project path or executable
+      // operation is accepted from the chat, workflow text or host API.
+      const download = () => verify(() => {
+        try {
+          const url = URL.createObjectURL(new Blob([preview], { type: 'text/markdown;charset=utf-8' }));
+          try {
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = 'SKILL.md';
+            link.click();
+          } finally { setTimeout(() => URL.revokeObjectURL(url), 10000); }
+          setMode('');
+        } catch { setError(tr('下载不可用，请复制预览内容。', 'Download unavailable. Copy the preview.')); }
+      });
+      return h('details', { className: 'memory', open: !!(started || m.pattern || m.next || m.workflow || m.inbox.length) },
+        h('summary', null, tr('未来记忆', 'Future Memory'),
+          h('small', null, ' · ', tr('收件箱 ', 'Inbox '), m.inbox.length,
+            m.pattern && tr(' · 发现重复流程', ' · Repeated workflow'), m.saved && tr(' · 已保存', ' · Saved'))),
+        m.next && h('div', { className: 'item' }, h('strong', { className: 'accent' }, tr('接下来可能要做', 'Likely next step')),
+          h('div', null, m.next.text),
+          row(h('small', null, tr('此前出现 ', 'Observed '), m.next.count, ' / ', m.next.total, tr(' 次', ' times after this action')),
+            button(tr('填入草稿', 'Use in draft'), () => insert(m.next.text)))),
+        h('div', { className: 'item' }, h('strong', null, tr('未来收件箱', 'Future inbox')),
+          !m.inbox.length && h('small', null, tr(' · 暂存方向和中断任务仅本会话可见。', ' · Parked ideas and interruptions stay in this session.'))),
+        ...m.inbox.map(item => h('div', { className: 'memo item', key: item.id },
+          h('small', null, item.kind === 'resume' ? tr('上次未完成 · 继续前重新核对材料', 'Interrupted · recheck materials first') : tr('稍后处理', 'For later'),
+            item.tools.length > 0 && ' · ' + item.tools.join(', ')),
+          h('div', null, item.text),
+          row(button(item.kind === 'resume' ? tr('恢复到草稿', 'Resume in draft') : tr('填入草稿', 'Use in draft'),
+            () => insert(item.kind === 'resume' ? tr('请重新核对当前材料，继续未完成的任务：', 'Recheck current materials and resume:') + '\n' + item.text : item.text)),
+          button(tr('移出收件箱', 'Dismiss'), () => send({ action: 'dismiss', id: item.id }))))),
+        h('div', { className: 'block item' }, h('strong', null, tr('工作流', 'Workflow')),
+          m.pattern && h('small', null, tr(' · 已重复 ', ' · Repeated '), m.pattern.count, tr(' 次', ' times')),
+          available ? h('div', { className: 'item' }, available.join(' → ')) :
+            h('small', null, tr(' · 连续完成两个可识别步骤后可起草。', ' · Complete two recognized steps to start a draft.')),
+          available && mode !== 'edit' && row(button(tr('起草工作流', 'Draft workflow'), () => edit(available))),
+          flow(same ? tr('已保存到工作区', 'Saved for workspace') : tr('本会话流程', 'Session workflow'), m.workflow),
+          !same && flow(tr('此工作区已保存', 'Saved for workspace'), m.saved),
+          h('small', null, tr('仅从已完成的步骤起草。不读取项目文件，不调用模型。使用时填入草稿。',
+            'Drafted from completed steps without reading project files or calling a model. Review before sending.')),
+          m.workflow && !mode && row(!same && button(tr('跨会话保存', 'Save across sessions'), () => setMode('save'), !m.available),
+            button(tr('生成 Skill', 'Generate Skill'), () => setMode('skill'))),
+          m.workflow && !m.available && h('small', null, tr('当前宿主不支持跨会话保存。', 'Workspace storage unavailable.')),
+          mode === 'edit' && h('div', { className: 'item' },
+            h('label', null, tr('每行一步，2 至 6 步，每步最多 100 字。请勿填写敏感信息。', '2–6 lines, up to 100 characters each. Omit sensitive data.'),
+              h('textarea', { rows: 5, value: draft, maxLength: 606, disabled: busy, onKeyDown: e => e.stopPropagation(), onChange: e => setDraft(e.target.value) })),
+            row(button(tr('仅本会话使用', 'Keep in session'), () => send({ action: 'workflow', steps }), invalid), cancel)),
+          mode === 'save' && h('div', { className: 'warn item' },
+            tr('将以上步骤存入 DSH 本地存储，替换此工作区的已存流程。清除学习记录可清空所有已存流程。',
+              'Replace the saved workflow for this workspace in local DSH storage. Clearing learning removes all saved workflows.'),
+            row(button(tr('确认跨会话保存', 'Confirm workspace save'), () => { setMode(''); send({ action: 'save', confirm: true, savedRevision: m.savedRevision }); }), cancel)),
+          mode === 'skill' && h('div', { className: 'item' },
+            tr('根据本会话流程在本地生成预览，不写文件。', 'Create a local preview from the session workflow. No file will be written.'),
+            row(button(tr('确认生成预览', 'Confirm preview'), () => verify(() => { setPreview(skillText(m.workflow)); setMode('export'); })), cancel)),
+          mode === 'export' && h('div', { className: 'item' },
+            h('pre', null, preview),
+            h('small', null, tr('保存到浏览器下载位置。检查后可手动放入项目 .dsh/skills/dsh-workflow/SKILL.md，仅手动调用。',
+              'Saves to browser downloads. After review, place in .dsh/skills/dsh-workflow/SKILL.md for manual use.')),
+            row(button(tr('确认下载 SKILL.md', 'Confirm SKILL.md download'), download), cancel)),
+          error && h('small', { role: 'alert' }, error)));
+    }
+
     function Canvas({ sessionId, cwd }) {
       const [data, setData] = React.useState(null);
       const [selection, select] = React.useState([]);
       const [text, setText] = React.useState('');
       const [notice, announce] = React.useState('');
       const [busy, setBusy] = React.useState(false);
+      const [flowRequest, setFlowRequest] = React.useState(0);
       const [magnet, setMagnet] = React.useState(false);
       const request = React.useRef(null);
       React.useEffect(() => {
@@ -733,20 +828,28 @@ window.__ModuleLoader__.load({
             if (disposed || controller !== current || result.sessionId !== sessionId) return;
             if (result.turn !== lastTurn) {
               lastTurn = result.turn;
+              setFlowRequest(0);
               select([]); setText(''); announce('');
             }
             setData(result);
             if (verifyInsert) return verifyInsert(result);
             if (result.result === 'ok') {
-              select([]); setText(''); announce(tr('画布已更新', 'Canvas updated'));
+              if (payload?.memory) setFlowRequest(0);
+              select([]); setText(''); announce(payload?.memory?.action === 'save' ? tr('已保存到当前工作区', 'Saved for this workspace') : tr('画布已更新', 'Canvas updated'));
             } else if (result.result) {
               const messages = {
                 clarify: ['请点选一个方向，合并时选两个。', 'Select one direction, or two to merge.'],
                 stale: ['方向已更新，请重新选择。', 'Directions changed. Select again.'],
+                unavailable: ['本地存储不可用，请重试。', 'Storage unavailable. Try again.'],
                 limit: ['本轮方向或锁定数量已达上限。', 'Branch or pin limit reached.'],
                 invalid: ['试试「保留」「取消」「合并」或「如果…」。', 'Try keep, cancel, merge or what if.'],
               };
-              announce(tr(...messages[result.result]));
+              const problem = payload?.memory && ({
+                invalid: ['请检查步骤长度、敏感内容或方向。', 'Check step length, sensitive content or direction.'],
+                stale: ['记忆已更新，请重新检查。', 'Memory changed. Check again.'],
+                limit: ['已达到工作区保存上限。', 'Workspace storage limit reached.'],
+              })[result.result] || messages[result.result];
+              announce(tr(...problem));
             }
           } catch {
             if (!disposed && controller === current) {
@@ -781,19 +884,28 @@ window.__ModuleLoader__.load({
       const live = branches.filter(b => !b.archived);
       if (magnet || data.folded) live.sort((a, b) => weight.indexOf(a.pull) - weight.indexOf(b.pull));
       const letter = id => String.fromCharCode(65 + branches.findIndex(b => b.id === id));
-      const insert = branch => {
+      const memory = data.memory;
+      const sendMemory = change => request.current?.({ revision: data.revision, memory: { token: memory.token, ...change } });
+      const verifyMemory = callback => request.current?.(null, fresh => {
+        if (fresh.revision !== data.revision || fresh.memory?.token !== memory.token ||
+            JSON.stringify(fresh.memory.saved) !== JSON.stringify(memory.saved)) {
+          return announce(tr('记忆已更新，请重新检查。', 'Memory changed. Check again.'));
+        }
+        return callback();
+      });
+      const insert = (branch, fromMemory) => {
         const slot = editors.get(sessionId)?.current;
         const blocked = () => announce(tr('请等待会话空闲并清空输入框，再填入。', 'Wait for an idle session and an empty composer.'));
         if (!slot?.canvasIdle || slot.cwd !== cwd || slot.composing.current) return blocked();
-        const prompt = [
+        const prompt = fromMemory || [
           branch.origin || data.goal, branch.sources.length ? branch.sources.map(name).join(' + ') : branch.label,
           branch.conflicts.length ? tr('请先确认服务器约束冲突。', 'Confirm conflicting server constraints first.') : '',
           data.folded ? tr('直接给我最终方案，保留必要确认与权限步骤。', 'Give the final plan, retaining necessary confirmations and permissions.') : '',
         ].filter(Boolean).join('\n');
         // A clear, a new turn or another tab's edit can precede the next poll.
         // Use the tab's cancellable GET and recapture the editor after it returns.
-        return request.current?.(null, fresh => {
-          if (fresh.revision !== data.revision || !fresh.branches.some(b => b.id === branch.id && !b.archived)) {
+        const applyDraft = fresh => {
+          if (branch && (fresh.revision !== data.revision || !fresh.branches.some(b => b.id === branch.id && !b.archived))) {
             return announce(tr('方向已更新，请重新选择。', 'Directions changed. Select again.'));
           }
           const live = editors.get(sessionId)?.current;
@@ -806,7 +918,8 @@ window.__ModuleLoader__.load({
             }
           } catch { /* A native input transition can invalidate the captured range. */ }
           blocked();
-        });
+        };
+        return branch ? request.current?.(null, applyDraft) : verifyMemory(applyDraft);
       };
       const node = b => h('div', { key: b.id, className: 'path' + (magnet && b.pull !== 'alternative' ? ' pull' : ''), role: 'listitem' },
         button(h(React.Fragment, null, h('b', null, letter(b.id)), b.label), () => {
@@ -826,7 +939,9 @@ window.__ModuleLoader__.load({
           button(b.locked ? tr('解锁', 'Unpin') : tr('保留', 'Keep'), () => action(b.locked ? 'unlock' : 'lock', [b.id])),
           button(tr('优先', 'First'), () => action('prioritize', [b.id])),
           button(tr('取消', 'Cancel'), () => action('cancel', [b.id])),
-          button(tr('填入草稿', 'Use in draft'), () => insert(b))));
+          button(tr('填入草稿', 'Use in draft'), () => insert(b)),
+          memory && button(tr('稍后', 'Later'), () => sendMemory({ action: 'keep', id: b.id }),
+            { title: tr('放入未来收件箱', 'Keep in future inbox') })));
       const archived = branches.filter(b => b.archived);
       const paths = data.folded ? live.slice(0, 1) : live;
       const material = r => h('div', { className: 'item', key: r.id },
@@ -840,6 +955,8 @@ window.__ModuleLoader__.load({
             button(tr('磁场', 'Magnet'), () => setMagnet(!magnet), { 'aria-pressed': magnet, title: tr('优先显示锁定、共享或相关方向', 'Bring pinned, shared and likely paths closer') }),
             button(data.folded ? tr('展开', 'Expand') : tr('最终方案', 'Final plan'), () => action(data.folded ? 'expand' : 'fold')))),
         h('div', { className: 'goal' }, data.goal),
+        memory && !data.folded && h(MemoryPanel, { key: memory.token + ':' + flowRequest, memory, busy, send: sendMemory,
+          requested: !!flowRequest, verify: verifyMemory, insert: prompt => insert(null, prompt) }),
         lab && !data.folded && h(InteractiveLab, { spec: lab, key: data.turn }),
         magnet && paths.length > 0 && magneticField(paths, letter, ids),
         data.folded ? h('small', null, tr('只显示首选方向。必要确认与权限请求仍保留。', 'Showing the first path. Confirmations and permission prompts stay visible.'))
@@ -847,6 +964,10 @@ window.__ModuleLoader__.load({
         h('div', { role: 'list' }, ...paths.map(node)),
         h('form', { onSubmit: e => {
           e.preventDefault();
+          if (memory && !busy && /^(?:以后都(?:按|按照|用)这个流程来?|以后都这样做|生成工作流|保存这个流程|draft workflow)[。!！]?$/i.test(text.trim())) {
+            setFlowRequest(n => n + 1); setText(''); announce(tr('请在未来记忆中检查流程。', 'Review the steps in Future Memory.'));
+            return;
+          }
           if (text.trim() && !busy) request.current?.({ text: text.trim(), ids, revision: data.revision });
         } },
           h('div', { className: 'row' },
@@ -1314,7 +1435,7 @@ window.__ModuleLoader__.load({
         try {
           fetch('/api/speculative/privacy/clear', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })
             .then((response) => response.json())
-            .then((result) => setStatus(result.cleared ? tr('已清除学习记录', 'Learned preferences cleared') : tr('没有可清除的记录', 'Nothing to clear')))
+            .then((result) => setStatus(result.cleared ? tr('已清除学习记录', 'Learned preferences cleared') : tr('工作流清除失败，请重试', 'Could not clear workflows. Retry.')))
             .catch(() => setStatus(tr('清除失败，请重试', 'Clear unavailable')));
         } catch {
           setStatus(tr('清除失败，请重试', 'Clear unavailable'));
@@ -1351,7 +1472,7 @@ window.__ModuleLoader__.load({
           h('input', { type: 'checkbox', checked: proactiveHints, onChange: e => setProactiveHints(e.target.checked) })),
         h('label', { className: 'spec-row' },
           h('span', null, tr('从建议反馈中学习', 'Learn from suggestions'),
-            h('small', null, tr('根据已发送的建议和主动关闭记录调整排序。', 'Rank suggestions using confirmed messages and dismissals.'))),
+            h('small', null, tr('根据成功完成的步骤和主动关闭记录调整排序，开启未来记忆。', 'Enable Future Memory and rank suggestions using completed steps and dismissals.'))),
           h('input', { type: 'checkbox', checked: localLearning, onChange: e => setLocalLearning(e.target.checked) })),
         h('div', { className: 'spec-row', style: { paddingTop: '14px', borderTop: '1px solid ' + COLORS.border } },
           tr('准备模式', 'Preparation mode'),
@@ -1369,6 +1490,7 @@ window.__ModuleLoader__.load({
           React.createElement('pre', { style: { margin: 0, padding: '10px', overflow: 'auto', fontSize: '11px' } }, json)),
         React.createElement('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' } },
           React.createElement('button', { type: 'button', onClick: save, disabled: saving, style: { padding: '8px 16px', borderRadius: '8px', border: 'none', background: '#4b58bd', color: '#fff', cursor: 'pointer', fontSize: '12px' } }, tr('保存设置', 'Save settings')),
+          h('small', null, tr('清除范围包括所有工作区已保存的流程，已下载的 Skill 文件不受影响。', 'Clearing also resets workflows saved for all workspaces. Downloaded Skill files are unaffected.')),
           React.createElement('button', { type: 'button', onClick: clearLearning, style: { padding: '7px 12px', borderRadius: '6px', border: `1px solid ${COLORS.border}`, background: COLORS.surface, color: COLORS.text, cursor: 'pointer', fontSize: '12px' } }, tr('清除学习记录', 'Clear learned preferences')),
           h('span', { role: 'status' }, status),
         ),

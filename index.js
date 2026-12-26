@@ -30,6 +30,8 @@ import { createIdlePreparer } from './src/interaction/idle-preparer.runtime.js';
 import { IntentMemoryStore } from './src/prediction/intent-memory.runtime.js';
 import { SessionPredictionStore } from './src/prediction/session-predictions.runtime.js';
 import { SuggestionFeedbackTracker } from './src/interaction/suggestion-feedback.runtime.js';
+import { FutureMemory } from './src/prediction/future-memory.js';
+import { WorkflowLibrary } from './src/prediction/workflow-library.js';
 import { CognitiveGuide } from './src/prediction/cognitive.js';
 import { FutureCanvas, matchesDirection } from './src/planning/future-canvas.js';
 import { IntentPreparationEngine } from './src/planning/intent-preparer.runtime.js';
@@ -173,6 +175,9 @@ export function apply(ctx, rawConfig) {
   const draftPreviewMemory = new IntentMemoryStore({ maxSessions: 16 });
   const sessionPredictions = new SessionPredictionStore({ maxSessions: config.maxDraftSessions });
   const suggestionFeedback = new SuggestionFeedbackTracker();
+  const future = new FutureMemory(config.maxDraftSessions);
+  const workflows = new WorkflowLibrary(() => getService('storageDomain'));
+  const memoryEnabled = () => dashboardSettings.localLearning && !['off', 'shadow'].includes(config.nextIntentMode);
   const guidance = new CognitiveGuide(config.maxDraftSessions);
   const canvas = new FutureCanvas(config.maxDraftSessions);
   const intentEngine = new IntentPreparationEngine({ maxSessions: config.maxDraftSessions, lookup: id => store.get(id) });
@@ -365,11 +370,11 @@ export function apply(ctx, rawConfig) {
     const previous = sessionPredictions.query(id);
     sessionPredictions.clear(id);
     const choice = canvas.choiceText(id, text);
-    let learnedId;
+    let accept;
     for (const item of canvas.ordered(id, previous?.predictions ?? [], true)) {
       if (!matchesDirection(choice, item.description)) continue;
       const hit = suggestionFeedback.naturalHit(id, item.id);
-      if (dashboardSettings.localLearning && hit.weight > 0 && intentMemory.feedback(id, item.id, 'accepted')) learnedId = item.id;
+      if (memoryEnabled() && hit.weight > 0) accept = intentMemory.pendingAcceptance(id, item.id);
       break;
     }
     if (text && !/^[/!]/.test(text)) {
@@ -379,12 +384,23 @@ export function apply(ctx, rawConfig) {
       if (text.length >= 4) intentMemory.confirmSubmission(id, text);
       if (config.nextIntentMode !== 'off' && (text.length >= 4 || canvas.token(id))) {
         const snapshot = intentMemory.snapshot(id);
-        if (snapshot) canvas.confirm(id, snapshot, intentMemory.predict(id), intentEngine.plans(id), learnedId, text);
+        if (snapshot) canvas.confirm(id, snapshot, intentMemory.predict(id), intentEngine.plans(id), undefined, text);
       }
+    }
+    if (memoryEnabled() && Number.isInteger(turn)) {
+      const scope = workingDirectory.ensure(agent, AbortSignal.timeout(config.prefetchTimeoutMs))
+        .then(cwd => sha256Text(path.resolve(cwd)));
+      const generation = canvas.generation(id);
+      future.begin(id, turn, scope, choice || text, () => {
+        if (accept?.()) canvas.markLearned(id, generation);
+      });
     }
     if (drafts?.get(id)?.text.trim() === text) {
       draftPreviewMemory.clear(id);
     }
+  });
+  ctx.on('session/event', (session, event) => {
+    if (event?.type === 'turn/end') future.finish(session?.id, event.data?.turn, event.data?.reason?.kind);
   });
   ctx.on('agent/status', (payload) => interactionLifecycle.onAgentStatus(payload));
   let predictionRuntime = null;
@@ -405,6 +421,7 @@ export function apply(ctx, rawConfig) {
         }
       },
       onToolFinished: (sessionId, toolName, ok, callId) => {
+        future.tool(sessionId, toolName, ok);
         planningRuntime?.toolFinished?.(sessionId, toolName, ok);
         predictionRuntime?.finishFormalCall?.(sessionId, callId, toolName, ok);
         try { intentMemory.observeTool(sessionId, toolName, ok); } catch { /* local memory best-effort */ }
@@ -679,6 +696,7 @@ export function apply(ctx, rawConfig) {
   });
 
   function clearPreparation(sessionId) {
+    future.clear(sessionId);
     clearGuidance(sessionId);
     canvas.clear(sessionId);
     idlePreparer?.clear(sessionId);
@@ -690,6 +708,8 @@ export function apply(ctx, rawConfig) {
     store.dropAgent(sessionId);
   }
   ctx.effect(() => () => {
+    future.clearAll();
+    void workflows.close().catch(() => {});
     clearGuidance();
     canvas.clearAll();
     intentEngine.clearAll();
@@ -1033,15 +1053,16 @@ export function apply(ctx, rawConfig) {
               const currentDraft = drafts?.get?.(sessionId);
               if (currentDraft && (currentDraft.phase !== 'plain' || (currentDraft.text ?? '').trim().length > 0)) return;
               const revision = interactionRevisions.get(sessionId)?.revision ?? 0;
-              const candidates = intentMemory.predict(sessionId);
+              let candidates = intentMemory.predict(sessionId);
               const snapshot = intentMemory.snapshot(sessionId);
               if (!snapshot || !candidates.length) return;
               const agent = agents?.get?.(sessionId);
               let workspace = '';
-              if (agent && snapshot.mentionedEntities.length) {
+              if (agent && (snapshot.mentionedEntities.length || future.scope(sessionId))) {
                 try {
                   const cwd = await workingDirectory.ensure(agent, signal);
-                  if (path.isAbsolute(cwd) && path.resolve(cwd) === await realpath(cwd)) workspace = path.resolve(cwd);
+                  if (memoryEnabled()) candidates = future.rank(sessionId, sha256Text(path.resolve(cwd)), candidates);
+                  if (snapshot.mentionedEntities.length && path.isAbsolute(cwd) && path.resolve(cwd) === await realpath(cwd)) workspace = path.resolve(cwd);
                 } catch { /* no trustworthy local workspace */ }
               }
               if (signal.aborted) return;
@@ -1781,6 +1802,11 @@ export function apply(ctx, rawConfig) {
                 dashboardSettings = sanitizeDashboardSettings({ ...dashboardSettings, ...payload });
                 if (before.proactiveHints !== dashboardSettings.proactiveHints ||
                     before.localLearning !== dashboardSettings.localLearning) clearGuidance();
+                if (before.localLearning !== dashboardSettings.localLearning) {
+                  future.clearAll();
+                  intentMemory.clearLearning();
+                  sessionPredictions.clearAll();
+                }
                 config.proactiveHints = dashboardSettings.proactiveHints;
                 applyRuntimeMode(dashboardSettings.mode);
                 dashboardSettingsPersisted = false;
@@ -1810,6 +1836,7 @@ export function apply(ctx, rawConfig) {
           methods: ['POST'],
           requestBody: 'buffered',
           fetch: async () => {
+            future.clearAll();
             clearGuidance();
             canvas.clearAll();
             intentMemory.clearAll();
@@ -1818,6 +1845,7 @@ export function apply(ctx, rawConfig) {
             intentEngine.clearAll();
             sessionPredictions.clearAll();
             suggestionFeedback.clearAll();
+            try { await workflows.clear(); } catch { return Response.json({ cleared: false }, { status: 503 }); }
             return new Response(JSON.stringify({ cleared: true, learning: intentMemory.stats() }), {
               status: 200,
               headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
@@ -1878,10 +1906,40 @@ export function apply(ctx, rawConfig) {
           if (request.signal?.aborted || revision !== canvas.token(id) || workspace !== canvas.workspace(id)) {
             return reply({ ...empty, result: 'stale' });
           }
-          const result = payload ? canvas.control(id, payload, intentEngine.plans(id),
+          let memory, result;
+          if (memoryEnabled() && future.scope(id)) {
+            const scope = future.scope(id);
+            try {
+              const cwd = await workingDirectory.ensure(agents.get(id), request.signal);
+              if (scope !== sha256Text(path.resolve(cwd))) return reply(empty);
+              const library = await workflows.read(scope);
+              const savedRevision = () => library.saved && sha256Text(JSON.stringify(library.saved));
+              const current = () => memoryEnabled() && !request.signal?.aborted && revision === canvas.token(id);
+              if (!current()) return reply({ ...empty, result: 'stale' });
+              const view = future.view(id, scope);
+              const command = payload?.memory;
+              if (command?.action === 'save') {
+                const valid = () => current() && view?.token === command.token &&
+                  !!view?.workflow && future.view(id, scope)?.token === command.token && command.confirm === true;
+                if (!valid() || command.savedRevision !== savedRevision()) return reply({ ...empty, result: 'stale' });
+                result = await workflows.save(scope, view.workflow, valid, library.saved);
+                if (!valid()) return reply({ ...empty, result: 'stale' });
+                if (result === 'ok') library.saved = view.workflow;
+              } else if (command) {
+                result = future.control(id, scope, command, canvas.view(id, intentEngine.plans(id)));
+              }
+              const latest = future.view(id, scope);
+              if (latest) memory = { ...latest, ...library, savedRevision: savedRevision() };
+            } catch {
+              if (payload?.memory) result = 'unavailable';
+            }
+          }
+          if (request.signal?.aborted || revision !== canvas.token(id)) return reply({ ...empty, result: 'stale' });
+          if (payload?.memory) result ??= 'stale';
+          else if (payload) result = canvas.control(id, payload, intentEngine.plans(id),
             (taskId, intentId) => intentEngine.requestCancel(id, taskId, intentId),
-            (taskId, intentId) => intentEngine.restoreShared(id, intentId, taskId)) : undefined;
-          return reply({ ...canvas.view(id, intentEngine.plans(id)), result });
+            (taskId, intentId) => intentEngine.restoreShared(id, intentId, taskId));
+          return reply({ ...canvas.view(id, intentEngine.plans(id)), memory, result });
         },
       }),
       'dsh-speculative:canvas-route',
