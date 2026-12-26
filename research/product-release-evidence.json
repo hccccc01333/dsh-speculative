@@ -3,7 +3,7 @@
   "kind": "product-release-evidence",
   "verifiedAt": "2026-12-26T06:46:02.9637109Z",
   "releaseVersion": "1.2.1",
-  "testedCommit": "f90082bb3f6cd6e3bde3b9f02719d79d5aad9815",
+  "testedCommit": "de68d16301b6f73590e6ed95c8ac177e828099ec",
   "scope": "Windows local acceptance and independent CI. DSH 0.3.0-rc.5 shipped web profile in an isolated DSH_HOME with its native read-only tools, headless Edge, a disposable fixture workspace and a deterministic loopback model endpoint.",
   "checks": {
     "install": true,
@@ -41,12 +41,12 @@
     "failed": 0,
     "skipped": 0,
     "localCleanup": "Temporary fixture cleanup calls were redirected to retention logs in the isolated test directory. Hosted runners executed all tests unmodified.",
-    "hostedRun": "https://github.com/hccccc01333/dsh-speculative/actions/runs/51911317781",
+    "hostedRun": "https://github.com/hccccc01333/dsh-speculative/actions/runs/51911916010",
     "notes": [
       "The lifecycle, UI and idle checks used the linked candidate. The final candidate was mounted via an isolated CLI patch pointing at the local plugin entry. The real composer, streamed read, direct committed hit and changed-file fallback were checked again with that code.",
       "One earlier local gate run reported 195 passed and two failed. The old wrapper discarded test names. Three consecutive reruns of that suite passed 197/197. The cause was not established. The revised gate reports failure locations and caps local workers at four. Hosted runs use the normal Node concurrency.",
       "Windows Node 22 failed the committed-read assertion in run 51910354917. A controlled interleaving reproduced a retained read staging for the previous draft. A new regression checks the latest draft owns the single read. A separate real-host repeat revealed redundant streamed reads replacing committed references. The end-to-end test now reproduces this sequence before the formal read.",
-      "An additional local run caught wiring.test.mjs sampling staging before file verification completed. Injected 70 ms stat and 85 ms digest delays reproduced the failure. After replacing fixed waits with completion checks, all nine wiring and prefetch cases passed with those delays. Only test files changed after the real-host retest."
+      "An additional local run caught wiring.test.mjs sampling staging before file verification completed. Injected 70 ms stat and 85 ms digest delays reproduced the failure. After replacing fixed waits with completion checks, all nine wiring and prefetch cases passed with those delays. Only tests, release documentation and evidence changed after the real-host retest."
     ]
   },
   "knownLimits": [
