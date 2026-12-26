@@ -1,10 +1,13 @@
 {
   "schemaVersion": 2,
   "kind": "product-release-evidence",
-  "verifiedAt": "2026-12-26T10:55:54.778Z",
-  "releaseVersion": "1.4.0",
-  "testedCommit": "37b4badeb8f062015198340bcbff42e992b4fa3c",
-  "scope": "Windows, Node 24.19.0, isolated DSH Web 0.3.0-rc.5 and headless Edge. The workspace contained synthetic fixtures only. Hosted CI exercised Windows and Ubuntu on Node 22 and 24.",
+  "verifiedAt": "2026-12-26T12:01:45.134Z",
+  "releaseVersion": "1.5.0",
+  "testedCommit": "dde37ab042e47aa57c0d0c08309957e45e6a2b08",
+  "runtimeTestedCommit": "dde37ab042e47aa57c0d0c08309957e45e6a2b08",
+  "lifecycleTestedCommit": "dde37ab042e47aa57c0d0c08309957e45e6a2b08",
+  "packageSha256": "e21fa38336340cac929595514bbd3b2b7ee25f98177714f0fd714d4578e646e4",
+  "scope": "Windows, Node 24.19.0, isolated DSH Web 0.3.0-rc.5, headless Edge, synthetic files and loopback scripted model. Windows and Ubuntu on Node 22 and 24 in hosted CI.",
   "checks": {
     "install": true,
     "enable": true,
@@ -20,38 +23,35 @@
     "uiVerified": true
   },
   "evidence": {
-    "install": "Packed with pnpm, then installed the tarball offline with the actual DSH plugin CLI in a new Web profile. The package was a physical node_modules installation. The suite also checks generated runtime consistency and loading from node_modules.",
-    "enable": "The stats endpoint and dashboard reported 1.4.0. Hints defaulted to off. Opting in showed no stale prompt from a session loaded on restart.",
-    "disable": "With the disable overlay on the first candidate, the stats endpoint returned 404. The real native two-step read completed and the model received the expected fixture marker.",
-    "uninstall": "A separate profile registered the installed package via a link. DSH plugin remove removed both the dependency and bundle. The single authorized residual junction was detached after verifying its target. No plugin entry remained in the composed profile. The installed index.js and client.js hashes were unchanged.",
-    "realDshCore": "Observed a delayed local response in the real DSH Web composer. One goal and a possible read appeared before output. They disappeared during the first visible partial response. The completed answer offered one follow-up. A native Quote extension inserted an editable example request. No message was auto-sent.",
-    "reuseCorrectness": "The first final formal read reused one committed result with zero misses. The streamed duplicate was skipped. The native tool response contained the initial marker.",
-    "intentChangeAdjust": "Returning from another session did not replay the previous follow-up. Stopping the next slow turn cleared the echo and a late response did not revive it. One injected 503 triggered a real DSH retry. The echo disappeared and no duplicate appeared during retry or after completion. Automated cases cover shared task cancellation and stale insertions.",
-    "fileChangeInvalidation": "Changed sample.txt after the second draft showed Prepared. The indicator disappeared on refresh, committed hits stayed at one and misses increased to one.",
-    "autoFallback": "The subsequent read returned the replacement marker without the previous marker. The normal DSH turn completed.",
-    "noExtraFees": "The loopback model received only user turns, tool continuations and the deliberate retry. The final stats snapshot recorded zero prediction calls, zero extra model calls per turn and network prediction disabled.",
-    "boundedMemory": "In the installed runtime with native TS stripping disabled, 10,000 generations rotated 128 session IDs. Four checkpoints held 64 sessions, 128 plans, 128 tasks and 512 pending feedback items. All four counts returned to zero after clearing. The real scheduler completed all nine jobs with zero failures and drained to zero queued and active.",
-    "uiVerified": "Headless Edge showed one answer-aware hint beside the composer. An answer that had already given an example prompted an analogy for a confused reader. An ordinary follow-up raised the concept's limits. Native Quote remained present. Acceptance and Ctrl+Z worked. At 420 px in dark mode the document stayed at 420 px and reduced-motion disabled the transition."
+    "install": "Packed the candidate with pnpm and installed the tarball offline in a fresh DSH Web profile. The installed host, renderer, canvas module and generated intent planner matched the checkout byte for byte. The installed package manifest matched after JSON parsing.",
+    "enable": "The real Web host reported 1.5.0 with proactive suggestions off. The sidebar guide opened the canvas on demand. After disabling and re-enabling, the retained tab loaded with no old goal. A learning request displayed context-only directions with zero file tasks. A new session had an empty canvas.",
+    "disable": "On the same installed package the disable overlay returned 404 for stats and canvas. The native tool turn completed with the replacement file marker. DSH kept the tab shell with its standard missing-view notice.",
+    "uninstall": "Registered a link to the physical installation in a separate profile. DSH remove without the unsupported offline flag cleared the dependency and bundle. Verified the residual junction target before detaching that one authorized link. Confirmed the link was absent, the composed base profile had no plugin and the target runtime files were unchanged.",
+    "realDshCore": "Three directions shared one sample.txt read. An ambiguous cancellation left the revision unchanged. Locked A, cancelled B and merged A and C. The resulting branch showed both sources. A local no-server scenario flagged the server requirement without adding tasks. Final-plan insertion retained the permission instruction and native undo cleared the draft. No auto-send.",
+    "reuseCorrectness": "The first formal read used one verified range from the intent plan. One range hit, one intent-plan hit and zero misses. The local tool continuation contained the initial file marker.",
+    "intentChangeAdjust": "Consecutive draft adoptions correctly attributed the second hit and learning to the new comparison direction only. A privacy clear followed immediately by a click on the old canvas left the editor empty and zero learning sessions. Automated tests cover concurrent typing, tab closure, shared cancellation and last-consumer abort.",
+    "fileChangeInvalidation": "After preparing the second draft, changed sample.txt and restored a cancelled direction. All three live directions and their shared resource became expired. The pending user draft survived an attempted insertion.",
+    "autoFallback": "The second formal read added one miss and no range hit. The real native tool returned only the replacement marker and the DSH turn completed.",
+    "noExtraFees": "Loopback-only scripted provider. The main candidate run received six user requests and two required tool continuations. Prediction model calls were zero. Extra model calls per turn were zero and network prediction was disabled.",
+    "boundedMemory": "Ran 10,000 generations using the installed package without TS stripping, rotating 128 session IDs. At 2,500-generation intervals the canvas and planner each held 64 sessions, with 192 plans, 128 tasks and 512 pending feedback items. Replay peaked at eight turns. Counts returned to zero on clear. The real scheduler completed all 13 jobs with no failure, active work or queue remaining.",
+    "uiVerified": "Headless Edge exercised the native sidebar, command field, branch labels, Magnet graph, merge, conflict warning, folding, editable insertion, undo and replay. At 420 px with dark mode and reduced motion, document width was 420 px and canvas scroll width equalled its 415 px client width. Closing the tab stopped polling through a full tool turn."
   },
   "regression": {
     "node": "v24.19.0",
     "platform": "win32",
-    "tests": 231,
-    "passed": 231,
+    "tests": 247,
+    "passed": 247,
     "failed": 0,
     "skipped": 0,
-    "localCleanup": "Temporary fixture cleanup requests were logged and the fixtures retained in the isolated directory. All hosted jobs executed unmodified tests.",
-    "hostedRun": "https://github.com/hccccc01333/dsh-speculative/actions/runs/51938512279",
+    "localCleanup": "Fixture cleanup requests were logged and temporary samples retained locally. All four hosted jobs ran unmodified tests.",
+    "hostedRun": "https://github.com/hccccc01333/dsh-speculative/actions/runs/51943982838",
     "notes": [
-      "Initial local run passed 229 tests. Real Web sessions exposed replay on navigation and redundant example suggestions. Both new tests failed before the fixes. Afterward all 231 passed locally and in all four CI jobs.",
-      "Disable check used 444b043746badd5f4bef4ab5becf388273e70610. Reinstalled the fixed package for the remaining runtime, UI and uninstall checks. Only release documentation and generated reports changed after the runtime retest."
+      "Initial 245 tests passed. Real DSH uncovered stale adoption after clearing the canvas and incorrect attribution from an inherited goal. New and extended regressions failed before correction. The fixed package was reinstalled and both scenarios were retested in DSH."
     ]
   },
   "knownLimits": [
-    "The Windows Web host used local scripted model responses and synthetic files. No desktop-shell, production credentials or paid-model performance checks.",
-    "Uninstall used a separate link to the physical package. The physical installation was retained. Stress results are a bounded sample.",
-    "Optional extra answer and paragraph generation remain off. The client offers suggestions and never submits a turn automatically."
-  ],
-  "runtimeTestedCommit": "cda2edb46654e647c9b63088be031ff1c68120cd",
-  "lifecycleTestedCommit": "cda2edb46654e647c9b63088be031ff1c68120cd"
+    "No paid-model latency measurements or native desktop shell tests. Stress checks are bounded observations.",
+    "Uninstall covered a separate linked profile. The physical package and test samples were retained. A retained DSH sidebar tab displays the native unavailable-view message while disabled.",
+    "Commands, scenario analysis and replay use local language rules. No general semantic simulation or automatic submission."
+  ]
 }
