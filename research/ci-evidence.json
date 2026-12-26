@@ -2,29 +2,57 @@
   "schemaVersion": 1,
   "kind": "hosted-ci-evidence",
   "repository": "hccccc01333/dsh-speculative",
-  "runId": 51789856764,
-  "url": "https://github.com/hccccc01333/dsh-speculative/actions/runs/51789856764",
-  "headSha": "b329143c7f1c2019ac829051f853b390b221d190",
+  "runId": 51910101208,
+  "url": "https://github.com/hccccc01333/dsh-speculative/actions/runs/51910101208",
+  "headSha": "d11cb5d8b453fe99f06b07672299c3757b31361f",
+  "branch": "qa/v1.2.1-acceptance-20261226",
   "conclusion": "success",
-  "observedAt": "2026-12-25T13:08:09.606Z",
-  "source": "gh run list --limit 2 (completed success)",
+  "observedAt": "2026-12-26T14:38:08.6101680+08:00",
+  "source": "GitHub Actions push run and per-job test logs",
   "jobs": [
     {
+      "id": 160493164289,
       "name": "Node 22 on ubuntu-latest",
-      "conclusion": "success"
+      "conclusion": "success",
+      "tests": 197,
+      "passed": 197,
+      "failed": 0,
+      "skipped": 0,
+      "cancelled": 0,
+      "todo": 0
     },
     {
-      "name": "Node 22 on windows-latest",
-      "conclusion": "success"
-    },
-    {
+      "id": 160493164482,
       "name": "Node 24 on ubuntu-latest",
-      "conclusion": "success"
+      "conclusion": "success",
+      "tests": 197,
+      "passed": 197,
+      "failed": 0,
+      "skipped": 0,
+      "cancelled": 0,
+      "todo": 0
     },
     {
+      "id": 160493164515,
+      "name": "Node 22 on windows-latest",
+      "conclusion": "success",
+      "tests": 197,
+      "passed": 197,
+      "failed": 0,
+      "skipped": 0,
+      "cancelled": 0,
+      "todo": 0
+    },
+    {
+      "id": 160493164557,
       "name": "Node 24 on windows-latest",
-      "conclusion": "success"
+      "conclusion": "success",
+      "tests": 197,
+      "passed": 197,
+      "failed": 0,
+      "skipped": 0,
+      "cancelled": 0,
+      "todo": 0
     }
-  ],
-  "note": "Matrix success observed for release commit; job names mirror verified four-job matrix."
+  ]
 }
