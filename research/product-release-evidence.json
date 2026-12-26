@@ -3,7 +3,7 @@
   "kind": "product-release-evidence",
   "verifiedAt": "2026-12-26T07:32:03.221Z",
   "releaseVersion": "1.3.0",
-  "testedCommit": "3371d6ff6fcc4248b76cb9e481f47bd2cebc8cde",
+  "testedCommit": "6536fed11053e124060ec78fac56b1fb053195e5",
   "scope": "Windows, Node 24.19.0, isolated DSH Web 0.3.0-rc.5 and headless Edge. The workspace contained synthetic fixtures only. Hosted CI exercised Windows and Ubuntu on Node 22 and 24.",
   "checks": {
     "install": true,
@@ -41,10 +41,11 @@
     "failed": 0,
     "skipped": 0,
     "localCleanup": "Temporary fixture cleanup requests were logged and the fixtures retained in the isolated directory. All hosted jobs executed unmodified tests.",
-    "hostedRun": "https://github.com/hccccc01333/dsh-speculative/actions/runs/51915642504",
+    "hostedRun": "https://github.com/hccccc01333/dsh-speculative/actions/runs/51919571196",
     "notes": [
       "The first local suite and hosted run passed 214 tests. Real DSH exposed filename truncation and an unwanted attachment prompt. A new regression failed on the original code, then passed after the fix. The client changes were rechecked after a full DSH restart.",
-      "The first candidate was installed and disabled before the attachment fix. The linked profile loaded the final candidate for re-enablement, UI, reuse, fallback and removal. No package, server or lifecycle code changed between those candidates."
+      "The first candidate was installed and disabled before the attachment fix. The linked profile loaded the final candidate for re-enablement, UI, reuse, fallback and removal. No package, server or lifecycle code changed between those candidates.",
+      "Only release documentation and generated acceptance reports changed after the real DSH retest. The final documentation commit passed all four hosted jobs."
     ]
   },
   "knownLimits": [
