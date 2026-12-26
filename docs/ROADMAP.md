@@ -1,6 +1,6 @@
 # DSH Speculative 实施路线
 
-从 V1.2.0 起步，先解决「准备状态能否相信」，再解决「何时值得提示」，最后扩展到会话协作和长期学习。V1.2.1 已通过[发布验收](https://github.com/hccccc01333/dsh-speculative/blob/v1.2.1/research/release-evidence.json)。V1.3 已进入候选版验收，V1.4 及以后仍为计划。实际版本以 [package.json](../package.json) 和发布记录为准。
+从 V1.2.0 起步，先解决「准备状态能否相信」，再解决「何时值得提示」，最后扩展到会话协作和长期学习。V1.2.1 已通过[发布验收](https://github.com/hccccc01333/dsh-speculative/blob/v1.2.1/research/release-evidence.json)。V1.3 已通过[发布验收](../research/release-evidence.json)，V1.4 及以后仍为计划。实际版本以 [package.json](../package.json) 和发布记录为准。
 
 [产品设计](FUTURE_UI.md) · [DSH 扩展点核查](DSH_EXTENSIONS.md) · [产品工程原则](../AGENTS.md)
 
@@ -40,7 +40,7 @@ node --permission --allow-fs-read=* --test --test-isolation=none test/v121-prepa
 
 ## 第二阶段 · V1.3 Predictive Input
 
-当前版本为 **1.3.0 候选版**。在插件页的 Speculative 标签打开「输入补全与下一步建议」并保存。默认关闭，切换准备模式不会替用户打开。未配置持久化时，设置仅本次运行有效。
+当前版本为 **1.3.0**。在插件页的 Speculative 标签打开「输入补全与下一步建议」并保存。默认关闭，切换准备模式不会替用户打开。未配置持久化时，设置仅本次运行有效。
 
 | 能力 | 实现与可复验行为 |
 | --- | --- |

@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.3.0 — Predictive Input (unreleased)
+## 1.3.0 — Predictive Input (2026-12-26)
 
 - Offer one optional next question in the native placeholder or an adjacent completion for a draft. Explicit acceptance checks the active selection and revision and supports undo.
 - Show verified preparation state, complex goals and constraints, changes of direction, optional refinements, ambiguities and attachment reminders.

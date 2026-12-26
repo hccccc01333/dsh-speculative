@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/hccccc01333/dsh-speculative/releases/tag/v1.2.1"><img alt="GitHub Release" src="https://img.shields.io/github/v/release/hccccc01333/dsh-speculative?style=flat-square&amp;logo=github&amp;logoColor=white&amp;color=2f6fed"></a>
+  <a href="https://github.com/hccccc01333/dsh-speculative/releases/tag/v1.3.0"><img alt="GitHub Release" src="https://img.shields.io/github/v/release/hccccc01333/dsh-speculative?style=flat-square&amp;logo=github&amp;logoColor=white&amp;color=2f6fed"></a>
   <img alt="Tests" src="https://img.shields.io/badge/tests-215%20passed-2eaa72?style=flat-square&amp;logo=githubactions&amp;logoColor=white">
   <img alt="DSH" src="https://img.shields.io/badge/DSH-0.3.0--rc.2%2B-2f6fed?style=flat-square">
   <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/github/license/hccccc01333/dsh-speculative?style=flat-square&amp;logo=opensourceinitiative&amp;logoColor=white&amp;color=2eaa72"></a>
@@ -28,7 +28,7 @@
 </p>
 
 <p align="center">
-  <a href="README.md">English</a> · <a href="https://github.com/hccccc01333/dsh-speculative/releases/tag/v1.2.1">Release v1.2.1</a> · <a href="docs/FAQ.md">常见问题</a> · <a href="docs/PRIVACY.md">隐私说明</a>
+  <a href="README.md">English</a> · <a href="https://github.com/hccccc01333/dsh-speculative/releases/tag/v1.3.0">Release v1.3.0</a> · <a href="docs/FAQ.md">常见问题</a> · <a href="docs/PRIVACY.md">隐私说明</a>
 </p>
 
 <p align="center">
@@ -99,7 +99,7 @@ dsh plugin --profile my-profile remove '@local/dsh-speculative'
 
 卸载不会自动删除可选 `.state` 数据文件；需要时手动删除。更多问题看 [FAQ](docs/FAQ.md)。
 
-## 1.3.0 开发版 · 预测式输入
+## 1.3.0 · 预测式输入
 
 在插件页的 **Speculative → 输入补全与下一步建议** 中开启并保存。空输入框可显示一个未发送的问题。打字时只显示缺少的后缀或一条澄清提示。点击采用后可继续编辑或撤销，仍须手动发送。
 
@@ -172,7 +172,7 @@ Dashboard 预设保存后立即作用于运行时：
 
 完整说明见 [隐私说明](docs/PRIVACY.md)。
 
-## 1.3.0 候选版的验证结果
+## 1.3.0 验证结果
 
 - Windows 和 Ubuntu 上的 Node 22、24 均通过全部 **215 项测试**。[查看 CI 记录](research/ci-evidence.json)
 - [发布检查](research/release-evidence.json)会核对候选提交、CI 和实机验收记录。
