@@ -12,7 +12,7 @@ import { createSearchReuseCache } from './src/execution/search-reuse.js';
 import { createToolPreviewCache } from './src/execution/tool-preview-cache.js';
 import { previewFromStreamedToolCall, streamPreviewKey } from './src/execution/stream-tool-preview.js';
 import { SpecBox } from './src/prediction/specbox.ts';
-import { isReadArgs, projectReadValue } from './src/derive.js';
+import { canonicalArgs, isReadArgs, projectReadValue } from './src/derive.js';
 import { realpath } from 'node:fs/promises';
 import { gitHead, planPwshGitLog } from './src/git-log.js';
 import { deriveHistoryCandidates } from './src/intent-rules.js';
@@ -898,6 +898,18 @@ export function apply(ctx, rawConfig) {
         tools: ctx.tools,
         adapter: readToolAdapter,
         onStored: stagePrefetchedResult,
+        // Suppress redundant speculative I/O only. Formal calls still validate
+        // the live reference, file identity, schema, digest and requested range.
+        isPrepared(sessionId, args, stamp) {
+          const tx = transactions.latestCommittedForSession(sessionId);
+          if (!tx) return false;
+          const key = canonicalArgs(args);
+          return transactions.committedResults(tx.id).some(({ meta }) => {
+            if (meta?.kind !== 'read') return false;
+            const entry = store.get(meta.resultRef);
+            return entry?.agentId === sessionId && entry.stamp === stamp && entry.argsCanonical === key;
+          });
+        },
       retainCompatibleJobs: config.retainCompatibleJobs !== false,
       smallFileBytes: 96 * 1024,
       maxFileBytes: config.maxFileBytes,

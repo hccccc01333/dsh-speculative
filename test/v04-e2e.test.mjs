@@ -366,6 +366,22 @@ test('V0.4 demo: unsent draft prefetches a read through the scheduler; formal re
   }
   assert.ok(rev9Committed.transactions.committed >= 3);
   const nativeBeforeCommittedRead = nativeReads;
+  // DSH streams the same call before executing it. The preview must not
+  // replace the reference that was just committed by the composer.
+  const emitStream = (frame) => { for (const handler of streamHandlers) handler({ agent: { id: 's1' }, frame }); };
+  emitStream({ type: 'chunk', attemptId: 'read-9', chunk: { type: 'block-end', index: 0,
+    block: { type: 'tool-call', name: 'read', arguments: JSON.stringify({ file_path: 'demo.txt' }) } } });
+  const deadline = Date.now() + 2000;
+  let preview;
+  do {
+    preview = (await (await statsRoute.fetch(new Request('http://localhost/api/speculative/stats'))).json()).streamPrefetch;
+    if (!preview.active) break;
+    await sleep(5);
+  } while (Date.now() < deadline);
+  assert.equal(preview.active, 0);
+  assert.equal(preview.scheduled, 1);
+  assert.equal(nativeReads, nativeBeforeCommittedRead, 'stream must not reread the committed file');
+  assert.equal(preview.skipped, 1);
   const committedRead = await tools.execute({
     calls: [{ type: 'tool-call', id: 'formal-read-committed', name: 'read', arguments: JSON.stringify({ file_path: file }) }],
     signal: new AbortController().signal,
@@ -380,7 +396,6 @@ test('V0.4 demo: unsent draft prefetches a read through the scheduler; formal re
   // V0.6 generic streamed tool-call previews: grep, glob and git.diff auto-execute during the stream
   // and exact formal calls consume the fresh preview without another native invocation.
   assert.ok(streamHandlers.length >= 1, 'stream handler should be registered when streamPrefetchEnabled');
-  const emitStream = (frame) => { for (const handler of streamHandlers) handler({ agent: { id: 's1' }, frame }); };
   const beforeStreamGreps = nativeGreps;
   const beforeStreamGlob = auxiliaryCalls.glob ?? 0;
   const beforeStreamDiff = auxiliaryCalls['git.diff'] ?? 0;

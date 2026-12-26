@@ -53,6 +53,7 @@ export function createPrefetcher({
   getAgent,
   workingDirectory,
   recordResult,
+  isPrepared = null,
   onStored = null,
   onFailure = null,
   retainCompatibleJobs = false,
@@ -267,10 +268,20 @@ export function createPrefetcher({
     }
 
     const guards = [];
-    for (const { absolute } of readable) {
+    const pending = [];
+    for (const item of readable) {
+      const { absolute, target } = item;
       let beforeVersion = null;
       const beforeStat = await readStamp(absolute);
       if (snapshot.taskId && (!beforeStat || beforeStat.size > maxFileBytes)) return;
+      const decision = choosePrefetchRange({ fileSize: beforeStat?.size ?? 0, hint: target.arguments, smallFileBytes, maxFileBytes });
+      item.readArgs = decision?.args ?? {};
+      item.rangeLevel = decision?.level ?? 'L3';
+      if (beforeStat && isPrepared?.(sessionId, { file_path: absolute, ...item.readArgs }, beforeStat.key)) {
+        report({ event: 'prefetch', outcome: 'skipped', reason: 'already-prepared' });
+        continue;
+      }
+      pending.push(item);
       if (typeof versionProbe === 'function') {
         try {
           const probed = await versionProbe(agent, absolute, signal);
@@ -280,19 +291,18 @@ export function createPrefetcher({
         }
       }
       const beforeIdentity = snapshot.taskId && identityProbe ? await identityProbe(agent, absolute, signal) : null;
-      guards.push({ beforeVersion, beforeIdentity, beforeStat, size: beforeStat?.size ?? 0 });
+      guards.push({ beforeVersion, beforeIdentity, beforeStat });
     }
+    readable = pending;
+    if (!readable.length) return;
     if (controller.signal.aborted || signal.aborted) {
       report({ event: 'prefetch', outcome: 'stale', ms: now() - startedAt });
       finish(jobKey, controller);
       return;
     }
 
-    const calls = readable.map((item, index) => {
-      const { absolute, target } = item;
-      const decision = choosePrefetchRange({ fileSize: guards[index]?.size ?? 0, hint: target.arguments, smallFileBytes, maxFileBytes });
-      item.readArgs = decision?.args ?? {};
-      item.rangeLevel = decision?.level ?? 'L3';
+    const calls = readable.map((item) => {
+      const { absolute } = item;
       return {
         type: 'tool-call',
         id: `spec_read_${++sequence}_${Date.now()}`,
