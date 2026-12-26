@@ -134,18 +134,22 @@ test('plugin wires reuse, draft route and read-only prefetch together', async (t
   assert.equal(body.ok, true);
   assert.equal(body.candidates[0].capability, 'file.read');
 
-  const started = Date.now();
-  while (executed.length === 0 && Date.now() - started < 1000) {
+  // Native dispatch precedes async file verification and transaction staging.
+  // Wait for the prefetch job to settle, not just the first tools.execute call.
+  const deadline = Date.now() + 3000;
+  let stats;
+  do {
+    const statsResponse = await statsRoute.fetch(new Request('http://localhost/api/speculative/stats'));
+    assert.equal(statsResponse.status, 200);
+    stats = await statsResponse.json();
+    if (stats.prefetch.scheduled && !stats.prefetch.active) break;
     await new Promise((resolve) => setTimeout(resolve, 10));
-  }
+  } while (Date.now() < deadline);
+  assert.equal(stats.prefetch.active, 0);
   assert.equal(executed.length, 1);
   assert.equal(JSON.parse(executed[0].calls[0].arguments).file_path, filePath);
   assert.equal(executed[0].log, undefined);
 
-  await new Promise((resolve) => setTimeout(resolve, 20));
-  const statsResponse = await statsRoute.fetch(new Request('http://localhost/api/speculative/stats'));
-  const stats = await statsResponse.json();
-  assert.equal(statsResponse.status, 200);
   const packageVersion = JSON.parse(
     readFileSync(new URL('../package.json', import.meta.url), 'utf8'),
   ).version;

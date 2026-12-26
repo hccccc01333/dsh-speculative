@@ -194,6 +194,7 @@ test('a new draft cancels the previous prefetch before its result is recorded', 
   await writeFile(path.join(dir, 'first.txt'), 'x');
   await writeFile(path.join(dir, 'second.txt'), 'x');
 
+  const dispatched = Promise.withResolvers();
   let release;
   const gate = new Promise((resolve) => {
     release = resolve;
@@ -203,6 +204,7 @@ test('a new draft cancels the previous prefetch before its result is recorded', 
   const tools = {
     get: () => definition,
     async execute(input) {
+      dispatched.resolve();
       await gate;
       return {
         results: input.calls.map((call) => {
@@ -227,21 +229,19 @@ test('a new draft cancels the previous prefetch before its result is recorded', 
     timeoutMs: 2000,
   });
 
-  prefetcher.schedule(
+  const first = prefetcher.schedule(
     { sessionId: 's1', revision: 1, instanceId: 'tab' },
     [{ id: 'file.read', capability: 'file.read', arguments: { path: 'first.txt' } }],
   );
-  await waitFor(() => prefetcher.size() === 1);
-  await new Promise((resolve) => setTimeout(resolve, 20));
+  await Promise.race([dispatched.promise, first.then(() => assert.fail('first read never dispatched'))]);
 
-  prefetcher.schedule(
+  const second = prefetcher.schedule(
     { sessionId: 's1', revision: 2, instanceId: 'tab' },
     [{ id: 'file.read', capability: 'file.read', arguments: { path: 'second.txt' } }],
   );
   release();
 
-  await waitFor(() => stored.length === 1);
-  await new Promise((resolve) => setTimeout(resolve, 30));
+  await Promise.all([first, second]);
   assert.equal(stored.length, 1);
   assert.equal(stored[0].args.file_path, path.join(dir, 'second.txt'));
   assert.equal(audit.some((event) => event.outcome === 'stale'), true);
