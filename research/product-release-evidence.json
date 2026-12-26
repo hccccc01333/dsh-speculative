@@ -3,7 +3,7 @@
   "kind": "product-release-evidence",
   "verifiedAt": "2026-12-26T12:47:28.934Z",
   "releaseVersion": "1.6.0",
-  "testedCommit": "6e2372c5a2d8abeb3e0c82af5d07f84ee5bde427",
+  "testedCommit": "bb42c7d0eb9316ed12c2c2cb425837075ac0a4ee",
   "runtimeTestedCommit": "6e2372c5a2d8abeb3e0c82af5d07f84ee5bde427",
   "lifecycleTestedCommit": "6e2372c5a2d8abeb3e0c82af5d07f84ee5bde427",
   "packageSha256": "7843a6a5031d4e221c8d3c58c13d3eb319cd48dbb0d28a54db04d8408e5293db",
@@ -44,10 +44,11 @@
     "failed": 0,
     "skipped": 0,
     "localCleanup": "Logged fixture cleanup requests and retained local samples. Hosted jobs ran unmodified tests.",
-    "hostedRun": "https://github.com/hccccc01333/dsh-speculative/actions/runs/51948802621",
+    "hostedRun": "https://github.com/hccccc01333/dsh-speculative/actions/runs/51952564752",
     "notes": [
       "Baseline passed 268 tests. Three new regressions failed on the original candidate for a revoked length limit, a fractional-year mortgage term and grouped chart numbers. Reinstalled the fixed package and repeated the three cases in DSH.",
-      "Default and four-worker local runs passed. All four hosted logs showed the candidate SHA and 271 passing tests without skips, cancellations or pending cases."
+      "Default and four-worker local runs passed. All four hosted logs showed the candidate SHA and 271 passing tests without skips, cancellations or pending cases.",
+      "The final documentation and evidence updates left all tested runtime files unchanged. The archive digest and the runtime and lifecycle commit IDs identify the original DSH installation. All four CI jobs passed again on the documentation commit."
     ]
   },
   "knownLimits": [
