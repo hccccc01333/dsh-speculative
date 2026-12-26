@@ -103,13 +103,24 @@ export class FutureCanvas {
   token(id) { return this.#get(id)?.revision; }
   workspace(id) { return this.#get(id)?.workspace; }
 
+  // "Use in draft" prefixes the selected direction with the original goal.
+  // Keep that context in the transcript, but never learn from it a second time.
+  choiceText(id, text) {
+    const state = this.#get(id);
+    if (!state) return text;
+    const goals = [state.goal, ...state.branches.map(b => b.origin).filter(Boolean)];
+    const prefix = goals.filter(g => text.startsWith(g + '\n')).sort((a, b) => b.length - a.length)[0];
+    return prefix ? text.slice(prefix.length + 1) : text;
+  }
+
   confirm(id, snapshot, predictions, plans, learnedId, actual = snapshot.currentGoal) {
     const old = this.#get(id);
     const goal = snapshot.currentGoal;
     const replay = old?.replay ?? [];
     if (old) {
       const previous = materialize(old, plans).branches;
-      const hit = previous.filter(b => matchesDirection(actual, b.label)).sort((a, b) => b.label.length - a.label.length)[0];
+      const choice = this.choiceText(id, actual);
+      const hit = previous.filter(b => matchesDirection(choice, b.label)).sort((a, b) => b.label.length - a.label.length)[0];
       replay.unshift({ goal: old.goal, actual: actual.slice(0, 240),
         suggestions: previous.map((b, i) => ({ label: b.label, status: b.status,
           learned: hit === b && !!learnedId && old.branches[i].types.some(type => old.intents.get(type) === learnedId),

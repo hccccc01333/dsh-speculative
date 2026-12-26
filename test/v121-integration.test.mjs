@@ -403,8 +403,9 @@ test('canvas checks file identity on restore and never exports goal or content t
   h.cwd = path.dirname(process.cwd());
   assert.deepEqual((await h.fetch('canvas')).branches, []);
   h.cwd = process.cwd();
-  await h.fetch('privacy/clear', {});
+  const cleared = await h.fetch('privacy/clear', {});
   assert.equal((await h.fetch('canvas')).goal, undefined);
+  assert.equal(cleared.learning.sessions, 0, 'no old goal left to regenerate on idle');
 });
 
 test('canvas exposes discovery dependencies once and clears on disposal', async t => {
@@ -485,4 +486,19 @@ test('canvas stays empty on drafts, disabled next intent and non-user claims', a
     h.emit('agent/inbox/claimed', { agent: { id: 's:1' }, message: { role: 'user', id: kind, source: { kind }, content: [{ type: 'text', text }] } });
     assert.deepEqual((await h.fetch('canvas')).branches, []);
   }
+});
+
+test('canvas replay and feedback ignore the previous goal copied into an adopted draft', async t => {
+  const h = harness(t);
+  await h.idle('总结 test/fixtures/demo.txt 的内容\n总结 demo.txt 的要点与关键结论');
+  await h.done();
+  const initial = await h.fetch('canvas');
+  assert.ok(initial.goal.includes(initial.branches[0].label));
+  const text = initial.goal + '\n' + initial.branches[2].label;
+  h.emit('agent/inbox/claimed', { agent: { id: 's:1' },
+    message: { id: 'adopted', role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text }] } });
+  const [entry] = (await h.fetch('canvas')).replay;
+  assert.equal(entry.actual, text);
+  assert.deepEqual(entry.suggestions.map(s => s.outcome), ['unused', 'unused', 'hit']);
+  assert.deepEqual(entry.suggestions.map(s => s.learned), [false, false, true]);
 });

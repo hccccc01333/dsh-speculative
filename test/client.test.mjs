@@ -198,7 +198,7 @@ function composer(t, { enabled = true, placeholder = true } = {}) {
       fixture.canvasRequests.push({ sessionId, payload, signal: options.signal });
       if (fixture.delayCanvas) await fixture.delayCanvas.promise;
       const base = { status: 'ready', tasks: ['shared'], sources: [], conflicts: [], pull: 'shared' };
-      result = { sessionId, revision: 'v1', turn: 1, goal: 'Goal', replay: [], questions: [], materials: [],
+      result = { sessionId, revision: fixture.canvasRevision ?? 'v1', turn: 1, goal: 'Goal', replay: [], questions: [], materials: [],
         branches: [{ ...base, id: 'a', label: 'Compare options', value: 'positive' },
           { ...base, id: 'b', label: 'Pick one', value: 'unknown' }] };
     }
@@ -790,16 +790,16 @@ test('canvas is keyboard accessible and inserts only into a safe empty composer 
   assert.deepEqual(all(panel, 'circle').map(c => c.props.r), [20, 15, 11]);
   assert.ok(all(panel, 'button').some(b => b.props['aria-pressed'] === false));
   await c.type('my own draft');
-  click(panel, 'Use in draft');
+  await click(panel, 'Use in draft');
   assert.equal(c.input.draft, 'my own draft');
   await c.type('');
   c.pending = { type: 'approval' };
   await c.render();
-  click(panel, 'Use in draft');
+  await click(panel, 'Use in draft');
   assert.equal(c.insertions.length, 0);
   c.pending = null;
   await c.render();
-  click(panel, 'Use in draft');
+  await click(panel, 'Use in draft');
   assert.equal(c.insertions.length, 1);
   assert.equal(c.input.draft, 'Goal\nCompare options');
   assert.equal(c.events.length, 0);
@@ -807,4 +807,31 @@ test('canvas is keyboard accessible and inserts only into a safe empty composer 
   panel = await c.panel(true);
   all(panel, 'form')[0].props.onSubmit({ preventDefault() {} });
   assert.deepEqual(c.canvasRequests.at(-1).payload, { text: 'what if offline?', ids: [], revision: 'v1' });
+});
+
+test('canvas rechecks the live revision, editor and tab before inserting a direction', async t => {
+  const c = composer(t, { enabled: false });
+  await c.render();
+  const find = node => node?.type === 'button' && node.children[0] === 'Use in draft'
+    ? node : node?.children?.map(find).find(Boolean);
+  const click = async () => find(await c.panel(true)).props.onClick();
+  await c.panel(true);
+  c.canvasRevision = 'changed-by-another-tab';
+  await click();
+  assert.equal(c.insertions.length, 0, 'old branch after another tab edited the canvas');
+  c.delayCanvas = Promise.withResolvers();
+  const pending = click();
+  await c.render();
+  await c.type('started typing');
+  c.delayCanvas.resolve();
+  await pending;
+  assert.equal(c.input.draft, 'started typing');
+  await c.type('');
+  c.delayCanvas = Promise.withResolvers();
+  const panel = await c.panel(true);
+  const closing = find(panel).props.onClick();
+  await c.panel(false);
+  c.delayCanvas.resolve();
+  await closing;
+  assert.equal(c.insertions.length, 0);
 });

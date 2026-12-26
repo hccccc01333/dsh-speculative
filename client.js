@@ -621,12 +621,12 @@ window.__ModuleLoader__.load({
       const request = React.useRef(null);
       React.useEffect(() => {
         let disposed = false, timer, current, lastTurn, writing = false;
-        const load = async payload => {
+        const load = async (payload, verifyInsert) => {
           if (disposed || writing) return;
           clearTimeout(timer);
           current?.abort();
           const controller = current = new AbortController();
-          if (payload) { writing = true; setBusy(true); }
+          if (payload || verifyInsert) { writing = true; setBusy(true); }
           try {
             const response = await fetch('/api/speculative/canvas?sessionId=' + encodeURIComponent(sessionId), {
               credentials: 'same-origin', signal: controller.signal,
@@ -640,6 +640,7 @@ window.__ModuleLoader__.load({
               select([]); setText(''); announce('');
             }
             setData(result);
+            if (verifyInsert) return verifyInsert(result);
             if (result.result === 'ok') {
               select([]); setText(''); announce(tr('画布已更新', 'Canvas updated'));
             } else if (result.result) {
@@ -685,19 +686,30 @@ window.__ModuleLoader__.load({
       const letter = id => String.fromCharCode(65 + branches.findIndex(b => b.id === id));
       const insert = branch => {
         const slot = editors.get(sessionId)?.current;
-        const span = slot?.canvasIdle && slot.cwd === cwd && !slot.composing.current && capture(slot.actions, '', slot.rev);
+        const blocked = () => announce(tr('请等待会话空闲并清空输入框，再填入。', 'Wait for an idle session and an empty composer.'));
+        if (!slot?.canvasIdle || slot.cwd !== cwd || slot.composing.current) return blocked();
         const prompt = [
           branch.origin || data.goal, branch.sources.length ? branch.sources.map(name).join(' + ') : branch.label,
           branch.conflicts.length ? tr('请先确认服务器约束冲突。', 'Confirm conflicting server constraints first.') : '',
           data.folded ? tr('直接给我最终方案，保留必要确认与权限步骤。', 'Give the final plan, retaining necessary confirmations and permissions.') : '',
         ].filter(Boolean).join('\n');
-        try {
-          if (span && slot.actions.insertText(prompt, span) === true) {
-            announce(tr('已填入草稿，请检查后发送。', 'Draft inserted. Review before sending.'));
-            return;
+        // A clear, a new turn or another tab's edit can precede the next poll.
+        // Use the tab's cancellable GET and recapture the editor after it returns.
+        return request.current?.(null, fresh => {
+          if (fresh.revision !== data.revision || !fresh.branches.some(b => b.id === branch.id && !b.archived)) {
+            return announce(tr('方向已更新，请重新选择。', 'Directions changed. Select again.'));
           }
-        } catch { /* A native input transition can invalidate the captured range. */ }
-        announce(tr('请等待会话空闲并清空输入框，再填入。', 'Wait for an idle session and an empty composer.'));
+          const live = editors.get(sessionId)?.current;
+          if (!live?.canvasIdle || live.cwd !== cwd || live.rev !== slot.rev ||
+              live.actions !== slot.actions || live.composing.current) return blocked();
+          const span = capture(live.actions, '', live.rev);
+          try {
+            if (span && live.actions.insertText(prompt, span) === true) {
+              return announce(tr('已填入草稿，请检查后发送。', 'Draft inserted. Review before sending.'));
+            }
+          } catch { /* A native input transition can invalidate the captured range. */ }
+          blocked();
+        });
       };
       const node = b => h('div', { key: b.id, className: 'path' + (magnet && b.pull !== 'alternative' ? ' pull' : ''), role: 'listitem' },
         button(h(React.Fragment, null, h('b', null, letter(b.id)), b.label), () => {

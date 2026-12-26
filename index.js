@@ -362,9 +362,10 @@ export function apply(ctx, rawConfig) {
     if (lastConfirmedDraft.size > config.maxDraftSessions) lastConfirmedDraft.delete(lastConfirmedDraft.keys().next().value);
     const previous = sessionPredictions.query(id);
     sessionPredictions.clear(id);
+    const choice = canvas.choiceText(id, text);
     let learnedId;
     for (const item of canvas.ordered(id, previous?.predictions ?? [], true)) {
-      if (!matchesDirection(text, item.description)) continue;
+      if (!matchesDirection(choice, item.description)) continue;
       const hit = suggestionFeedback.naturalHit(id, item.id);
       if (dashboardSettings.localLearning && hit.weight > 0 && intentMemory.feedback(id, item.id, 'accepted')) learnedId = item.id;
       break;
@@ -1770,7 +1771,8 @@ export function apply(ctx, rawConfig) {
           requestBody: 'buffered',
           fetch: async () => {
             canvas.clearAll();
-            intentMemory.clearLearning();
+            intentMemory.clearAll();
+            draftPreviewMemory.clearAll();
             idlePreparer?.clearAll();
             intentEngine.clearAll();
             sessionPredictions.clearAll();
