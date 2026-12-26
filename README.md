@@ -99,6 +99,12 @@ dsh plugin --profile my-profile remove '@local/dsh-speculative'
 
 Uninstalling does not automatically delete optional `.state` data files; remove them manually if desired. See [FAQ](docs/FAQ.md) for troubleshooting.
 
+## 1.5.0 · Future Canvas (in development)
+
+Open a new tab in the DSH right sidebar and choose **Future Canvas**. Send a goal to see possible next steps and the read-only work they share. Select a direction to keep, prioritize or cancel it. Select two to merge them. The canvas command field accepts phrases such as “keep”, “merge”, “final plan” and “what if we go offline?”. The [Chinese walkthrough](docs/ROADMAP.md) includes more examples.
+
+**Magnet** shows related directions and shared tasks. **Use in draft** fills an empty editor for review. **Replay** compares suggestions with what you actually send. Closing the tab stops polling. Canvas works independently of proactive hints and makes no extra model calls.
+
 ## 1.4.0 · Predictive Conversation
 
 With **Completions and next-step hints** enabled, a short goal and a possible tool action may appear while DSH is waiting. They disappear when the response starts. A completed reply can offer one editable follow-up. Expand **Explore** for another angle, or select a short phrase and use **Explain with an example** alongside the native Quote action. No extra model calls are made. These hints are off by default.

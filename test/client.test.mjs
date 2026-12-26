@@ -126,7 +126,8 @@ test('status and dashboard components render aggregate stats with a stub React',
 // Run the real hook effects against a deterministic DSH editor and clock.
 function composer(t, { enabled = true, placeholder = true } = {}) {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 10000 });
-  const events = [], posts = [], insertions = [], bindings = new Map(), hooks = [];
+  const events = [], posts = [], insertions = [], bindings = new Map(), dockHooks = [], panelHooks = [];
+  let hooks = dockHooks, definition;
   let cursor, effects, dirty, tree;
   const react = {
     createElement: (type, props, ...children) => ({ type, props: props || {}, children: children.flat(Infinity) }),
@@ -144,16 +145,22 @@ function composer(t, { enabled = true, placeholder = true } = {}) {
       effects.push(() => { old?.cleanup?.(); hooks[i] = { deps, cleanup: fn() }; });
     },
   };
-  captured.factory(() => react).apply({ slots: {
-    inject(name, cb) { if (placeholder || !name.endsWith('placeholder')) return cb(); },
-    register(options, component) {
-      bindings.set(options.name, { options, component });
-      return () => bindings.delete(options.name);
+  captured.factory(() => react).apply({
+    inject(deps, fn) {
+      assert.deepEqual(deps, ['sidebarRightTabs']);
+      fn({ slots: this.slots, effect: f => f(), sidebarRightTabs: { register(value) { definition = value; } } });
     },
-  } });
+    slots: {
+      inject(name, cb) { if (placeholder || !name.endsWith('placeholder')) return cb(); },
+      register(options, component) {
+        bindings.set(options.name, { options, component });
+        return () => bindings.delete(options.name);
+      },
+    },
+  });
   const input = { phase: 'plain', draftRev: 1, draft: '', queue: [], attachmentIds: [], occurrences: [] };
   const session = { running: false };
-  const fixture = { events, posts, insertions, bindings, input, session, enabled, id: 'alpha', data: {} };
+  const fixture = { definition, canvasRequests: [], events, posts, insertions, bindings, input, session, enabled, id: 'alpha', data: {} };
   const actions = {
     captureInsertion() {
       const end = fixture.caret ?? input.draft.length;
@@ -186,6 +193,15 @@ function composer(t, { enabled = true, placeholder = true } = {}) {
       posts.push(payload);
       result = { ok: true, revision: payload.revision };
     }
+    if (path === 'canvas') {
+      const sessionId = url.searchParams.get('sessionId');
+      fixture.canvasRequests.push({ sessionId, payload, signal: options.signal });
+      if (fixture.delayCanvas) await fixture.delayCanvas.promise;
+      const base = { status: 'ready', tasks: ['shared'], sources: [], conflicts: [], pull: 'shared' };
+      result = { sessionId, revision: 'v1', turn: 1, goal: 'Goal', replay: [], questions: [], materials: [],
+        branches: [{ ...base, id: 'a', label: 'Compare options', value: 'positive' },
+          { ...base, id: 'b', label: 'Pick one', value: 'unknown' }] };
+    }
     if (path === 'intent-feedback') events.push(payload.event);
     if (path === 'next-intents') {
       const params = url.searchParams;
@@ -198,8 +214,30 @@ function composer(t, { enabled = true, placeholder = true } = {}) {
   };
   t.after(() => {
     for (const hook of hooks) hook?.cleanup?.();
+    for (const hook of panelHooks) hook?.cleanup?.();
     globalThis.fetch = original;
   });
+  fixture.panel = async visible => {
+    const child = bindings.get('sidebar.right.pane.tab').component({
+      sessionId: fixture.id, useTabInfo: () => ({ tab: { visible } }),
+    });
+    if (!child) {
+      for (const hook of panelHooks) hook?.cleanup?.();
+      panelHooks.length = 0;
+      return null;
+    }
+    hooks = panelHooks;
+    try {
+      for (let pass = 0; pass < 6; pass++) {
+        cursor = 0; effects = []; dirty = false;
+        const root = child.type(child.props);
+        effects.forEach(fn => fn());
+        for (let i = 0; i < 10; i++) await Promise.resolve();
+        if (!dirty) return root;
+      }
+      assert.fail('canvas render loop');
+    } finally { hooks = dockHooks; }
+  };
   fixture.render = async (ms = 0) => {
     for (let pass = 0; pass < 20; pass++) {
       cursor = 0; effects = []; dirty = false;
@@ -708,4 +746,65 @@ test('a confused reader gets a different strategy after an example', async t => 
   exchange(c, { turn: 2, request: "I don't understand", answer: '“Latency” means delay. For example, consider a slow reply.' });
   await c.render();
   assert.match(c.button().children[0], /analogy|two steps/);
+});
+
+test('optional native guide opens only on demand and stops requests on hiding the tab', async t => {
+  const c = composer(t, { enabled: false });
+  await c.render();
+  assert.equal(c.canvasRequests.length, 0);
+  const registration = c.bindings.get('sidebar.right.pane.tab');
+  assert.equal(registration.options.key, c.definition.id);
+  assert.equal(c.definition.guide[0].title(), 'Future Canvas');
+  assert.equal(await c.panel(false), null);
+  assert.equal(c.canvasRequests.length, 0);
+  c.delayCanvas = Promise.withResolvers();
+  await c.panel(true);
+  assert.equal(c.canvasRequests.length, 1);
+  assert.equal(c.canvasRequests[0].sessionId, c.id);
+  assert.equal(await c.panel(false), null);
+  assert.ok(c.canvasRequests[0].signal.aborted);
+  c.delayCanvas.resolve();
+  await c.render(9000);
+  assert.equal(c.canvasRequests.length, 1);
+  assert.equal(c.insertions.length, 0);
+});
+
+test('canvas is keyboard accessible and inserts only into a safe empty composer even with proactive hints off', async t => {
+  const c = composer(t, { enabled: false });
+  await c.render();
+  const all = (node, type) => node?.children ? [...(node.type === type ? [node] : []), ...node.children.flatMap(n => all(n, type))] : [];
+  const click = (root, label) => all(root, 'button').find(b => b.children[0] === label).props.onClick();
+  let panel = await c.panel(true);
+  const input = all(panel, 'input')[0];
+  let submitted = 0;
+  const enter = isComposing => input.props.onKeyDown({ key: 'Enter', nativeEvent: { isComposing }, stopPropagation() {},
+    preventDefault() {}, currentTarget: { form: { requestSubmit() { submitted++; } } } });
+  enter(true);
+  assert.equal(submitted, 0);
+  enter(false);
+  assert.equal(submitted, 1);
+  click(panel, 'Magnet');
+  panel = await c.panel(true);
+  assert.equal(all(panel, 'svg').length, 1);
+  assert.ok(all(panel, 'line').some(l => l.props.strokeDasharray));
+  assert.deepEqual(all(panel, 'circle').map(c => c.props.r), [20, 15, 11]);
+  assert.ok(all(panel, 'button').some(b => b.props['aria-pressed'] === false));
+  await c.type('my own draft');
+  click(panel, 'Use in draft');
+  assert.equal(c.input.draft, 'my own draft');
+  await c.type('');
+  c.pending = { type: 'approval' };
+  await c.render();
+  click(panel, 'Use in draft');
+  assert.equal(c.insertions.length, 0);
+  c.pending = null;
+  await c.render();
+  click(panel, 'Use in draft');
+  assert.equal(c.insertions.length, 1);
+  assert.equal(c.input.draft, 'Goal\nCompare options');
+  assert.equal(c.events.length, 0);
+  input.props.onChange({ target: { value: 'what if offline?' } });
+  panel = await c.panel(true);
+  all(panel, 'form')[0].props.onSubmit({ preventDefault() {} });
+  assert.deepEqual(c.canvasRequests.at(-1).payload, { text: 'what if offline?', ids: [], revision: 'v1' });
 });

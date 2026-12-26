@@ -426,6 +426,23 @@ export class IntentPreparationEngine {
     this.#counters.cancelled++;
   }
 
+  // Rejoin only the original shared task in its live generation. Never
+  // restart an aborted read or turn a path match into verified evidence.
+  restoreShared(sessionId: string, intentId: string, taskId: string) {
+    this.#sweep();
+    const g = this.#sessions.get(sessionId);
+    const plan = g?.plans.find(p => p.intentId === intentId);
+    const task = g?.tasks.get(taskId);
+    if (!g || !plan || !task || !task.relatedIntentIds.length || task.relatedIntentIds.includes(intentId)
+        || !['pending', 'preparing', 'ready'].includes(task.status) || task.dependsOn.length
+        || task.capability !== 'file.read' || !plan.requirements.some(r => r.target === task.resourceKey)) return false;
+    task.relatedIntentIds.push(intentId);
+    plan.tasks.push(task);
+    plan.status = 'pending';
+    this.#refresh(g);
+    return true;
+  }
+
   requestCancel(sessionId: string, taskId: string, intentId?: string) {
     this.#sweep();
     const g = this.#sessions.get(sessionId);

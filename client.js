@@ -510,6 +510,259 @@ window.__ModuleLoader__.load({
       return { kind: 'followup', label: prompt, insert: prompt, note, anchor, until: end + 90000 };
     }
 
+    const canvasTitle = () => tr('未来画布', 'Future Canvas');
+    function ForkIcon({ size = 20 }) {
+      return h('svg', { width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.7, 'aria-hidden': true },
+        h('path', { d: 'M5 7v10m0-2c0-6 14-1 14-8' }),
+        ...[[5, 5], [19, 5], [5, 19]].map(([cx, cy]) => h('circle', { key: cx + ':' + cy, cx, cy, r: 2.3 })));
+    }
+
+    function registerCanvas(ctx) {
+      // The native guide is the only entry point. No automatic rightbar open.
+      const id = '@local/dsh-speculative/future-canvas';
+      const name = 'sidebar.right.pane.tab';
+      ctx.inject?.(['sidebarRightTabs'], child => {
+        if (!child.sidebarRightTabs?.register) return;
+        child.effect(() => child.sidebarRightTabs.register({
+          id, kind: 'dsh-speculative-future', title: canvasTitle,
+          guide: [{ id: 'canvas', title: canvasTitle, order: 65, icon: ForkIcon,
+            description: () => tr('比较方向、检查材料与回看预测', 'Compare directions, materials and outcomes') }],
+        }), 'dsh-speculative:canvas-type');
+        child.effect(() => child.slots.inject(name, () => child.slots.register({ name, key: id }, CanvasTab)),
+          'dsh-speculative:canvas-body');
+      });
+    }
+
+    function CanvasTab({ sessionId, useTabInfo, useSessions }) {
+      const { tab } = useTabInfo();
+      const cwd = useSessions?.(s => s.byId[sessionId]?.cwd);
+      return tab.visible && sessionId ? h(Canvas, { sessionId, cwd, key: JSON.stringify([sessionId, cwd]) }) : null;
+    }
+
+    const canvasStyles = [
+      '.dsh-future{height:100%;min-width:0;overflow:auto;box-sizing:border-box;overscroll-behavior:contain;padding:18px 16px 24px;font:inherit;font-size:13px;line-height:1.55;color:' + COLORS.text + ';overflow-wrap:anywhere;--line:' + COLORS.border + ';--ink:light-dark(#425cc5,#a9b9ff);--paper:var(--dsw-alias-bg-layer-1,Canvas);--wash:color-mix(in srgb,var(--ink) 9%,transparent)}',
+      '.dsh-future *{box-sizing:border-box}.dsh-future .row{display:flex;align-items:center;gap:6px;flex-wrap:wrap}.dsh-future .between{justify-content:space-between}',
+      '.dsh-future small{font-size:12px;color:' + COLORS.muted + '}.dsh-future strong{font-weight:600}.dsh-future .goal{font-size:16px;margin:8px 0 12px;white-space:pre-wrap}',
+      '.dsh-future button,.dsh-future input{font:inherit;background:transparent;color:inherit;border:1px solid var(--line);border-radius:7px;padding:5px 9px;min-width:0}.dsh-future button{cursor:pointer;line-height:1.45;font-size:12px}',
+      '.dsh-future button:disabled{opacity:.55;cursor:default}.dsh-future button:hover,.dsh-future button[aria-pressed=true]{background:var(--wash);color:var(--ink);border-color:var(--ink)}.dsh-future :focus-visible{outline:2px solid var(--ink);outline-offset:2px}',
+      '.dsh-future .path{position:relative;padding:10px 0 10px 21px;margin-left:5px;border-left:1px solid var(--line)}.dsh-future .path:before{content:"";position:absolute;top:23px;left:0;width:16px;border-top:1px solid var(--line)}',
+      '.dsh-future .path:after{content:"";width:7px;height:7px;position:absolute;top:20px;left:-4px;border-radius:50%;background:currentColor}.dsh-future .pull:after{background:var(--ink);box-shadow:0 0 0 4px var(--wash)}',
+      '.dsh-future .pick{display:flex;text-align:left;gap:7px;padding:6px 8px;width:100%;border-color:transparent;font-weight:500;font-size:13px;overflow-wrap:anywhere}.dsh-future .pick b,.dsh-future .accent{color:var(--ink)}',
+      '.dsh-future .info{margin:5px 0 8px 8px}.dsh-future .actions{margin-left:8px}.dsh-future details,.dsh-future .block{border-top:1px solid var(--line);padding:12px 0}.dsh-future summary{cursor:pointer;font-weight:500}',
+      '.dsh-future .item{margin-top:9px}.dsh-future form{padding:10px 0}.dsh-future form input{flex:1 1 135px;padding:7px 8px}.dsh-future .warn{color:inherit;border-left:2px solid #bd8131;padding-left:7px}',
+    ].join('');
+
+    function canvasStatus(status) {
+      const labels = {
+        ready: ['已核验', 'Verified'], context: ['会话上下文', 'Session context'], pending: ['待准备', 'Pending'],
+        unverified: ['未核验', 'Unverified'], archived: ['已收起', 'Set aside'], skipped: ['已跳过', 'Skipped'],
+        failed: ['准备失败', 'Failed'], expired: ['已失效', 'Expired'], partial: ['部分就绪', 'Partial'],
+        preparing: ['准备中', 'Preparing'], cancelling: ['正在取消', 'Stopping'], cancelled: ['已取消', 'Cancelled'],
+        discovered: ['已定位', 'Located'], simulation: ['沙盘假设', 'What if'], priority: ['优先', 'First'],
+        locked: ['已锁定', 'Pinned'], shared: ['共用材料', 'Shared'], likely: ['较相关', 'Likely'], alternative: ['备选', 'Alternative'],
+        hit: ['命中', 'Matched'], changed: ['转向', 'Changed course'], unused: ['未采用', 'Unused'],
+      };
+      return tr(...(labels[status] ?? labels.unverified));
+    }
+
+    function impactText(key) {
+      const impacts = {
+        local: ['改用本地存储与计算。需确认多端同步和设备容量。', 'Use local storage and computation. Check sync and device capacity.'],
+        server: ['可集中同步。需评估托管费用、权限与数据边界。', 'Centralized sync is possible. Review hosting costs, permissions and data boundaries.'],
+        offline: ['需预先缓存依赖，联网步骤延后并处理同步冲突。', 'Cache dependencies, defer network steps and resolve sync conflicts.'],
+        budget: ['先保留必要步骤，对比固定费用和按量费用。', 'Keep essential steps and compare fixed and usage costs.'],
+        review: ['暂未识别具体影响。请对照原目标核对前提和验收条件。', 'Impact unknown. Check assumptions and acceptance criteria against the goal.'],
+      };
+      return tr(...impacts[key]);
+    }
+
+    function magneticField(paths, letter, selected) {
+      // Elliptical rings keep the map readable in a narrow right pane. Distance
+      // tracks intent confidence. Only a positive planner estimate enlarges a node.
+      const nodes = paths.map((b, i) => {
+        const angle = -Math.PI / 2 + i * 2 * Math.PI / paths.length;
+        const scale = b.pull === 'priority' ? .59 : b.relevance === 'near' ? .72 : b.relevance === 'mid' ? .85 : 1;
+        return { ...b, x: 151 + 128 * scale * Math.cos(angle), y: 85 + 66 * scale * Math.sin(angle) };
+      });
+      const edges = [];
+      for (const [i, a] of nodes.entries()) {
+        edges.push(h('line', { key: a.id, x1: 151, y1: 85, x2: a.x, y2: a.y, stroke: 'currentColor', opacity: .24 }));
+        for (const b of nodes.slice(i + 1)) {
+          const source = a.sources.includes(b.id) || b.sources.includes(a.id);
+          if (source || a.tasks.some(task => b.tasks.includes(task))) {
+            edges.push(h('line', { key: a.id + b.id, x1: a.x, y1: a.y, x2: b.x, y2: b.y,
+              stroke: 'var(--ink)', strokeWidth: 1.5, strokeDasharray: source ? undefined : '3 4', opacity: .75 }));
+          }
+        }
+      }
+      return h('figure', { style: { margin: '6px 0 10px', textAlign: 'center' } },
+        h('svg', { viewBox: '0 0 302 170', width: '100%', style: { display: 'block', maxHeight: 160 }, 'aria-hidden': true },
+          ...[1, .72].map(scale => h('ellipse', { key: scale, cx: 151, cy: 85, rx: 128 * scale, ry: 66 * scale,
+            stroke: 'currentColor', strokeOpacity: .12, fill: 'none' })),
+          ...edges,
+          h('circle', { cx: 151, cy: 85, r: 20, fill: 'var(--ink)' }),
+          h('text', { x: 151, y: 89, fontSize: 11, fill: 'white', textAnchor: 'middle' }, tr('目标', 'Goal')),
+          ...nodes.map(b => h('g', { key: b.id, transform: 'translate(' + b.x + ' ' + b.y + ')' },
+            h('title', null, b.label),
+            h('circle', { r: b.value === 'positive' ? 15 : 11, stroke: 'var(--ink)', strokeWidth: b.locked ? 3 : 1,
+              fill: selected.includes(b.id) || b.pull === 'priority' ? 'var(--ink)' : 'var(--paper)' }),
+            h('text', { y: 4, textAnchor: 'middle', fontWeight: 600, fontSize: 11,
+              fill: selected.includes(b.id) || b.pull === 'priority' ? 'white' : 'var(--ink)' }, letter(b.id))))),
+        h('figcaption', null, h('small', null, tr('近处更相关 · 大点预计可节时 · 虚线共用材料', 'Nearer means more relevant · Larger means potential savings · Dashes link shared work'))));
+    }
+
+    function Canvas({ sessionId, cwd }) {
+      const [data, setData] = React.useState(null);
+      const [selection, select] = React.useState([]);
+      const [text, setText] = React.useState('');
+      const [notice, announce] = React.useState('');
+      const [busy, setBusy] = React.useState(false);
+      const [magnet, setMagnet] = React.useState(false);
+      const request = React.useRef(null);
+      React.useEffect(() => {
+        let disposed = false, timer, current, lastTurn, writing = false;
+        const load = async payload => {
+          if (disposed || writing) return;
+          clearTimeout(timer);
+          current?.abort();
+          const controller = current = new AbortController();
+          if (payload) { writing = true; setBusy(true); }
+          try {
+            const response = await fetch('/api/speculative/canvas?sessionId=' + encodeURIComponent(sessionId), {
+              credentials: 'same-origin', signal: controller.signal,
+              ...(payload ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload) } : {}),
+            });
+            if (!response.ok) throw Error();
+            const result = await response.json();
+            if (disposed || controller !== current || result.sessionId !== sessionId) return;
+            if (result.turn !== lastTurn) {
+              lastTurn = result.turn;
+              select([]); setText(''); announce('');
+            }
+            setData(result);
+            if (result.result === 'ok') {
+              select([]); setText(''); announce(tr('画布已更新', 'Canvas updated'));
+            } else if (result.result) {
+              const messages = {
+                clarify: ['请点选一个方向，合并时选两个。', 'Select one direction, or two to merge.'],
+                stale: ['方向已更新，请重新选择。', 'Directions changed. Select again.'],
+                limit: ['本轮方向或锁定数量已达上限。', 'Branch or pin limit reached.'],
+                invalid: ['试试「保留」「取消」「合并」或「如果…」。', 'Try keep, cancel, merge or what if.'],
+              };
+              announce(tr(...messages[result.result]));
+            }
+          } catch {
+            if (!disposed && controller === current) {
+              setData(null);
+              announce(tr('画布暂时不可用，稍后自动重试。', 'Canvas unavailable. Retrying shortly.'));
+            }
+          } finally {
+            if (!disposed && controller === current) {
+              if (writing) { writing = false; setBusy(false); }
+              timer = setTimeout(() => load(), 4000);
+            }
+          }
+        };
+        request.current = load;
+        load();
+        return () => { disposed = true; request.current = null; clearTimeout(timer); current?.abort(); };
+      }, [sessionId, cwd]);
+
+      const root = (...children) => h('section', { className: 'dsh-future', 'aria-label': canvasTitle() },
+        h('style', null, canvasStyles), ...children);
+      if (!data?.goal) return root(h(ForkIcon, {}), h('div', { className: 'goal' }, canvasTitle()),
+        h('small', { role: 'status' }, notice || (data
+          ? tr('发送一条具体目标，画布会在本会话中展示后续方向。', 'Send a specific goal to see directions for this session.')
+          : tr('正在读取当前目标…', 'Loading the goal…'))));
+      const branches = data.branches;
+      const ids = selection.filter(id => branches.some(b => b.id === id));
+      const action = (name, targets = ids) => request.current?.({ revision: data.revision, action: name, ids: targets });
+      const button = (label, onClick, props = {}) => h('button', { type: 'button', onClick, disabled: busy, ...props }, label);
+      const name = id => branches.find(b => b.id === id)?.label;
+      const weight = ['priority', 'locked', 'shared', 'likely', 'alternative'];
+      const live = branches.filter(b => !b.archived);
+      if (magnet || data.folded) live.sort((a, b) => weight.indexOf(a.pull) - weight.indexOf(b.pull));
+      const letter = id => String.fromCharCode(65 + branches.findIndex(b => b.id === id));
+      const insert = branch => {
+        const slot = editors.get(sessionId)?.current;
+        const span = slot?.canvasIdle && slot.cwd === cwd && !slot.composing.current && capture(slot.actions, '', slot.rev);
+        const prompt = [
+          branch.origin || data.goal, branch.sources.length ? branch.sources.map(name).join(' + ') : branch.label,
+          branch.conflicts.length ? tr('请先确认服务器约束冲突。', 'Confirm conflicting server constraints first.') : '',
+          data.folded ? tr('直接给我最终方案，保留必要确认与权限步骤。', 'Give the final plan, retaining necessary confirmations and permissions.') : '',
+        ].filter(Boolean).join('\n');
+        try {
+          if (span && slot.actions.insertText(prompt, span) === true) {
+            announce(tr('已填入草稿，请检查后发送。', 'Draft inserted. Review before sending.'));
+            return;
+          }
+        } catch { /* A native input transition can invalidate the captured range. */ }
+        announce(tr('请等待会话空闲并清空输入框，再填入。', 'Wait for an idle session and an empty composer.'));
+      };
+      const node = b => h('div', { key: b.id, className: 'path' + (magnet && b.pull !== 'alternative' ? ' pull' : ''), role: 'listitem' },
+        button(h(React.Fragment, null, h('b', null, letter(b.id)), b.label), () => {
+          if (ids.includes(b.id)) select(ids.filter(i => i !== b.id));
+          else if (ids.length < 2) select([...ids, b.id]);
+          else { announce(tr('请先取消一个选择。', 'Deselect one direction first.')); return; }
+          announce('');
+        }, { className: 'pick', 'aria-pressed': ids.includes(b.id) }),
+        h('div', { className: 'info' },
+          h('small', { className: b.status === 'ready' ? 'accent' : '' }, [canvasStatus(b.status), b.locked && canvasStatus('locked'),
+            (magnet || b.pull === 'priority') && b.pull !== 'locked' && canvasStatus(b.pull),
+            b.sources.length && tr('来自 ', 'From ') + b.sources.map(letter).join(' + ')].filter(Boolean).join(' · ')),
+          b.origin && h('div', null, tr('原目标 · ', 'Earlier goal · '), b.origin),
+          b.impact && h('div', null, impactText(b.impact)),
+          b.conflicts.length > 0 && h('div', { className: 'warn' }, tr('待确认 · 是否允许使用服务器？', 'Conflict · Is a server allowed?'))),
+        h('div', { className: 'row actions' },
+          button(b.locked ? tr('解锁', 'Unpin') : tr('保留', 'Keep'), () => action(b.locked ? 'unlock' : 'lock', [b.id])),
+          button(tr('优先', 'First'), () => action('prioritize', [b.id])),
+          button(tr('取消', 'Cancel'), () => action('cancel', [b.id])),
+          button(tr('填入草稿', 'Use in draft'), () => insert(b))));
+      const archived = branches.filter(b => b.archived);
+      const paths = data.folded ? live.slice(0, 1) : live;
+      const material = r => h('div', { className: 'item', key: r.id },
+        h('small', { className: 'accent' }, r.owners.map(letter).join(' + '), ' → '),
+        r.target, h('small', null, ' · ', r.capability === 'file.glob' ? tr('查找', 'Find') : tr('读取', 'Read'),
+          ' · ', canvasStatus(r.status), r.dependsOn.length ? tr(' · 依赖查找结果', ' · After discovery') : ''));
+      return root(
+        h('div', { className: 'row between' },
+          h('strong', { className: 'row' }, h(ForkIcon, {}), tr('当前目标', 'Current goal')),
+          h('div', { className: 'row' },
+            button(tr('磁场', 'Magnet'), () => setMagnet(!magnet), { 'aria-pressed': magnet, title: tr('优先显示锁定、共享或相关方向', 'Bring pinned, shared and likely paths closer') }),
+            button(data.folded ? tr('展开', 'Expand') : tr('最终方案', 'Final plan'), () => action(data.folded ? 'expand' : 'fold')))),
+        h('div', { className: 'goal' }, data.goal),
+        magnet && paths.length > 0 && magneticField(paths, letter, ids),
+        data.folded ? h('small', null, tr('只显示首选方向。必要确认与权限请求仍保留。', 'Showing the first path. Confirmations and permission prompts stay visible.'))
+          : h('small', null, tr('点击方向选中，选择两个可合并', 'Select a direction or pick two to merge')),
+        h('div', { role: 'list' }, ...paths.map(node)),
+        h('form', { onSubmit: e => {
+          e.preventDefault();
+          if (text.trim() && !busy) request.current?.({ text: text.trim(), ids, revision: data.revision });
+        } },
+          h('div', { className: 'row' },
+            h('input', { value: text, maxLength: 180, disabled: busy, 'aria-label': tr('画布指令', 'Canvas command'),
+              placeholder: tr('如果不使用服务器呢？', 'What if we go offline?'),
+              onKeyDown: e => { e.stopPropagation(); if (e.key === 'Enter' && !e.nativeEvent?.isComposing && e.keyCode !== 229) {
+                e.preventDefault(); e.currentTarget.form?.requestSubmit();
+              } },
+              onChange: e => setText(e.target.value) }),
+            h('button', { type: 'submit', disabled: busy || !text.trim() }, tr('应用', 'Apply')),
+            button(tr('合并', 'Merge'), () => action('merge'), { disabled: busy || ids.length !== 2 })),
+          h('small', { role: 'status' }, notice || tr('仅本地 · 试试保留、取消或「如果…」沙盘推演', 'Local only · Try keep, cancel or what if'))),
+        data.materials.length > 0 && h('div', { className: 'block' }, h('strong', null, tr('准备材料', 'Materials')), ...data.materials.map(material)),
+        !data.folded && data.questions.length > 0 && h('details', null, h('summary', null, tr('未决问题', 'Open questions')),
+          ...data.questions.map(q => h('div', { className: 'item', key: q }, q))),
+        archived.length > 0 && h('details', null, h('summary', null, tr('已收起', 'Set aside'), ' · ', archived.length),
+          ...archived.map(b => h('div', { className: 'row between item', key: b.id },
+            h('span', null, letter(b.id), ' · ', b.label), button(tr('恢复', 'Restore'), () => action('restore', [b.id]))))),
+        h('details', null, h('summary', null, tr('预测回放', 'Replay'), ' · ', data.replay.length),
+          !data.replay.length && h('small', null, tr('下一次发送后可回看实际选择。', 'Send another message to see what happened.')),
+          ...data.replay.map((r, i) => h('div', { className: 'block item', key: i },
+            h('strong', null, r.goal),
+            ...r.suggestions.map((s, j) => h('div', { key: j }, s.label, h('small', null, ' · ', canvasStatus(s.outcome), ' · ', canvasStatus(s.status), s.learned && tr(' · 已学习', ' · Learned')))),
+            h('div', { className: 'item' }, tr('实际发送 → ', 'Sent → '), r.actual)))));
+    }
+
     function SpeculativeStatus(props = {}) {
       const { sessionId, inputActions } = props;
       const state = props.useInput?.(s => s);
@@ -550,15 +803,16 @@ window.__ModuleLoader__.load({
       const ordinary = plainInput(state) && !composing && !pending;
       const published = useDraft(sessionId, ordinary ? text : '', revision, state?.phase);
       const optedIn = (override ?? stats?.nextIntent?.proactiveHints) === true;
-      const available = !!sessionId && ordinary && optedIn && !session?.removed &&
+      const safeEditor = !!sessionId && ordinary && !session?.removed &&
         !session?.promptError && !session?.lastAgentError && !session?.pendingSubmissions?.length &&
         !session?.subagent && !session?.awaitingFirstTurn && !session?.loadingOlder && !session?.openError;
+      const available = safeEditor && optedIn;
       const enabled = available && !session?.running;
       const chat = props.useChat?.(s => optedIn && !text ? s : null);
       const exchange = latestExchange(chat, sessionId, cwd);
       const turnKey = exchange?.key;
       const editor = React.useRef(null);
-      editor.current = { idle: enabled && !text, rev: revision, cwd, turn: turnKey, actions: inputActions, composing: composingNow };
+      editor.current = { canvasIdle: safeEditor && !session?.running && !text, idle: enabled && !text, rev: revision, cwd, turn: turnKey, actions: inputActions, composing: composingNow };
       React.useEffect(() => {
         editors.set(sessionId, editor);
         return () => { if (editors.get(sessionId) === editor) editors.delete(sessionId); };
@@ -1222,6 +1476,7 @@ window.__ModuleLoader__.load({
       inject: ['slots'],
       apply(ctx) {
         slots = ctx.slots;
+        try { registerCanvas(ctx); } catch { /* Optional right sidebar. */ }
         ctx.slots.inject('conversation.input.dock', () =>
           ctx.slots.register(
             {

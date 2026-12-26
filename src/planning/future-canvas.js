@@ -1,0 +1,230 @@
+import { randomUUID } from 'node:crypto';
+
+// The canvas owns user choices, never file contents, permissions or evidence.
+// Every live status is projected from the current generation of the planner.
+const unique = items => [...new Set(items)];
+const active = branch => !branch.archived;
+const MAX_BRANCHES = 10;
+const TTL = 30 * 60_000;
+
+// A rejected suggestion is not an adoption, even when quoted verbatim.
+export function matchesDirection(text, label) {
+  if (!label) return false;
+  const at = text.indexOf(label);
+  return at >= 0 && !/(?:不(?:要|用|必|想)|别|取消|跳过|不要再|do not|don't|skip)\s*[「“"]?$/i.test(text.slice(0, at));
+}
+
+function scenario(text, goal) {
+  const noServer = /(?:不用|不使用|不依赖|没有|去掉|无|without |no )\s*(?:服务器|server)/i;
+  const server = /(?:使用|需要|必须|依赖|保留|部署|use |require )\s*(?:服务器|server)/i;
+  const local = noServer.test(text);
+  const remote = !local && server.test(text);
+  const conflict = local && !noServer.test(goal) && server.test(goal) || remote && noServer.test(goal);
+  const impact = local ? 'local' : remote ? 'server'
+    : /离线|断网|offline|无网络/i.test(text) ? 'offline'
+    : /预算|成本|费用|budget|cost/i.test(text) ? 'budget' : 'review';
+  return { impact, conflicts: conflict ? ['server'] : [] };
+}
+
+// Free text is a local control language. Fail closed for compound or ambiguous
+// instructions. Selection is supplied by the issuing tab, never another tab.
+function parse(text, selected, branches) {
+  const input = text.trim().replace(/[。！!]+$/, '');
+  const live = branches.filter(active);
+  if (/^(?:如果|假如|假设|要是|what if )\s*\S+/i.test(input)) return { action: 'simulate', label: input };
+  if (/^(直接给我最终方案|折叠|final plan)$/i.test(input)) return { action: 'fold' };
+  if (/^(展开|expand)$/i.test(input)) return { action: 'expand' };
+  if (/^(把这两个(?:方案|方向)结合起来|合并|merge)$/i.test(input)) return { action: 'merge', ids: selected.length ? selected : live.map(b => b.id) };
+  if (/^(回到刚才那个方向|恢复|restore)$/i.test(input)) {
+    const past = branches.filter(b => b.archived);
+    return { action: 'restore', ids: selected.length ? selected : past.map(b => b.id) };
+  }
+  const action = /^(这个方向先保留|保留|锁定|keep|lock)$/i.test(input) ? 'lock'
+    : /^(这个不用准备|这个方向不用考虑|取消|取消准备|cancel)$/i.test(input) ? 'cancel'
+    : /^(优先|先做这个|prioritize)$/i.test(input) ? 'prioritize' : null;
+  if (action) return { action, ids: selected.length ? selected : live.map(b => b.id) };
+  const named = /^(保留|锁定|取消|优先|先研究|先做|keep |cancel |prioritize )(.+)$/i.exec(input);
+  if (!named) return {};
+  const topic = named[2].trim();
+  const matches = live.filter(b => b.label.includes(topic));
+  const verb = /取消|cancel/i.test(named[1]) ? 'cancel' : /锁定|保留|keep/i.test(named[1]) ? 'lock' : 'prioritize';
+  if (!matches.length && /^先研究/.test(input) && topic.length >= 2 && !/[，。、或和]/.test(topic)) {
+    return { action: 'focus', label: '研究' + topic };
+  }
+  return { action: verb, ids: matches.map(b => b.id) };
+}
+
+function materialize(state, plans) {
+  const resources = new Map();
+  const branches = state.branches.map(branch => {
+    const { types, score, ...node } = branch;
+    const related = plans.filter(p => types.some(type => state.intents.get(type) === p.intentId));
+    const tasks = unique(related.flatMap(p => p.tasks.map(t => t.id)));
+    for (const plan of related) for (const task of plan.tasks) {
+      if (!resources.has(task.id)) resources.set(task.id, {
+        id: task.id, target: task.resourceKey, capability: task.capability,
+        dependsOn: task.dependsOn, status: task.status, owners: [],
+      });
+      const resource = resources.get(task.id);
+      if (active(branch) && !resource.owners.includes(node.id)) resource.owners.push(node.id);
+    }
+    const statuses = related.map(p => p.status);
+    const status = node.archived ? 'archived' : node.impact || node.hypothetical ? 'simulation'
+      : !types.length || related.length !== types.length ? 'unverified'
+      : !tasks.length && related.every(p => p.requirements.every(r => r.type === 'conversation-reference')) ? 'context'
+      : statuses.every(s => s === 'ready') ? 'ready'
+      : statuses.find(s => s !== 'ready') || 'unverified';
+    const benefit = Math.max(0, ...related.map(p => p.expectedBenefit || 0));
+    return { ...node, tasks, status, relevance: score >= .65 ? 'near' : score >= .55 ? 'mid' : 'far',
+      value: benefit > 0 ? 'positive' : 'unknown' };
+  });
+  const materials = [...resources.values()].filter(r => r.owners.length);
+  for (const node of branches) {
+    node.shared = materials.some(r => r.owners.length > 1 && r.owners.includes(node.id));
+    const branch = state.branches.find(b => b.id === node.id);
+    node.pull = node.id === state.priority ? 'priority' : node.locked ? 'locked'
+      : node.shared ? 'shared' : branch.score >= 0.65 ? 'likely' : 'alternative';
+  }
+  return { branches, materials };
+}
+
+export class FutureCanvas {
+  #sessions = new Map();
+  #limit;
+  #sequence = 0;
+  constructor(limit = 32) { this.#limit = limit; }
+  clear(id) { this.#sessions.delete(id); }
+  clearAll() { this.#sessions.clear(); }
+  #get(id) {
+    const state = this.#sessions.get(id);
+    if (state && Date.now() >= state.expires) { this.clear(id); return; }
+    return state;
+  }
+  token(id) { return this.#get(id)?.revision; }
+  workspace(id) { return this.#get(id)?.workspace; }
+
+  confirm(id, snapshot, predictions, plans, learnedId, actual = snapshot.currentGoal) {
+    const old = this.#get(id);
+    const goal = snapshot.currentGoal;
+    const replay = old?.replay ?? [];
+    if (old) {
+      const previous = materialize(old, plans).branches;
+      const hit = previous.filter(b => matchesDirection(actual, b.label)).sort((a, b) => b.label.length - a.label.length)[0];
+      replay.unshift({ goal: old.goal, actual: actual.slice(0, 240),
+        suggestions: previous.map((b, i) => ({ label: b.label, status: b.status,
+          learned: hit === b && !!learnedId && old.branches[i].types.some(type => old.intents.get(type) === learnedId),
+          outcome: hit === b ? 'hit' : hit || b.archived || b.impact ? 'unused' : 'changed' })) });
+      replay.length = Math.min(8, replay.length);
+    }
+    const branches = predictions.map(p => ({
+      id: 'b' + ++this.#sequence, label: p.description, types: [p.type], score: p.confidence,
+      locked: false, archived: false, sources: [], conflicts: [],
+    }));
+    // Preserve directions across turns, never carry their old evidence into a new goal.
+    const past = old ? old.branches.filter(b => b.locked) : [];
+    const prior = old?.branches.find(b => b.id === old.priority) ?? old?.branches.find(active);
+    if (prior && !past.includes(prior)) past.push(prior);
+    for (const b of past.slice(0, 4)) branches.push({ ...b, types: [], sources: [], archived: true, origin: b.origin ?? old.goal });
+    this.clear(id);
+    this.#sessions.set(id, { goal, questions: snapshot.unresolvedQuestions.slice(-3), branches, replay,
+      intents: new Map(), detached: new Map(), turn: this.#sequence, workspace: old?.workspace, revision: randomUUID(), expires: Date.now() + TTL, folded: false });
+    if (this.#sessions.size > this.#limit) this.clear(this.#sessions.keys().next().value);
+  }
+
+  // Resolve by semantic type on each idle replan. Intent and task ids are
+  // generation-specific. A merged branch counts as a consumer of both plans.
+  ordered(id, predictions, forHints = false) {
+    const state = this.#get(id);
+    if (!state) return predictions;
+    const live = state.branches.filter(b => active(b) && (!forHints || !b.sources.length));
+    if (forHints && state.folded) return [];
+    const first = live.find(b => b.id === state.priority);
+    return predictions.filter(p => live.some(b => b.types.includes(p.type)))
+      .sort((a, b) => Number(!!first?.types.includes(b.type)) - Number(!!first?.types.includes(a.type)));
+  }
+
+  bind(id, predictions, workspace) {
+    const state = this.#get(id);
+    if (!state) return;
+    if (workspace && state.workspace && state.workspace !== workspace) { this.clear(id); return; }
+    if (workspace) state.workspace = workspace;
+    state.detached.clear();
+    state.intents = new Map(predictions.map(p => [p.type, p.id]));
+  }
+
+  view(id, plans) {
+    const state = this.#get(id);
+    if (!state) return { sessionId: id, branches: [], materials: [], replay: [] };
+    const { goal, revision, turn, questions, folded, replay, priority } = state;
+    return { sessionId: id, goal, revision, turn, questions, folded, replay, priority, ...materialize(state, plans) };
+  }
+
+  control(id, payload, plans, cancel, restore) {
+    const state = this.#get(id);
+    if (!state || payload.revision !== state.revision) return 'stale';
+    const { branches } = state;
+    const selection = payload.ids ?? [];
+    if (!Array.isArray(selection) || selection.length > 2 || unique(selection).length !== selection.length ||
+        selection.some(key => !branches.some(b => b.id === key))) return 'clarify';
+    if (payload.text !== undefined && (typeof payload.text !== 'string' || payload.text.length > 180)) return 'invalid';
+    const command = payload.text !== undefined ? parse(payload.text, selection, branches)
+      : { action: payload.action, ids: selection };
+    const { action, ids = [], label } = command;
+    const chosen = branches.filter(b => ids.includes(b.id));
+    const [one, two] = chosen;
+    if (action === 'fold' || action === 'expand') {
+      state.folded = action === 'fold';
+    } else if (action === 'merge' || action === 'simulate' || action === 'focus') {
+      if (branches.length >= MAX_BRANCHES) return 'limit';
+      if (action === 'merge' && (chosen.length !== 2 || !chosen.every(active))) return 'clarify';
+      if (action !== 'merge' && !label) return 'invalid';
+      const sources = action === 'merge' ? chosen : [];
+      const conflicts = unique(sources.flatMap(b => b.conflicts));
+      if (sources.some(b => b.impact === 'local') && sources.some(b => b.impact === 'server')) conflicts.push('server');
+      const created = { id: 'b' + ++this.#sequence, label: label ?? (one.label + ' + ' + two.label).slice(0, 180),
+        hypothetical: sources.some(b => b.impact || b.hypothetical),
+        sources: sources.map(b => b.id), types: unique(sources.flatMap(b => b.types)),
+        conflicts: unique(conflicts), archived: false, locked: false };
+      if (action === 'simulate') Object.assign(created, scenario(label, state.goal));
+      else state.priority = created.id;
+      state.folded = false;
+      branches.push(created);
+    } else {
+      if (!['lock', 'unlock', 'prioritize', 'cancel', 'restore'].includes(action)) return 'invalid';
+      if (chosen.length !== 1 || one.archived !== (action === 'restore')) return 'clarify';
+      if (action === 'lock' || action === 'unlock') {
+        if (action === 'lock' && branches.filter(b => b.locked).length >= 4) return 'limit';
+        one.locked = action === 'lock';
+      }
+      if (action === 'prioritize' || action === 'restore') {
+        if (action === 'restore') {
+          for (const type of one.types) {
+            const intentId = state.intents.get(type);
+            for (const taskId of state.detached.get(intentId) ?? []) restore(taskId, intentId);
+            state.detached.delete(intentId);
+          }
+        }
+        one.archived = false;
+        state.priority = one.id;
+      }
+      if (action === 'cancel') {
+        one.archived = true;
+        state.folded = false;
+        one.locked = false;
+        if (state.priority === one.id) state.priority = undefined;
+        for (const type of one.types) {
+          if (branches.some(b => active(b) && b.types.includes(type))) continue;
+          const plan = plans.find(p => p.intentId === state.intents.get(type));
+          for (const task of plan?.tasks ?? []) {
+            if (cancel(task.id, plan.intentId) !== 'shared') continue;
+            const detached = state.detached.get(plan.intentId) ?? new Set();
+            detached.add(task.id);
+            state.detached.set(plan.intentId, detached);
+          }
+        }
+      }
+    }
+    state.revision = randomUUID();
+    return 'ok';
+  }
+}

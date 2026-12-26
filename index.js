@@ -30,6 +30,7 @@ import { createIdlePreparer } from './src/interaction/idle-preparer.runtime.js';
 import { IntentMemoryStore } from './src/prediction/intent-memory.runtime.js';
 import { SessionPredictionStore } from './src/prediction/session-predictions.runtime.js';
 import { SuggestionFeedbackTracker } from './src/interaction/suggestion-feedback.runtime.js';
+import { FutureCanvas, matchesDirection } from './src/planning/future-canvas.js';
 import { IntentPreparationEngine } from './src/planning/intent-preparer.runtime.js';
 import { createModelStreamObserver } from './src/interaction/model-observer.runtime.js';
 import { createPredictionRuntime } from './src/prediction/runtime.runtime.js';
@@ -171,6 +172,7 @@ export function apply(ctx, rawConfig) {
   const draftPreviewMemory = new IntentMemoryStore({ maxSessions: 16 });
   const sessionPredictions = new SessionPredictionStore({ maxSessions: config.maxDraftSessions });
   const suggestionFeedback = new SuggestionFeedbackTracker();
+  const canvas = new FutureCanvas(config.maxDraftSessions);
   const intentEngine = new IntentPreparationEngine({ maxSessions: config.maxDraftSessions, lookup: id => store.get(id) });
   const activeSessionIds = new Set();
   const lastConfirmedDraft = new Map();
@@ -360,13 +362,22 @@ export function apply(ctx, rawConfig) {
     if (lastConfirmedDraft.size > config.maxDraftSessions) lastConfirmedDraft.delete(lastConfirmedDraft.keys().next().value);
     const previous = sessionPredictions.query(id);
     sessionPredictions.clear(id);
-    for (const item of previous?.predictions ?? []) {
-      if (!item.description || !text.includes(item.description)) continue;
+    let learnedId;
+    for (const item of canvas.ordered(id, previous?.predictions ?? [], true)) {
+      if (!matchesDirection(text, item.description)) continue;
       const hit = suggestionFeedback.naturalHit(id, item.id);
-      if (dashboardSettings.localLearning && hit.weight > 0) intentMemory.feedback(id, item.id, 'accepted');
+      if (dashboardSettings.localLearning && hit.weight > 0 && intentMemory.feedback(id, item.id, 'accepted')) learnedId = item.id;
       break;
     }
-    if (text.length >= 4 && !text.startsWith('/')) intentMemory.confirmSubmission(id, text);
+    if (text && !/^[/!]/.test(text)) {
+      // A short acknowledgement can resolve a prediction without replacing
+      // the confirmed goal or teaching a new preference.
+      if (text.length >= 4) intentMemory.confirmSubmission(id, text);
+      if (config.nextIntentMode !== 'off' && (text.length >= 4 || canvas.token(id))) {
+        const snapshot = intentMemory.snapshot(id);
+        if (snapshot) canvas.confirm(id, snapshot, intentMemory.predict(id), intentEngine.plans(id), learnedId, text);
+      }
+    }
     if (drafts?.get(id)?.text.trim() === text) {
       draftPreviewMemory.clear(id);
     }
@@ -641,6 +652,7 @@ export function apply(ctx, rawConfig) {
   });
 
   function clearPreparation(sessionId) {
+    canvas.clear(sessionId);
     idlePreparer?.clear(sessionId);
     intentEngine.clearSession(sessionId);
     sessionPredictions.clear(sessionId);
@@ -650,6 +662,7 @@ export function apply(ctx, rawConfig) {
     store.dropAgent(sessionId);
   }
   ctx.effect(() => () => {
+    canvas.clearAll();
     intentEngine.clearAll();
     prefetcher?.cancelAll();
     sequencePrefetcher?.cancelAll();
@@ -991,9 +1004,9 @@ export function apply(ctx, rawConfig) {
               const currentDraft = drafts?.get?.(sessionId);
               if (currentDraft && (currentDraft.phase !== 'plain' || (currentDraft.text ?? '').trim().length > 0)) return;
               const revision = interactionRevisions.get(sessionId)?.revision ?? 0;
-              const predictedIntents = intentMemory.predict(sessionId);
+              const candidates = intentMemory.predict(sessionId);
               const snapshot = intentMemory.snapshot(sessionId);
-              if (!snapshot || !predictedIntents.length) return;
+              if (!snapshot || !candidates.length) return;
               const agent = agents?.get?.(sessionId);
               let workspace = '';
               if (agent && snapshot.mentionedEntities.length) {
@@ -1005,6 +1018,9 @@ export function apply(ctx, rawConfig) {
               if (signal.aborted) return;
               if (workspace) await revalidatePlans(sessionId, signal);
               if (signal.aborted || !config.idlePrepare || revision !== (interactionRevisions.get(sessionId)?.revision ?? 0)) return;
+              const predictedIntents = canvas.ordered(sessionId, candidates);
+              if (!predictedIntents.length) return;
+              canvas.bind(sessionId, predictedIntents, workspace ? sha256Text(workspace) : '');
               const { active, queued } = prefetchScheduler.stats();
               const compiled = intentEngine.plan({
                 sessionId, workspaceId: workspace, revision, snapshot, predictions: predictedIntents,
@@ -1660,7 +1676,7 @@ export function apply(ctx, rawConfig) {
               requirements: plan.requirements.map((req) => ({ id: req.id, type: req.type, target: req.target, required: req.required, coverage: req.coverage, existingEvidenceIds: req.existingEvidenceIds })),
               tasks: plan.tasks.map((task) => ({ id: task.id, capability: task.capability, arguments: task.arguments, status: task.status, started: task.started === true, dependsOn: task.dependsOn, relatedIntentIds: task.relatedIntentIds, utility: task.utility })),
             }));
-            return new Response(JSON.stringify({ sessionId: entry.sessionId, agentId: entry.agentId, workspaceId: entry.workspaceId, instanceId: entry.instanceId, turnId: entry.turnId, revision: entry.revision, createdAt: entry.createdAt, expiresAt: entry.expiresAt, predictions: entry.predictions, plans, draftPreview }), {
+            return new Response(JSON.stringify({ sessionId: entry.sessionId, agentId: entry.agentId, workspaceId: entry.workspaceId, instanceId: entry.instanceId, turnId: entry.turnId, revision: entry.revision, createdAt: entry.createdAt, expiresAt: entry.expiresAt, predictions: canvas.ordered(sessionId, entry.predictions, true), plans, draftPreview }), {
               status: 200, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
             });
           },
@@ -1753,6 +1769,7 @@ export function apply(ctx, rawConfig) {
           methods: ['POST'],
           requestBody: 'buffered',
           fetch: async () => {
+            canvas.clearAll();
             intentMemory.clearLearning();
             idlePreparer?.clearAll();
             intentEngine.clearAll();
@@ -1765,6 +1782,44 @@ export function apply(ctx, rawConfig) {
           },
         }),
       'dsh-speculative:privacy-clear-route',
+    );
+    ctx.effect(
+      () => connection.fetch.register({
+        path: '/api/speculative/canvas',
+        methods: ['GET', 'POST'],
+        requestBody: 'buffered',
+        fetch: async request => {
+          const url = new URL(request.url, 'http://localhost');
+          const id = url.searchParams.get('sessionId') ?? '';
+          const reply = (body, status = 200) => Response.json(body, { status, headers: { 'cache-control': 'no-store' } });
+          if (!id || id.length > 160) return reply({ result: 'invalid' }, 400);
+          const empty = { sessionId: id, branches: [], replay: [], materials: [] };
+          const revision = canvas.token(id);
+          if (!revision) return reply(empty);
+          let payload;
+          if (request.method === 'POST') {
+            try { payload = await request.json(); } catch { return reply({ result: 'invalid' }, 400); }
+            if (!payload || payload.revision !== revision) return reply({ ...empty, result: 'stale' });
+          }
+          const workspace = canvas.workspace(id);
+          if (workspace) {
+            let cwd;
+            try { cwd = await workingDirectory.ensure(agents?.get?.(id), request.signal); } catch { return reply(empty); }
+            if (!cwd || sha256Text(path.resolve(cwd)) !== workspace) return reply(empty);
+          }
+          // Restoring a label never resurrects an expired read. Check file
+          // identity and tool availability again before exposing any status.
+          await revalidatePlans(id, AbortSignal.timeout(config.prefetchTimeoutMs));
+          if (request.signal?.aborted || revision !== canvas.token(id) || workspace !== canvas.workspace(id)) {
+            return reply({ ...empty, result: 'stale' });
+          }
+          const result = payload ? canvas.control(id, payload, intentEngine.plans(id),
+            (taskId, intentId) => intentEngine.requestCancel(id, taskId, intentId),
+            (taskId, intentId) => intentEngine.restoreShared(id, intentId, taskId)) : undefined;
+          return reply({ ...canvas.view(id, intentEngine.plans(id)), result });
+        },
+      }),
+      'dsh-speculative:canvas-route',
     );
     ctx.effect(
       () =>

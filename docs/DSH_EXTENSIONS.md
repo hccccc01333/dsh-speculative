@@ -38,7 +38,7 @@
 | 意图回声 | `chat/contract/slots.ts:239–245,480–491`。重放用户消息前的 `conversation.chat.user.before` 是基于持久来源的单选装饰链，待发送与 steering 行不适用 | 缺少通用的回答前插槽。优先在输入区显示短暂的可见目标，首个正式答复到达后移除。不要读取隐藏推理或把推断写入消息 |
 | 文本选区、语义旁注 | `dsh-message-quotes/src/client/index.ts:37–55`、`QuoteSelection.tsx:6–23,58`、`conversation/contract/text-interaction.ts:5–35`、`chat/contract/slots.ts:440–456` | 有引用插件时优先追加 `conversation.chat.selection-actions`。独立手势需通过 `conversation.chat.text-interaction` 注册。选区文本不保证源段落偏移。`conversation.chat.aside` 是独占会话边栏，无法据此插入任意段落。缺席时退到轮末 |
 | 幽灵工具流 | `dsh-client-ui-tool/src/client/contract/slots.ts:16–27`、`chat/contract/slots.ts:466–478`。工具视图和聊天节点按键分派，同键可能替换原内容 | 不注册同名原生工具渲染器，不造虚假 callId。先在独立预测区域展示候选，真实执行由宿主工具流显示。无安全追加位置时收至画布 |
-| Future Canvas | `right/index.ts:185–186,245–250`、`right/tab-registry.ts:94–132`、`right/contract/slots.ts:59–78`。**可接入**。实例见 `dsh-client-ui-sidebar-files/src/client/index.ts:176–198` | 通过 `ctx.sidebarRightTabs.register` 注册独立 id 与 kind，用相同 id 注册 `sidebar.right.pane.tab`，标题可用 `sidebar.right.pane.tab.title`。用户主动打开才调用右栏服务。不抢占文件或终端标签。服务缺失时可评估 `conversation.view` 会话视图 |
+| Future Canvas | `right/index.ts:185–186,245–250`、`right/tab-registry.ts:94–132`、`right/contract/slots.ts:59–78`。**已在隔离 Web 0.3.0-rc.5 实测**。实例见 `dsh-client-ui-sidebar-files/src/client/index.ts:176–198` | 通过 `ctx.sidebarRightTabs.register` 注册独立 id 与 kind，用相同 id 注册 `sidebar.right.pane.tab`，标题可用 `sidebar.right.pane.tab.title`。V1.5 通过可选注入在右栏新建标签的 guide 注册入口，按 `useTabInfo().tab.visible` 挂载画布。不抢占文件或终端标签，服务缺失时保留原生聊天 |
 | 交互图表、计算器 | `chat/contract/slots.ts:442` 的 `conversation.chat.markdown.fence` 仅围绕指定语言的代码块 | 先在插件拥有的画布内用受信组件和校验后的数据渲染。未验证独立 Visualize 服务、任意消息内组件插入或自动生成代码执行权限 |
 
 ## 后端与生成控制

@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.5.0 — Future Canvas (unreleased)
+
+- Compare predicted directions and shared materials in the optional DSH right sidebar.
+- Keep, reprioritize, merge, fold, cancel or restore paths with local commands. Preserve shared reads until their last consumer leaves.
+- Explore local what-if scenarios, inspect relationships in Magnet and review confirmed choices in Replay.
+- Revalidate evidence on restore. Insert a direction only into an idle, empty editor on explicit request.
+
 ## 1.4.0 — Predictive Conversation (2026-12-26)
 
 - Show a temporary interpretation of the user's goal and a separate tool forecast during a quiet wait.

@@ -352,3 +352,137 @@ test('idle plans distinguish a dispatched read from merely queued tasks', async 
   await h.done();
   assert.equal((await h.fetch('next-intents')).plans[0].status, 'ready');
 });
+
+test('canvas controls retain a single real read for merged consumers and abort only after the last leaves', async t => {
+  const h = harness(t);
+  const wait = Promise.withResolvers();
+  h.beforeReturn = () => wait.promise;
+  await h.idle();
+  await until(() => h.calls.length === 1);
+  let data = await h.fetch('canvas');
+  const post = async (action, ids) => {
+    data = await h.fetch('canvas', { revision: data.revision, action, ids });
+    assert.equal(data.result, 'ok');
+  };
+  assert.equal(data.materials.length, 1);
+  assert.equal(data.materials[0].status, 'preparing');
+  const roots = data.branches.map(b => b.id);
+  assert.deepEqual(data.materials[0].owners, roots);
+  await post('merge', roots.slice(0, 2));
+  const merged = data.branches.at(-1);
+  for (const id of roots) await post('cancel', [id]);
+  assert.equal(h.calls[0].signal.aborted, false);
+  assert.deepEqual(data.materials[0].owners, [merged.id]);
+  await post('cancel', [merged.id]);
+  assert.equal(h.calls[0].signal.aborted, true);
+  assert.deepEqual(data.materials, []);
+  assert.deepEqual((await h.fetch('next-intents')).predictions, []);
+  wait.resolve();
+  await h.done();
+  assert.equal(h.calls.length, 1);
+  assert.equal((await h.fetch('stats')).reuse.entries, 0);
+});
+
+test('canvas checks file identity on restore and never exports goal or content to diagnostics', async t => {
+  const h = harness(t);
+  await h.idle('总结 test/fixtures/demo.txt 的内容 PRIVATE_CANVAS');
+  await h.done();
+  const live = await h.fetch('canvas');
+  assert.ok(live.branches.every(b => b.status === 'ready' && b.shared));
+  assert.ok(!JSON.stringify(live).includes('alpha'));
+  const ids = [live.branches[0].id];
+  const closed = await h.fetch('canvas', { revision: live.revision, text: '这个不用准备', ids });
+  h.identity = 'other';
+  const restored = await h.fetch('canvas', { revision: closed.revision, text: '回到刚才那个方向' });
+  assert.equal(restored.result, 'ok');
+  assert.equal(restored.priority, ids[0]);
+  assert.ok(restored.branches.every(b => b.status === 'expired'));
+  assert.equal((await h.formal()).value, 'native');
+  assert.equal(h.calls.length, 1);
+  for (const api of ['stats', 'diagnostics']) assert.ok(!JSON.stringify(await h.fetch(api)).includes('PRIVATE_CANVAS'));
+  h.cwd = path.dirname(process.cwd());
+  assert.deepEqual((await h.fetch('canvas')).branches, []);
+  h.cwd = process.cwd();
+  await h.fetch('privacy/clear', {});
+  assert.equal((await h.fetch('canvas')).goal, undefined);
+});
+
+test('canvas exposes discovery dependencies once and clears on disposal', async t => {
+  const h = harness(t);
+  await h.idle('检查 src/prefetch.js 的测试');
+  await h.done();
+  const live = await h.fetch('canvas');
+  const [glob, read] = live.materials;
+  assert.equal(glob.capability, 'file.glob');
+  assert.equal(read.capability, 'file.read');
+  assert.deepEqual(read.dependsOn, [glob.id]);
+  assert.equal(read.status, 'ready');
+  h.emit('session/disposed', { id: 's:1' });
+  assert.deepEqual((await h.fetch('canvas')).branches, []);
+});
+
+test('canvas replay only advances on confirmed messages and reports actual learning', async t => {
+  const h = harness(t);
+  await h.idle();
+  await h.done();
+  const first = await h.fetch('canvas');
+  const text = first.branches[0].label;
+  await h.fetch('draft', { sessionId: 's:1', instanceId: 'tab', phase: 'plain', revision: 3, text });
+  assert.deepEqual((await h.fetch('canvas')).replay, []);
+  const message = { role: 'user', id: 'next', source: { kind: 'user' }, content: [{ type: 'text', text }] };
+  for (let i = 0; i < 2; i++) h.emit('agent/inbox/claimed', { agent: { id: 's:1' }, message });
+  const next = await h.fetch('canvas');
+  assert.equal(next.replay.length, 1);
+  assert.equal(next.replay[0].actual, text);
+  assert.equal(next.replay[0].suggestions[0].outcome, 'hit');
+  assert.equal(next.replay[0].suggestions[0].learned, true);
+  assert.equal(next.replay[0].suggestions[0].status, 'ready');
+  assert.deepEqual(next.materials, []);
+  assert.equal((await h.fetch('canvas', { revision: first.revision, action: 'fold' })).result, 'stale');
+  assert.equal((await h.fetch('canvas')).folded, false);
+});
+
+test('restoring a detached branch rejoins its original live read without a second operation', async t => {
+  const h = harness(t);
+  const wait = Promise.withResolvers();
+  h.beforeReturn = () => wait.promise;
+  await h.idle();
+  await until(() => h.calls.length === 1);
+  const initial = await h.fetch('canvas');
+  const ids = [initial.branches[0].id];
+  const detached = await h.fetch('canvas', { revision: initial.revision, action: 'cancel', ids });
+  assert.ok(!detached.materials[0].owners.includes(ids[0]));
+  const restored = await h.fetch('canvas', { revision: detached.revision, action: 'restore', ids });
+  assert.deepEqual(restored.materials, initial.materials);
+  assert.equal(restored.branches[0].status, 'preparing');
+  wait.resolve();
+  await h.done();
+  assert.equal((await h.fetch('canvas')).branches[0].status, 'ready');
+  assert.equal(h.calls.length, 1);
+});
+
+test('negated directions and short acknowledgments do not falsely count as adoption', async t => {
+  const h = harness(t);
+  await h.idle();
+  await h.done();
+  const initial = await h.fetch('canvas');
+  for (const text of ['不要' + initial.branches[0].label, '好的']) {
+    h.emit('agent/inbox/claimed', { agent: { id: 's:1' },
+      message: { id: text, role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text }] } });
+    const [entry] = (await h.fetch('canvas')).replay;
+    assert.equal(entry.actual, text);
+    assert.ok(entry.suggestions.every(b => b.outcome !== 'hit' && !b.learned));
+  }
+  assert.equal((await h.fetch('stats')).nextIntent.learning.accepted, 0);
+});
+
+test('canvas stays empty on drafts, disabled next intent and non-user claims', async t => {
+  const h = harness(t, { nextIntentMode: 'off' });
+  const text = '总结 test/fixtures/demo.txt 的内容';
+  await h.fetch('draft', { sessionId: 's:1', instanceId: 'tab', phase: 'plain', revision: 1, text });
+  assert.deepEqual((await h.fetch('canvas')).branches, []);
+  for (const kind of ['system', 'user']) {
+    h.emit('agent/inbox/claimed', { agent: { id: 's:1' }, message: { role: 'user', id: kind, source: { kind }, content: [{ type: 'text', text }] } });
+    assert.deepEqual((await h.fetch('canvas')).branches, []);
+  }
+});

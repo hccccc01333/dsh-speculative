@@ -32,7 +32,7 @@ export async function evaluateReleaseEvidence({ root = process.cwd(), runTests =
   const checks = [], missing = [];
   const add = (id, ok, detail) => { checks.push({ id, ok: Boolean(ok), detail }); if (!ok) missing.push(id); };
 
-  add('final-version-1.4.0', pkg.version === '1.4.0', `version=${pkg.version}`);
+  add('final-version-1.5.0', pkg.version === '1.5.0', `version=${pkg.version}`);
   if (runTests) {
     // Bound simultaneous test processes on workstations. The default CI suite
     // still exercises Node's normal parallelism and all files run in both.

@@ -4,6 +4,8 @@ DSH Speculative is a local read-only plugin. It does not have its own network se
 
 ## What is processed locally
 
+- Future Canvas keeps short confirmed goals, branch choices, local hypotheses and up to eight replay entries in session memory. Its panel requests only the current session while visible. Canvas commands stay local. Using a direction in a draft makes it editable under normal draft rules. Clearing learning data also clears the canvas.
+
 - When conversation hints are enabled, the client examines the latest user request and visible reply text locally. It skips reasoning blocks and raw tool arguments. Selected text becomes part of an ordinary draft only when you choose the example action. The normal draft rules then apply.
 - Draft text, revision and phase while you type, to predict read-only tool work. The optional input assistant uses local phrases and session predictions. It can suggest a mentioned filename but cannot attach or upload files.
 - A claimed user message confirms its goal. Typing, clicking, insertion and a failed send do not grant positive preference feedback. The plugin does not auto-send suggestions.
