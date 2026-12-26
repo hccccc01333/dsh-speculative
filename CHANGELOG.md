@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.1 — Installed package startup (unreleased)
+
+- Ship generated JavaScript for host modules so DSH can load the plugin under `node_modules` without TypeScript support or install scripts.
+- Test a physical installation and check that generated modules stay in sync with their sources.
+
 ## 1.3.0 — Predictive Input (2026-12-26)
 
 - Offer one optional next question in the native placeholder or an adjacent completion for a draft. Explicit acceptance checks the active selection and revision and supports undo.

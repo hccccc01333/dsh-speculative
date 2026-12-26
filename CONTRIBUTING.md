@@ -17,7 +17,7 @@ If a change would alter behavior, a route body, an audit field, a configured def
 
 ## Development environment
 
-- Node 24 is required for local development and tests. The repository uses ES modules, built-in Node APIs, and for new/modified Host modules optionally erasable TypeScript executed by Node/Electron 24 native type stripping; there is no build step and no package-manager install step needed for this Host route. The browser Client stays JavaScript. Git-related tests and helpers use the local `git` executable and temporary repositories.
+- Use Node 24 for local development. After changing host TypeScript, run `node tools/build-runtime.mjs` and commit the generated `*.runtime.js` files with their sources. The installed plugin loads plain ES modules because Node cannot strip types under `node_modules`. No install scripts or extra dependencies are required. The browser client stays JavaScript. Git-related tests use the local `git` executable and temporary repositories.
 - The Host plugin declares compatibility with DSH `^0.3.0-rc.2` in `package.json` → `engines.dsh`.
 - Do not add a runtime dependency without prior maintainer agreement. The current bundle has no third-party runtime dependency declared in `package.json`; the Client obtains the loader-provided `react` module.
 - Open an issue or discussion in this repository for questions and proposals. Report security or privacy issues privately as described in [SECURITY.md](SECURITY.md); do not put secrets, real paths, or personal data in public issues.

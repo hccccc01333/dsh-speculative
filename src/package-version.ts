@@ -6,8 +6,7 @@ interface PackageManifest {
 
 /**
  * Read the package version from an ESM import.meta URL.
- * Host-side TypeScript in this bundle uses only erasable syntax so Node 24
- * (including DSH's Electron runtime) can execute it without a build step.
+ * The installed plugin imports generated JavaScript alongside the TS source.
  */
 export function readPackageVersion(manifestUrl: URL | string): string {
   const parsed: PackageManifest = JSON.parse(readFileSync(manifestUrl, 'utf8')) as PackageManifest;

@@ -3,7 +3,7 @@ import path from 'node:path';
 import { realpath } from 'node:fs/promises';
 import { readStamp } from './version.js';
 import { sha256Text } from './hash.js';
-import { choosePrefetchRange, suggestRelatedReadPaths } from './execution/range-policy.ts';
+import { choosePrefetchRange, suggestRelatedReadPaths } from './execution/range-policy.runtime.js';
 
 export const speculation = new AsyncLocalStorage();
 
