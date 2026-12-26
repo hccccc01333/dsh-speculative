@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.7.0 — Future Memory (unreleased)
+## 1.7.0 — Future Memory (2026-12-26)
 
 - Learn next actions and repeated workflows from successful turns within a session. Show the evidence for a suggestion and avoid counting interrupted work as a success.
 - Park directions in the Future Canvas inbox, resume interrupted tasks in an editable draft and recheck the editor before insertion.

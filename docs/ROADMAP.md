@@ -1,6 +1,6 @@
 # DSH Speculative 实施路线
 
-从 V1.2.0 起步，先解决「准备状态能否相信」，再解决「何时值得提示」，最后扩展到会话协作和长期学习。V1.2.1 已通过[发布验收](https://github.com/hccccc01333/dsh-speculative/blob/v1.2.1/research/release-evidence.json)。V1.3.1 已通过[发布验收](https://github.com/hccccc01333/dsh-speculative/blob/v1.3.1/research/release-evidence.json)。V1.4 已通过[发布验收](https://github.com/hccccc01333/dsh-speculative/blob/v1.4.0/research/release-evidence.json)，V1.5 已通过[发布验收](https://github.com/hccccc01333/dsh-speculative/blob/v1.5.0/research/release-evidence.json)。V1.6 已通过[发布验收](https://github.com/hccccc01333/dsh-speculative/blob/v1.6.0/research/release-evidence.json)。V1.7 为开发版，V2.0 仍为计划。实际版本以 [package.json](../package.json) 和发布记录为准。
+从 V1.2.0 起步，先解决「准备状态能否相信」，再解决「何时值得提示」，最后扩展到会话协作和长期学习。V1.2.1 已通过[发布验收](https://github.com/hccccc01333/dsh-speculative/blob/v1.2.1/research/release-evidence.json)。V1.3.1 已通过[发布验收](https://github.com/hccccc01333/dsh-speculative/blob/v1.3.1/research/release-evidence.json)。V1.4 已通过[发布验收](https://github.com/hccccc01333/dsh-speculative/blob/v1.4.0/research/release-evidence.json)，V1.5 已通过[发布验收](https://github.com/hccccc01333/dsh-speculative/blob/v1.5.0/research/release-evidence.json)。V1.6 已通过[发布验收](https://github.com/hccccc01333/dsh-speculative/blob/v1.6.0/research/release-evidence.json)。V1.7 已通过[发布验收](https://github.com/hccccc01333/dsh-speculative/blob/v1.7.0/research/release-evidence.json)。V2.0 仍为计划。实际版本以 [package.json](../package.json) 和发布记录为准。
 
 [产品设计](FUTURE_UI.md) · [DSH 扩展点核查](DSH_EXTENSIONS.md) · [产品工程原则](../AGENTS.md)
 
@@ -111,7 +111,7 @@ node --permission --allow-fs-read=* --test --test-isolation=none test/v121-prepa
 
 [认知辅助回归](../test/cognitive.test.mjs) · [客户端回归](../test/client.test.mjs) · [宿主集成回归](../test/v121-integration.test.mjs)。Windows 和 Ubuntu 上的 Node 22、24 均通过 271 项测试。隔离 DSH Web 验证覆盖约束取消、旧提示失效、窄屏改写、三种交互工具和文件变更后的回退。详见[实机验收记录](https://github.com/hccccc01333/dsh-speculative/blob/v1.6.0/research/product-release-evidence.json)和[发布检查](https://github.com/hccccc01333/dsh-speculative/blob/v1.6.0/research/release-evidence.json)。
 
-## 第六阶段 · V1.7 未来记忆（1.7.0 开发版）
+## 第六阶段 · V1.7 未来记忆（1.7.0）
 
 在 DSH 右侧「未来画布」展开「未来记忆」。默认开启「从建议反馈中学习」，无需打开主动建议。下列操作都不会自动发送消息。
 
@@ -130,6 +130,8 @@ node --permission --allow-fs-read=* --test --test-isolation=none test/v121-prepa
 「跨会话保存」需单独确认。通过 DSH 的本地存储服务为当前工作区保留一份流程，最多 32 个工作区。新会话首轮完成后可在同一工作区重新取用。保存不会自动打开跨会话行为学习。宿主缺少存储服务时，仍可在本会话使用。关闭学习会隐藏已保存流程并重置本会话学习。清除学习记录会重置所有工作区的已存流程，不改变已下载的文件。
 
 [记忆和流程测试](../test/future-memory.test.mjs) · [客户端测试](../test/client.test.mjs) · [宿主集成测试](../test/v121-integration.test.mjs) · [隐私说明](PRIVACY.md)
+
+Windows 和 Ubuntu 上的 Node 22、24 均通过 297 项测试。隔离 DSH Web 验证了连续中断后的恢复、跨会话保存、清除后旧草稿按钮失效，以及手动安装后 Skill 仅供用户调用。详见[实机验收记录](https://github.com/hccccc01333/dsh-speculative/blob/v1.7.0/research/product-release-evidence.json)。
 
 ## 后续版本 · V2.0
 
