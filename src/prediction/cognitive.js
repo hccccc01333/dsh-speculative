@@ -44,8 +44,9 @@ function extract(text) {
   if (/请先和我确认是否|check with me first whether/i.test(text)) return found;
   for (const clause of text.split(/[，。！；,;\n]/)) {
     if (/[?？]|是否|要不要|可以吗|能否|如果|假设|比如|例如|或者|还是|建议|考虑|据说|也许|可能|可以|[“”「」"]|what if|maybe|could|should/i.test(clause)) continue;
-    const limit = clause.match(/(?:不超过|最多|限于?|控制在)\s*([1-9]\d{0,4})\s*字(?:以内)?/);
-    if (limit || /\d+\s*字|字数|不限字/.test(clause)) {
+    const limit = clause.match(/(?:不超过|最多|限于?|控制在)\s*([1-9]\d{0,4})\s*字/)
+      ?? clause.match(/(?<![\d.])([1-9]\d{0,4})\s*字以内/);
+    if (limit || /\d+\s*字|字数|不限字|长度|篇幅/.test(clause)) {
       const explicit = limit && !/不要|取消|放弃|不再|不限/.test(clause);
       found.set('length', explicit && (!found.has('length') || change.test(clause)) ? Number(limit[1]) : null);
     }

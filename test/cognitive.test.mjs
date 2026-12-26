@@ -160,3 +160,21 @@ test('sending a clarification does not confirm the disputed change or turn it in
   assert.equal(preview(draft)?.kind, 'correction');
   assert.match(preview('继续写这个故事').insert, /第三人称/);
 });
+
+test('a replacement limit or an explicit removal overrides the last confirmed cap on this and future turns', () => {
+  const { confirm, preview } = session();
+  const draft = '写一份周报，面向客户';
+  for (const removal of ['不限长度', '长度不限', '取消篇幅限制', '不限制字数', '没有字数上限']) {
+    confirm(draft + '，控制在500字以内');
+    assert.match(preview(draft).insert, /500字/);
+    assert.equal(preview(draft + '，' + removal), undefined, removal);
+    confirm(draft + '，' + removal);
+    assert.equal(preview(draft), undefined, removal);
+  }
+  confirm(draft + '，500字以内');
+  assert.match(preview(draft).insert, /500字/);
+  confirm(draft + '，改为800字以内');
+  assert.match(preview(draft).insert, /800字/);
+  confirm(draft + '，写1000字左右');
+  assert.equal(preview(draft), undefined);
+});

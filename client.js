@@ -627,6 +627,8 @@ window.__ModuleLoader__.load({
     function labFor(goal) {
       if (!goal || /不要图|不用图|不要计算|无需计算|不要实验|仅文字|只要文字|no chart|no calculator/i.test(goal)) return;
       if (/房贷|按揭|住房贷款|mortgage/i.test(goal) && !/等额本金|提前还款|浮动利率|月利率|月息|日利率|日息|美元|港币|欧元|[$€]|组合贷|monthly (?:interest|rate)|daily rate/.test(goal)) {
+        // This calculator supports whole years only. Never round a stated term down.
+        if (/年\s*(?:半|零?\s*\d+\s*(?:个)?月)|\d+\s*个月|\d+\s*months?\b/i.test(goal)) return;
         const amount = goal.match(/(?:贷款|本金|房贷|按揭|贷)\s*(?:金额)?\s*[:：]?\s*(\d+(?:\.\d+)?)\s*(万|元)/);
         const rate = goal.match(/(?:年利率|利率|年息)\s*[:：]?\s*(\d+(?:\.\d+)?)\s*[%％]/);
         const years = goal.match(/(?:^|[^\d.])(\d{1,2})\s*年(?!利|息)/);
@@ -643,7 +645,11 @@ window.__ModuleLoader__.load({
       if (/对比|比较|柱状图|条形图|compare|bar chart/i.test(goal)) {
         // Require a delimited numeric list. Never mix currencies, percentages
         // and counts or guess that parts of a date represent observations.
-        const list = goal.split(/[：:]/).at(-1).trim().replace(/[。！!?？]$/, '').split(/[,，、;；\n]/);
+        // Keep thousands together before splitting observations. Ambiguous
+        // bare groups such as 1,200,300 become one value, so no chart appears.
+        const list = goal.split(/[：:]/).at(-1).trim().replace(/[。！!?？]$/, '')
+          .replace(/(?<![\d.])\d{1,3}(?:,\d{3})+(?!\d)/g, n => n.replaceAll(',', ''))
+          .split(/[,，、;；\n]/);
         if (list.length < 2 || list.length > 6) return;
         const rows = list.map(part => part.trim().match(/^([^\d.,+\-]{0,12}?)\s*([+-]?\d{1,10}(?:\.\d{1,4})?)\s*(件|元|万元|人|个|台|%|次|kg|km)?$/i));
         if (rows.some(r => !r || r[3] !== rows[0][3])) return;

@@ -971,3 +971,21 @@ test('constant-speed experiment updates from labeled sliders without changing ch
   assert.equal(c.posts.length, 0);
   assert.equal(c.insertions.length, 0);
 });
+
+test('mortgage preview never drops months from an explicit term or accepts a conflicting rate basis', async t => {
+  const c = composer(t);
+  for (const term of ['30年6个月', '30 年半', '30年零6月', '360个月', '30年，按月计息，月息0.2%']) {
+    assert.equal(await c.lab('房贷100万元，年利率3.1%，期限' + term), undefined, term);
+  }
+});
+
+test('chart preserves grouped thousands and never invents observations from ambiguous commas', async t => {
+  const c = composer(t);
+  for (const goal of ['对比数据：春季1,200，夏季2,300', 'Compare: Spring 1,200, Summer 2,300']) {
+    const lab = await c.lab(goal);
+    assert.deepEqual(elements(lab(), 'input').map(i => i.props.value), ['1200', '2300']);
+  }
+  assert.equal(await c.lab('比较：1,200,300'), undefined);
+  const plain = await c.lab('比较：1, 200, 300');
+  assert.deepEqual(elements(plain(), 'input').map(i => i.props.value), ['1', '200', '300']);
+});
