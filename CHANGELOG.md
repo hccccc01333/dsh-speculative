@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.4.0 — Predictive Conversation (unreleased)
+## 1.4.0 — Predictive Conversation (2026-12-26)
 
 - Show a temporary interpretation of the user's goal and a separate tool forecast during a quiet wait.
 - Offer one answer-aware follow-up with an expandable note and support for requests for simpler explanations.

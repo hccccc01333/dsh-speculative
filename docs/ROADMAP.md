@@ -1,6 +1,6 @@
 # DSH Speculative 实施路线
 
-从 V1.2.0 起步，先解决「准备状态能否相信」，再解决「何时值得提示」，最后扩展到会话协作和长期学习。V1.2.1 已通过[发布验收](https://github.com/hccccc01333/dsh-speculative/blob/v1.2.1/research/release-evidence.json)。V1.3.1 已通过[发布验收](https://github.com/hccccc01333/dsh-speculative/blob/v1.3.1/research/release-evidence.json)。V1.4 已进入发布验收，V1.5 及以后仍为计划。实际版本以 [package.json](../package.json) 和发布记录为准。
+从 V1.2.0 起步，先解决「准备状态能否相信」，再解决「何时值得提示」，最后扩展到会话协作和长期学习。V1.2.1 已通过[发布验收](https://github.com/hccccc01333/dsh-speculative/blob/v1.2.1/research/release-evidence.json)。V1.3.1 已通过[发布验收](https://github.com/hccccc01333/dsh-speculative/blob/v1.3.1/research/release-evidence.json)。V1.4 已通过[发布验收](../research/release-evidence.json)，V1.5 及以后仍为计划。实际版本以 [package.json](../package.json) 和发布记录为准。
 
 [产品设计](FUTURE_UI.md) · [DSH 扩展点核查](DSH_EXTENSIONS.md) · [产品工程原则](../AGENTS.md)
 
@@ -59,7 +59,7 @@ node --permission --allow-fs-read=* --test --test-isolation=none test/v121-prepa
 
 ## 第三阶段 · V1.4 Predictive Conversation
 
-当前为 **1.4.0 候选版**。沿用「插件 → Speculative → 输入补全与下一步建议」开关，默认关闭。采用只写入可编辑草稿，发送由用户决定。
+当前为 **1.4.0**。沿用「插件 → Speculative → 输入补全与下一步建议」开关，默认关闭。采用只写入可编辑草稿，发送由用户决定。
 
 | 能力 | 行为与边界 |
 | --- | --- |
@@ -73,7 +73,7 @@ node --permission --allow-fs-read=* --test --test-isolation=none test/v121-prepa
 
 **条件功能**　候选答案和幽灵段落仍关闭。当前实现不生成额外回答，不处理隐藏推理，不写入正式历史。没有可靠段落锚点时使用原生选区和输入区，避免改动消息正文。
 
-**候选版验证**　[客户端回归](../test/client.test.mjs)覆盖迟到点击、历史加载、重试、权限、超时、选区变化与可选扩展缺席。在 Windows 隔离 DSH Web 0.3.0-rc.5 中用实际打包安装的插件、Edge 和延迟响应的本地脚本模型，核对了回声与工具预测、正式回答后的单条追问、停止生成、选区解释、撤销和 420 像素暗色窄屏。切回旧会话时不重放之前显示的追问。模型返回一次 503 时，重试过程和恢复后均未重复提示。详见[实机验收记录](../research/product-release-evidence.json)和[发布检查](../research/release-evidence.json)。
+**版本验证**　[客户端回归](../test/client.test.mjs)覆盖迟到点击、历史加载、重试、权限、超时、选区变化与可选扩展缺席。在 Windows 隔离 DSH Web 0.3.0-rc.5 中用实际打包安装的插件、Edge 和延迟响应的本地脚本模型，核对了回声与工具预测、正式回答后的单条追问、停止生成、选区解释、撤销和 420 像素暗色窄屏。切回旧会话时不重放之前显示的追问。模型返回一次 503 时，重试过程和恢复后均未重复提示。详见[实机验收记录](../research/product-release-evidence.json)和[发布检查](../research/release-evidence.json)。
 
 ## 后续版本 · V1.5 至 V2.0
 
