@@ -1417,6 +1417,18 @@ window.__ModuleLoader__.load({
       .ph-stack>div[data-run=failed]{border-color:var(--ph-gold)}
       .ph-plot-tune{font-size:12px;display:grid;gap:4px;grid-template-columns:repeat(auto-fit,minmax(90px,1fr))}
       .ph-plot-tune input{max-width:100%;width:100%;accent-color:var(--ph-jade)}
+      .dsh-work[data-work=plot] .ds-board{max-height:none;overflow:visible}
+      .dsh-work[data-work=plot] .ds-board>svg{display:block;height:clamp(78px,14vh,126px)}
+      .ds-board .ph-plot-tune label,.dsh-work .ds-board .ph-plot-tune label{
+        display:grid;grid-template-columns:minmax(0,1fr);min-width:0;gap:4px;
+        white-space:nowrap;font-variant-numeric:tabular-nums;overflow-wrap:normal}
+      .ds-board .ph-plot-tune{gap:14px;margin-block:10px}
+      .ds-board .ph-plot-tune input[type=range],.dsh-work .ds-board input[type=range]{
+        margin:0;padding:0;border:0;min-width:0;background:transparent}
+      .dsh-work .ds-board>label{display:flex;align-items:center;gap:8px}
+      .dsh-work .ds-board>label input[type=range]{flex:1}
+      .ds-board output{font-variant-numeric:tabular-nums;color:var(--ph-jade)}
+      @container(max-width:360px){.ds-board .ph-plot-tune{gap:5px;grid-template-columns:repeat(3,minmax(0,1fr))}}
       .ds-live[data-shape=table] input{font:inherit;color:inherit;border:none;border-bottom:1px solid var(--ph-fine);background:transparent;min-width:56px;width:100%;padding:3px}
       .ds-live[data-shape=table] table{width:100%;table-layout:fixed}
       .ph-series{display:flex;gap:14px;flex-wrap:wrap}.ph-series figure{flex:1;min-width:112px;margin:0}
@@ -1654,10 +1666,10 @@ window.__ModuleLoader__.load({
           h('path',{d:'M0 '+at(0)+'H320 M160 0V110',stroke:'currentColor',opacity:.22}),
           h('polyline',{pathLength:1,points:points.map((n,i)=>i*3.2+','+at(n)).join(' '),stroke:'var(--beam)',strokeWidth:1.7,fill:'none'}),
           h('circle',{cx:160+16*state.x,cy:at(y(state.x)),r:4,fill:'var(--beam)'})),
-        h('label',null,'x ',h('input',{type:'range',min:-10,max:10,step:.1,value:state.x,
+        h('label',null,'x ',h('input',{type:'range','aria-label':'x',min:-10,max:10,step:.1,value:state.x,
           onChange:e=>change({x:Number(e.target.value)})})),h('output',null,'  f('+state.x+') = '+y(state.x)),
         h('div',{className:'ph-plot-tune'},...state.coeff.map((v,i)=>h('label',{key:i},['c','b','a'][i]+' = '+v,
-          h('input',{type:'range',min:Math.min(-10,v),max:Math.max(10,v),step:0.1,value:v,
+          h('input',{type:'range','aria-label':['c','b','a'][i],min:Math.min(-10,v),max:Math.max(10,v),step:0.1,value:v,
             onChange:e=>change({coeff:state.coeff.map((n,j)=>i===j?Number(e.target.value):n)})})))));
     }
     function boardView(state,change,field) {

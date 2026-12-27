@@ -2579,7 +2579,7 @@ test('4.1 verified spans are scaled to their own line positions',async t=>{
 test('4.1 change a polynomial coefficient on the live plot without evaluating code',async t=>{
   const {read}=await workspace(t,'画函数 y=2x²-3x+1','试算。','plot');
   const slider=elements(read(),'input').filter(n=>n.props.type==='range');
-  assert.equal(slider.length,4);
+  assert.deepEqual(slider.map(v=>v.props['aria-label']),['x','c','b','a']);
   slider.at(-1).props.onChange({target:{value:'-10'}});
   assert.match(JSON.stringify(elements(read(),'output')),/-12/);
 });
