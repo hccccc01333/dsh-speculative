@@ -363,6 +363,7 @@ export function createHarnessPrediction({ config, learning, getAgent, cwdOf, too
     const state = sessions.get(id);
     if (!state || (state.turn != null && state.turn !== turn) || state.outcome !== 'running') return;
     impact?.finish(id, reason);
+    state.outputs=undefined;
     state.outcome = reason;
     if (state.dialogue) {
       state.dialogue.stream = null;
@@ -564,6 +565,9 @@ export function createHarnessPrediction({ config, learning, getAgent, cwdOf, too
       if (!s.agent || s.agent.deref() !== getAgent(id)) return;
     } catch { return; }
     const row = { event };
+    if(event==='range' && Array.isArray(details.ranges) && details.ranges.length && details.ranges.length<=8 &&
+        details.ranges.every(a=>Array.isArray(a) && a.length===2 && a.every(n=>Number.isSafeInteger(n) && n>0)))
+      row.ranges=details.ranges.map(a=>[...a]);
     for (const k of ['start', 'lines', 'segments']) {
       if (Number.isSafeInteger(details[k]) && details[k] >= 0) row[k] = details[k];
     }
@@ -579,13 +583,36 @@ export function createHarnessPrediction({ config, learning, getAgent, cwdOf, too
   // Re-evaluate only the in-memory ranking, against the current tool registry.
   // DSH rc.5 dispatches only the event payload. Resolve the live owner
   // through the same agent registry used for turn and workspace checks.
-  function worker(phase, info, parent = info?.parentSessionId && getAgent(info.parentSessionId)) {
+  function delegation(exec) {
+    const s=sessions.get(exec?.agent?.id);
+    if(!current(s) || s.agent?.deref()!==exec.agent || !s.visualAllowed || s.features.blocked ||
+        s.outcome!=='running' || !config.proactiveHints || dialogueMode()==='private')return;
+    const label=exec.arguments?.description;
+    if(typeof label!=='string'||label.length>160)return;
+    const roles=[['ui',/布局|前端|界面|frontend|layout/i],['api',/接口|后端|服务端|backend|api\b/i],
+      ['test',/回归|测试|tests?\b/i],['review',/审查|评审|review/i],['docs',/文档|docs?\b/i]];
+    const matches=roles.filter(([,re])=>re.test(label));
+    return matches.length===1 ? {revision:s.revision,role:matches[0][0]}:undefined;
+  }
+  function worker(phase, info, parent = info?.parentSessionId && getAgent(info.parentSessionId), link) {
     const s = sessions.get(parent?.id);
     if (!current(s) || !config.proactiveHints || s.agent?.deref() !== parent || getAgent(s.id) !== parent ||
         !s.visualAllowed || s.features.blocked || s.outcome !== 'running' || dialogueMode() === 'private' ||
         info?.parentSessionId !== s.id || !info.runId || typeof info.runId !== 'string' || info.runId.length > 256) return;
     const workers = s.workers ??= new Map();
-    if (phase === 'start' && !workers.has(info.runId) && workers.size < 12) workers.set(info.runId,'running');
+    if (phase === 'start' && !workers.has(info.runId) && workers.size < 12) {
+      workers.set(info.runId,'running');
+      if(link?.revision===s.revision && ['ui','api','test','review','docs'].includes(link.role))
+        (s.roles??=new Map()).set(info.runId,link.role);
+    }
+    if (phase === 'end' && workers.get(info.runId) === 'running' && info.stopReason==='completed' &&
+        Array.isArray(info.lastAssistantMessage)){
+      const texts=info.lastAssistantMessage.filter(b=>b?.type==='text' && typeof b.text==='string');
+      if(texts.length===1 && texts[0].text.trim().length>=10 && texts[0].text.length<=512){
+        const signatures=s.outputs??=new Map();
+        signatures.set(info.runId,sha256Text(texts[0].text.trim()));
+      }
+    }
     if (phase === 'end' && workers.get(info.runId) === 'running')
       workers.set(info.runId, info.stopReason === 'completed' ? 'done' : info.stopReason === 'aborted' ? 'stopped' : 'failed');
   }
@@ -598,7 +625,7 @@ export function createHarnessPrediction({ config, learning, getAgent, cwdOf, too
       const { used, capacity, mode } = p.pressure ?? {};
       const b = p.budget;
       const view = {
-        turn, running: s.outcome === 'running', marks: s.marks?.map(m => ({ ...m })) ?? [],
+        turn, running: s.outcome === 'running', marks: s.marks?.map(m => m.ranges?{...m,ranges:m.ranges.map(a=>[...a])}:{ ...m }) ?? [],
         recent: p.recent.filter(t => validName(t.name)), changed: s.changedFiles.size,
         injected: !!s.injected, guided: s.guided === dialogueMode() ? s.guided : undefined,
         pressure: capacity ? { used, capacity, mode } : undefined, pruned: s.pruned,
@@ -614,7 +641,11 @@ export function createHarnessPrediction({ config, learning, getAgent, cwdOf, too
       const q = orchestrate(p, s, learning(), available);
       if (s.workers?.size) view.workers = Array.from(s.workers.values(), status =>
         status === 'running' && !view.running ? 'unknown' : status);
-      if (s.brief) view.brief = { compact: s.brief.compact, fields: [...s.brief.fields] };
+      if(s.briefSize)view.attachment={chars:s.briefSize,step:s.briefStep};
+      if(s.roles?.size)view.roles=Array.from(s.workers.keys(),key=>s.roles.get(key)||null);
+      if(s.quoted?.size) view.quoted=[...s.quoted];
+      if(s.searchSizes?.length)view.searchSizes=[...s.searchSizes];
+      if(s.brief) view.brief = { compact: s.brief.compact, fields: [...s.brief.fields] };
       view.plan = {
         phase: q.project.phase, date: q.date, unresolved: q.project.unresolved, tools: p.candidates, skills: p.skills,
         workflow: p.workflow?.steps ?? p.stages, team: p.team, routine: p.routine,
@@ -648,6 +679,39 @@ export function createHarnessPrediction({ config, learning, getAgent, cwdOf, too
     stats: () => ({ ...stats, sessions: sessions.size, impact: impact?.stats() }),
   });
 
+
+  // An opened document may warm only the local read cache. Never return
+  // paths, bodies, or unvalidated identifiers from this channel.
+  async function documentPreview(agent, file, cwd, signal) {
+    return scoped(agent, async s => {
+      const allowed=()=>current(s) && s.visualAllowed && s.outcome==='completed' && !s.features.blocked &&
+        s.boundCwd===cwd && s.scope===keyOf(cwd) && config.proactiveHints && config.idlePrepare &&
+        config.prefetchEnabled && dialogueMode()!=='private' && getAgent(s.id)===agent &&
+        !signal?.aborted && !getDraft(s.id)?.text;
+      if(typeof cwd!=='string' || typeof file!=='string' || !allowed() ||
+          !singleFile({root:'.',paths:[file]}) || !/^[\w./-]{1,180}$/.test(file) ||
+          file.includes('..') || path.isAbsolute(file) || (s.documentAt!=null && s.documentAt>Date.now()-2000))return;
+      s.documentAt=Date.now();
+      const ticket=s.budget.reserve(source,0.85,s.pressure?.mode);
+      if(!ticket)return;
+      try{
+        const workspace=path.resolve(cwd);
+        const ref=await schedule({sessionId:s.id,revision:s.turn,taskId:'document',workspace,signal},
+          [{capability:'file.read',id:'file.read',arguments:{path:file,offset:1,limit:ticket.decision.lines},source,confidence:0.85}]);
+        if(!ref || !allowed())return;
+        const definition=tools.get('read',agent);
+        if(!definition || !await validate({agent,definition,signal},ref,path.join(workspace,file)) || !allowed())return;
+        const fresh=await cwdOf(agent,signal);
+        if(!fresh || path.resolve(fresh)!==workspace || !allowed())return;
+        const entry=store.get(ref);
+        if(entry?.agentId!==s.id || !Array.isArray(entry.value?.lines))return;
+        const lines=entry.value.lines.slice(0,128);
+        const count=re=>lines.filter(l=>typeof l.text==='string' && re.test(l.text.slice(0,320))).length;
+        return {lines:lines.length,definitions:count(/^\s*(?:export\s+)?(?:async\s+)?(?:class|function|def|let|var|const|fn|func|interface|type)\s+\w+/),
+          imports:count(/^\s*(?:import|from|use)\s+|\brequire\(['"]/)};
+      }finally{ticket.done();}
+    });
+  }
   async function prepareRead(state, agent, file, bind) {
     const job = { controller: new AbortController(), file };
     state.read = job;
@@ -742,6 +806,8 @@ export function createHarnessPrediction({ config, learning, getAgent, cwdOf, too
     }
     if (name !== 'glob') return;
     if (ok && Array.isArray(response.value?.paths)) {
+      if(state.visualAllowed && config.proactiveHints && !response.value.truncated && !response.value.incomplete)
+        state.searchSizes=[...(state.searchSizes||[]),response.value.paths.length].slice(-5);
       for (const found of response.value.paths.slice(0, 32)) {
         const project = projectSignal(found);
         if (project) state.projects.add(project);
@@ -760,6 +826,29 @@ export function createHarnessPrediction({ config, learning, getAgent, cwdOf, too
       observeAnswer(state.dialogue, state.turn, frame);
     }
   }
+  // Use committed DSH messages only. A tool call or an abandoned stream
+  // cannot establish a connection between the final reply and a child.
+  function committed(session,event){
+    const s=sessions.get(session?.id);
+    if(!current(s) || !s.outputs?.size || !s.visualAllowed || s.outcome!=='running' ||
+        event?.type!=='assistant/message' || dialogueMode()==='private' ||
+        (event.data?.turn!=null && event.data.turn!==s.turn) ||
+        s.agent?.deref()!==getAgent(s.id) || getAgent(s.id)?.session?.id!==session.id)return;
+    const blocks=event.data?.message?.content;
+    if(!Array.isArray(blocks))return;
+    const lines=new Set();
+    for(const block of blocks.slice(0,12)){
+      if(block?.type!=='text'||typeof block.text!=='string')continue;
+      for(const text of block.text.slice(0,4096).split('\n').slice(0,64)){
+        if(text.trim().length>=10)lines.add(sha256Text(text.trim()));
+      }
+    }
+    s.quoted??=new Set();
+    Array.from(s.workers.keys()).forEach((key,i)=>{
+      const hash=s.outputs.get(key);
+      if(hash && lines.has(hash) && [...s.outputs.values()].filter(v=>v===hash).length===1)s.quoted.add(i+1);
+    });
+  }
   function edit(snapshot) {
     const state = sessions.get(snapshot.sessionId);
     if (!current(state) || !state.dialogue ||
@@ -775,6 +864,7 @@ export function createHarnessPrediction({ config, learning, getAgent, cwdOf, too
     releases.clear();
     invalidateHandoffs();
     for (const state of sessions.values()) {
+      state.roles=state.outputs=state.quoted=state.searchSizes=undefined;
       state.dialogue = state.guided = state.marks = state.workers = state.brief = undefined;
       state.visualAllowed = false;
     }
@@ -829,6 +919,8 @@ export function createHarnessPrediction({ config, learning, getAgent, cwdOf, too
     const message = Object.freeze({ role: 'user', id: randomUUID(), source: Object.freeze({ kind: 'speculative-context' }),
       content: Object.freeze([Object.freeze({ type: 'text', text })]) });
     state.injected = true;
+    state.briefSize=body.length;
+    state.briefStep=step;
     state.brief = { compact: p.pressure?.mode === 'prepare', fields: Object.keys(JSON.parse(body)) };
     stats.contexts++;
     return { ...decision, messages: [...decision.messages, message] };
@@ -851,7 +943,7 @@ export function createHarnessPrediction({ config, learning, getAgent, cwdOf, too
         getAgent(state.id) !== agent || dialogueMode() === 'private') return;
     return { handoff: handoff(state, agent), receipt: state.receipt && structuredClone(state.receipt) };
   }
-  return { api, visual, worker, mark, observer, impact, handoffView, invalidateHandoffs, answer, edit, resetDialogue, workspaceMemory, completion, readFeedback, waitLimit, begin, finish, observe, preStep, revokeHistory, result, discardResults, clear, clearAll,
+  return { api, visual, worker, committed, delegation, documentPreview, mark, observer, impact, handoffView, invalidateHandoffs, answer, edit, resetDialogue, workspaceMemory, completion, readFeedback, waitLimit, begin, finish, observe, preStep, revokeHistory, result, discardResults, clear, clearAll,
     hit(name) { if (name === source) stats.reused++; },
     clearPreferences: () => library.clear(),
     clearWorkspaceMemory: () => memory.clear(),

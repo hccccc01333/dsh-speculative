@@ -1,5 +1,13 @@
 # Changelog
 
+## 4.1.0 — Edit before sending (2026-12-27)
+
+- Prepare editable workspaces from structured drafts and align requested sections with observed headings.
+- Carry live cell edits through a response only when the source row still matches. Explore multiple series, task dependencies, polynomial coefficients and parallel plan branches.
+- Match roles to DSH child activations by call context, show failure details and draw verified read ranges.
+- Prepare bounded local previews when opening a supported code document with context suggestions and idle preparation enabled.
+- Require 30 distinct recorded scenarios for release evidence.
+
 ## 4.0.0 — Predictive Harness (2026-12-27)
 
 - Stage task-specific layouts while typing. Preview comparable numeric data and polynomial curves before sending.

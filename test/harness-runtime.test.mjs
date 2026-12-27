@@ -901,3 +901,83 @@ test('4.0 a one-argument DSH lifecycle event resolves the live parent and never 
   assert.deepEqual(v.workers,['done','stopped']);
   assert.doesNotMatch(JSON.stringify(v),/anonymous|confidential/);
 });
+
+test('4.1 marks carry detached numeric ranges and ignore malformed geometry',async t=>{
+  const {runtime:r,start}=setup({proactiveHints:true});
+  t.after(()=>r.close());
+  const a=start('range');
+  const ranges=[[12,15],[27,3]];
+  r.mark(a.id,'range',{start:20,lines:8,ranges});
+  ranges[0][0]=4;
+  const visual=await r.visual(a,1);
+  assert.equal(visual.marks[0].ranges[0][0],12);
+  visual.marks[0].ranges[0][0]=0;
+  r.mark(a.id,'range',{start:3,ranges:[['private',2]]});
+  const {marks}=await r.visual(a,1);
+  assert.equal(marks[0].ranges[0][0],12);
+  assert.equal(marks[1].ranges,undefined);
+});
+test('4.1 parent echoes are scoped to committed output, never child text or ids',async t=>{
+  const {runtime:r,start}=setup({proactiveHints:true});
+  t.after(()=>r.close());
+  const a=start('summary');
+  const text='An exact sentence from a worker.';
+  const info={runId:'unique-private-id',parentSessionId:a.id};
+  r.worker('start',info);
+  r.worker('end',{...info,stopReason:'completed',lastAssistantMessage:[{type:'text',text}]});
+  for(const kind of ['failed','committed']){
+    const frame={turn:1,attemptId:kind};
+    r.answer(a,{...frame,type:'start'});
+    r.answer(a,{...frame,type:'chunk',chunk:{type:'text-delta',text}});
+    assert.equal((await r.visual(a,1)).quoted,undefined);
+    r.answer(a,{...frame,type:'end',outcome:{kind,eventType:'assistant/message'}});
+  }
+  a.session={id:a.id};
+  const data={turn:1,message:{content:[{type:'text',text}]}};
+  r.committed(a.session,{type:'assistant/attempt',data});
+  r.committed(a.session,{type:'assistant/message',data:{...data,turn:2}});
+  assert.equal((await r.visual(a,1)).quoted,undefined);
+  r.committed(a.session,{type:'assistant/message',data});
+  const v=await r.visual(a,1);
+  assert.deepEqual(v.quoted,[1]);
+  assert.doesNotMatch(JSON.stringify(v),/exact sentence|unique-private-id/);
+  r.resetDialogue();
+  assert.equal(await r.visual(a,1),undefined);
+});
+test('4.1 document preparation requires a live local completed owner and validated read',async t=>{
+  let calls=0,permit=true;
+  const agent={id:'doc'};
+  const r=createHarnessPrediction({config:{proactiveHints:true,idlePrepare:true,prefetchEnabled:true,maxDraftSessions:4,maxPrefetch:2,prefetchTimeoutMs:1000,nextIntentMode:'local'},
+    getAgent:()=>agent,cwdOf:async()=>a,tools:{get:()=>({}),getAll:()=>[]},learning:()=>true,
+    store:{get:()=>({agentId:'doc',value:{lines:[{text:'const api=123;'},{text:'import "x";'}]}})},
+    schedule:async()=>{calls++;return 'ref';},validate:async()=>permit,drop(){}});
+  t.after(()=>r.close());
+  r.begin('doc',1,'review').bind(a);
+  const read=(name,dir=a)=>r.documentPreview(agent,name,dir,AbortSignal.timeout(1000));
+  assert.equal(await read('a.js'),undefined);
+  r.finish('doc',1,'completed');
+  for(const name of ['../bad.js','.secret.js','x/private.js','/root.js','a.txt.exe'])assert.equal(await read(name),undefined);
+  assert.equal(await read('a.js',b),undefined);
+  assert.equal(calls,0);
+  assert.deepEqual(await read('a.js'),{lines:2,definitions:1,imports:1});
+  assert.equal(await read('a.js'),undefined);
+  assert.equal(calls,1);
+  permit=false;r.begin('doc',2,'review').bind(a);r.finish('doc',2,'completed');
+  assert.equal(await read('b.js'),undefined);
+});
+
+test('4.1 roles follow the exact delegation, including reordered starts and expired links',async t=>{
+  const {runtime:r,start}=setup({proactiveHints:true});
+  t.after(()=>r.close());
+  const agent=start('roles');
+  const role=description=>r.delegation({agent,arguments:{description}});
+  const ui=role('检查界面布局'),api=role('核对接口返回');
+  const run=(runId,link)=>r.worker('start',{parentSessionId:'roles',runId},agent,link);
+  run('2',api);run('1',ui);run('3',role('前端与后端'));
+  const v=await r.visual(agent,1);
+  assert.deepEqual(v.roles,['api','ui',null]);
+  assert.doesNotMatch(JSON.stringify(v),/检查界面布局|核对接口返回/);
+  r.begin('roles',2,'review').bind(a);
+  run('1',ui);
+  assert.equal((await r.visual(agent,2)).roles,undefined);
+});

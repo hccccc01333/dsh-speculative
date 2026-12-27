@@ -2313,7 +2313,9 @@ test('3.2 live numeric rows yield a trend only with two complete comparable valu
     s.partial={blocks:[{kind:'text',text:'|区域|销量|\n|---|---|\n|甲|33|\n|乙|'+value}]};
     const root=await c.render(400);
     const item=root?.children?.find(n=>n?.props?.shape);
-    return item && item.type(item.props);
+    const tree=item && item.type(item.props);
+    const live=tree?.children.find(n=>n?.props?.carry);
+    return live ? live.type(live.props) : tree;
   };
   assert.doesNotMatch(JSON.stringify(await show('2'))||'',/ds-spark/);
   assert.match(JSON.stringify(await show('20|')),/ds-spark/);
@@ -2521,4 +2523,80 @@ test('4.0 default receipt exposes only an observed hit for this fresh turn and g
   assert.equal(v?.props['data-receipt'],'range');
   assert.equal(c.insertions.length,0);
   assert.equal((await c.type('hello'))?.props?.['data-receipt'],undefined);
+});
+
+test('4.1 different wording predicts a bounded alternative without writing',async t=>{
+  const c=motionComposer(t); await c.render();
+  const item=await c.type('我每次打开大文件就会卡住，内存也涨得很快',900);
+  assert.match(item.props.view.phrase,/读取瓶颈/);
+  assert.match(item.props.view.alternative,/缓存/);
+  assert.equal(c.insertions.length,0);
+  assert.ok(!(await c.type('不要分析打开大文件的性能',900))?.props?.view?.phrase);
+});
+test('4.1 draft workspaces contain real user fields and stale inserts fail closed',async t=>{
+  const c=motionComposer(t); await c.render();
+  const screen=await c.type('分析销量：华东25件，华南60件',900);
+  const desk=findSurface(screen,'table').children.find(n=>n?.props?.spec);
+  assert.deepEqual([...desk.props.spec.rows[1]],['华东','25']);
+  await c.type('分析销量：华东25件，华南60元',900);
+  assert.equal(desk.props.apply('旧数据'),false);
+  assert.equal(c.insertions.length,0);
+});
+test('4.1 tasks require all predecessors, regardless of the order checked',async t=>{
+  const {read,update}=await workspace(t,'管理任务','1. 开始\n2. 调研\n3. 汇报 依赖1,2','tasks');
+  const check=()=>elements(read(),'input').filter(n=>n.props.type==='checkbox'&&n.props['aria-label']);
+  for(const i of [1,0]){
+    assert.equal(check()[2].props.disabled,true);
+    check()[i].props.onChange({target:{checked:true}});
+  }
+  assert.equal(check()[2].props.disabled,false);
+  check()[2].props.onChange({target:{checked:true}});
+  check()[1].props.onChange({target:{checked:false}});
+  assert.equal(check()[2].props.checked,false);
+});
+test('4.1 streaming edits follow exact source rows only',async t=>{
+  const c=motionComposer(t),s=exchange(c,{reason:null,request:'销售表格'});
+  const show=async value=>{
+    s.partial={blocks:[{kind:'text',text:'|区域|销量|\n|---|---|\n|甲|'+value+'|\n|乙|20|'}]};
+    const root=await c.render(400);
+    const item=root.children.find(n=>n?.props?.shape);
+    const live=item.type(item.props).children.find(n=>n?.props?.carry);
+    return elements(live.type(live.props),'input').find(n=>n.props['aria-label']==='B2');
+  };
+  (await show('10')).props.onChange({target:{value:'99'}});
+  assert.equal((await show('10')).props.value,'99');
+  assert.equal((await show('12')).props.value,'12');
+});
+test('4.1 verified spans are scaled to their own line positions',async t=>{
+  const c=motionComposer(t),v=traceFixture([{event:'range',start:11,lines:20,segments:2,count:1,ranges:[[1,20],[21,20]]}]);
+  v.plan.team=undefined;v.pruned=0;v.pressure=undefined;
+  c.preview={visual:v};exchange(c,{request:'查看范围'});
+  const tail=c.tail();await c.render(850);
+  const w=tail().children.find(x=>x?.props?.draft?.visual);
+  const bars=elements(w.type(w.props),'i').map(n=>n.props?.style).filter(s=>s?.left);
+  assert.ok(bars.some(s=>s.left==='25%' && s.width==='50%'));
+});
+test('4.1 change a polynomial coefficient on the live plot without evaluating code',async t=>{
+  const {read}=await workspace(t,'画函数 y=2x²-3x+1','试算。','plot');
+  const slider=elements(read(),'input').filter(n=>n.props.type==='range');
+  assert.equal(slider.length,4);
+  slider.at(-1).props.onChange({target:{value:'-10'}});
+  assert.match(JSON.stringify(elements(read(),'output')),/-12/);
+});
+
+test('4.1 pre-arranges only explicit requested headings, then fills matched ones',async t=>{
+  const c=motionComposer(t);await c.render();
+  const request='按章节分析：内存占用；缓存失效；并发冲突';
+  const early=findSurface(await c.type(request,900),'outline');
+  assert.equal(elements(early,'div').filter(n=>n.props['data-filled']===false).length,3);
+  await c.type('',900);
+  const d=c,s=exchange(c,{request,reason:null});
+  s.partial={blocks:[{kind:'text',text:'1. 内存占用：继续排查。\n2. 无关条目'}]};
+  const item=(await d.render(400)).children.find(n=>n?.props?.shape);
+  const shape=item.type(item.props);
+  assert.equal(elements(shape,'div').filter(n=>n.props['data-filled']===true).length,1);
+});
+test('4.1 each comparable column has its own series and unit',async t=>{
+  const {read}=await workspace(t,'分析表格','|城市|销量|变化|\n|---|---|---|\n|甲|2|10%|\n|乙|4|12%|','table');
+  assert.equal(elements(read(),'figure').length,2);
 });

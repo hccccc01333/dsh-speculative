@@ -88,3 +88,7 @@ When `auditFile` is configured, the plugin may write:
 - `prediction-history.sqlite` only with explicit `persistentLearning=true`.
 
 You can delete these local `.state` files to remove persisted data. Removing the plugin/profile dependency removes its code but does not automatically delete those data files.
+
+## 4.1 local document and worker signals
+
+With proactive hints and idle preparation enabled, opening a supported code preview can request a bounded local read via DSH. The document endpoint receives the active workspace and relative filename. It returns aggregate line, declaration and import counts only after workspace, ownership and read-reference validation. The worker display uses allowlisted role categories and run positions. It checks exact line matches against short-lived hashes of distinct completed outputs. No child output, child identifier or worker prompt is sent in the visual payload. Draft table changes stay in the local editor until explicitly inserted or sent.

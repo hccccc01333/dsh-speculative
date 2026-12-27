@@ -167,8 +167,8 @@ export function createReuseService({
   async function tryServe(exec, args, schemaId, agentId) {
     const requested = args.file_path;
     const speculative = speculation.getStore();
-    const serve = (value, kind, source, segments = 1) => {
-      try { if (!speculative) onServe(exec, kind, source, segments); } catch { /* observation only */ }
+    const serve = (value, kind, source, segments = 1, pieces = []) => {
+      try { if (!speculative) onServe(exec, kind, source, segments, pieces.slice(0,8).map(e=>[e.value.offset, e.value.lines.length])); } catch { /* observation only */ }
       return { isError: false, value };
     };
     store.noteLookup();
@@ -277,7 +277,7 @@ export function createReuseService({
             // Feedback errors must never change a tool call's outcome.
           }
         }
-        return serve(projected, 'range', entry.source);
+        return serve(projected, 'range', entry.source, 1, [entry]);
       }
       if (verified && isReadValue(entry.value)) verifiedSegments.push(entry);
     }
@@ -303,7 +303,7 @@ export function createReuseService({
               // Feedback errors must never change a tool call's outcome.
             }
           }
-          return serve(combined.value, 'range', combined.used.find(e => e.source)?.source, combined.used.length);
+          return serve(combined.value, 'range', combined.used.find(e => e.source)?.source, combined.used.length, combined.used);
         }
       }
     }

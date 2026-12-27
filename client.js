@@ -953,6 +953,26 @@ window.__ModuleLoader__.load({
 
     // Stream only structure already visible in this turn. Never infer execution
     // or completion from assistant prose.
+
+    // Derive sections from an explicit request. Match only headings that
+    // actually occur in this reply and leave unmatched sections unfilled.
+    function requestOutline(request,answer=''){
+      if(!request || request.length>512 || privateText(request) || privateText(answer) ||
+        /不要|取消|无需|仅文字|禁止|no suggestions|text only/i.test(request))return;
+      const match=request.match(/^(?:请)?(?:按章节分析|分别分析|逐项检查|按以下结构|按提纲回答|cover each|by section)\s*[：:]\s*(.+)$/i);
+      if(!match)return;
+      const parts=[...new Set(match[1].split(/[；;、]/).map(s=>s.trim()).filter(Boolean))];
+      if(parts.length<2 || parts.length>6 || parts.some(s=>s.length>42))return;
+      const lines=answer.slice(0,3000).split('\n');
+      const heads=lines.map(s=>s.replace(/^\s*(?:#{1,4}|\d+[.)、]|[-*])\s*/,'').replaceAll('**','').trim());
+      return h('div',{className:'ph-outline','data-request-outline':true},...parts.map((title,i)=>{
+        const row=heads.findIndex(s=>s===title || (s.startsWith(title)&&/^[：:\s]/.test(s.slice(title.length))));
+        const rest=row<0?'':heads[row].slice(title.length).replace(/^[：:\s]+/,'');
+        const text=rest || (row>=0 && lines[row+1] && !/^(?:\d+[.)、]|#|[-*])/.test(lines[row+1].trim()) ? lines[row+1]:'');
+        return h('div',{key:title,'data-filled':row>=0},h('small',null,String(i+1).padStart(2,'0')),
+          h('strong',null,title),h('span',null,row>=0 ? text.slice(0,120)||tr('已出现','Visible'):tr('待展开','Pending')));
+      }));
+    }
     function liveShape(exchange) {
       const answer = exchange?.answer, request = exchange?.request;
       if (!answer || !request || answer.length >= 3000 || privateText(answer) ||
@@ -964,7 +984,12 @@ window.__ModuleLoader__.load({
         if (/^\s*(?:\x60{3}|~~~)/.test(line)) diff = /^\s*(?:\x60{3}|~~~)diff\b/i.test(line);
         else if (diff && /^[+-](?![+-])/.test(line)) changes.push(line.slice(0,160));
       }
-      if (changes.length) return {kind:'diff', changes:changes.slice(-6)};
+      if (changes.length) {
+        const file=lines.find(s=>/^\+\+\+ (?:b\/)?[\w./-]{1,120}$/.test(s))?.slice(4).replace(/^b\//,'');
+        const chunk=lines.findLast(s=>/^@@ -\d+(,\d+)? \+\d+(,\d+)? @@/.test(s));
+        return {kind:'diff', changes:changes.slice(-12),file:file && !file.includes('..') && !file.startsWith('/')?file:null,
+          line:chunk?.match(/\+(\d+)/)?.[1]};
+      }
       if (/\x60{3}|~~~/.test(answer)) return;
       const complete = exchange.phase === 'complete';
       if (!complete && !answer.endsWith('|') && lines.at(-1)?.includes('|')) lines.pop();
@@ -983,17 +1008,22 @@ window.__ModuleLoader__.load({
       }
       const spec = !complete && prepareWorkspace(request,lines.join('\n'));
       if (spec && ['table','compare','flow'].includes(spec.kind)) return {...spec,reply};
-      if (rows.length || n || reply) return {kind:'outline',rows,n,reply};
+      const requested=requestOutline(request,answer);
+      if (requested || rows.length || n || reply) return {kind:'outline',rows,n,reply,requested};
     }
 
     function spark(rows) {
-      const j = numericBars(rows).findIndex((v,i)=>v && !/^(id|编号|序号|邮编|年份|year)$/i.test(rows[0][i]));
+      const indices=numericBars(rows).flatMap((v,i)=>v && !/^(id|编号|序号|邮编|年份|year)$/i.test(rows[0][i])?[i]:[]).slice(0,3);
+      if(!indices.length)return null;
+      return indices.length===1?seriesChart(rows,indices[0]):h('div',{className:'ph-series'},...indices.map(i=>seriesChart(rows,i)));
+    }
+    function seriesChart(rows,j){
       if (j<0) return null;
       const values = rows.slice(1).map(r=>parseFloat(r[j]));
       const lo = Math.min(0,...values), hi = Math.max(0,...values);
       const y = v=>4+36*(hi-v)/(hi-lo);
       const series = values.map((v,i)=>[4+152*i/(values.length-1),y(v)]);
-      return h('figure',{className:'ds-spark'},
+      return h('figure',{className:'ds-spark',key:j},
         h('figcaption',null,rows[0][j], '  ',rows[1][j],' → ',rows.at(-1)[j]),
         h('svg',{viewBox:'0 0 160 44',width:160,height:44,'aria-hidden':true},
           h('path',{d:'M4 '+y(0)+' H156',stroke:'currentColor',opacity:.28}),
@@ -1002,15 +1032,83 @@ window.__ModuleLoader__.load({
           ...series.map(([cx,cy],i)=>h('circle',{key:i,cx,cy,r:2.4,fill:'currentColor'}))));
     }
 
-    function StreamView({ shape }) {
+
+    function editedRows(rows,changes) {
+      if(!changes || JSON.stringify(rows[0])!==changes.header)return rows;
+      return rows.map((row,i)=>{
+        const entry=changes.cells.get(i);
+        if(!entry || row.length!==entry.source.length || row.some((x,j)=>x!==entry.source[j]))return row;
+        return entry.values;
+      });
+    }
+    function LiveCells({rows,carry,turn}) {
+      const [,paint]=React.useState(0);
+      const selected=editedRows(rows,carry.current?.turn===turn?carry.current:null);
+      const change=(i,j,value)=>{
+        const header=JSON.stringify(rows[0]);
+        if(carry.current?.turn!==turn || carry.current.header!==header)carry.current={turn,header,cells:new Map()};
+        const values=selected[i].slice();
+        values[j]=value;
+        carry.current.cells.set(i,{source:rows[i].slice(),values});
+        paint(n=>n+1);
+      };
+      return h(React.Fragment,null,spark(selected),h('div',{style:{maxHeight:'180px',overflow:'auto'}},
+        h('table',null,h('tbody',null,...selected.map((row,i)=>
+          h('tr',{key:i},...row.map((cell,j)=>h(i?'td':'th',{key:j},!i?cell:
+            h('input',{value:cell,'aria-label':String.fromCharCode(65+j)+(i+1),maxLength:160,
+              onKeyDown:e=>e.stopPropagation(),onChange:e=>change(i,j,e.target.value)})))))))));
+    }
+    function acceptedInk(node,start,value){
+      // The host keeps ownership of selection and undo. Paint the accepted
+      // range only while the newly committed text still matches.
+      try{
+        const doc=node.ownerDocument, win=doc.defaultView;
+        if(!win?.CSS?.highlights || !win.Highlight || !win.matchMedia('(prefers-reduced-motion:no-preference)').matches)return;
+        win.requestAnimationFrame(()=>{
+          if(!node.isConnected || node.textContent.slice(start,start+value.length)!==value)return;
+          const walker=doc.createTreeWalker(node,4), range=doc.createRange();
+          let pos=0;
+          for(let n=walker.nextNode();n;n=walker.nextNode()){
+            const end=pos+n.length;
+            if(start>=pos && start<end)range.setStart(n,start-pos);
+            if(start+value.length<=end){
+              range.setEnd(n,start+value.length-pos);
+              const name='dsh-placed-'+instanceId;
+              const style=doc.createElement('style');
+              const key=new win.Highlight(range);
+              doc.head.appendChild(style);
+              win.CSS.highlights.set(name,key);
+              const begin=win.performance.now();
+              const draw=now=>{
+                const fade=Math.min(1,(now-begin)/160);
+                if(fade>=1 || !node.isConnected || win.CSS.highlights.get(name)!==key){
+                  if(win.CSS.highlights.get(name)===key)win.CSS.highlights.delete(name);
+                  style.remove();return;
+                }
+                style.textContent='::highlight('+name+'){color:color-mix(in srgb, #5986cd '+Math.round((1-fade)*100)+'%, '+win.getComputedStyle(node).color+')}';
+                win.requestAnimationFrame(draw);
+              };
+              win.requestAnimationFrame(draw);
+              break;
+            }
+            pos=end;
+          }
+        });
+      }catch{/* Optional styling must not affect native insertion. */}
+    }
+    function StreamView({ shape,carry,turn }) {
       const {kind,rows} = shape;
       let body;
-      if(kind==='diff') body=shape.changes.map((s,i)=>h('code',{key:i,'data-add':s[0]==='+'},s));
+      if(kind==='table' && carry)body=h(LiveCells,{rows,carry,turn});
+      else if(kind==='diff') body=h(React.Fragment,null,
+        shape.file && h('strong',null,shape.file,shape.line?' · L'+shape.line:''),
+        shape.changes.map((s,i)=>h('code',{key:i,'data-add':s[0]==='+'},s)));
       else if(kind==='table') body=h(React.Fragment,null,spark(rows),
         h('table',null,h('tbody',null,...[rows[0],...rows.slice(1).slice(-3)].map((row,i)=>
           h('tr',{key:i?rows.indexOf(row):0},...row.map((cell,j)=>h(i?'td':'th',{key:j},cell)))))));
       else if(kind==='compare') body=h('div',{className:'ds-split'},...shape.plans.map((p,i)=>h('div',{key:i},p.name)));
       else if(kind==='flow') body=shape.steps.join(' → ');
+      else if(shape.requested)body=shape.requested;
       else if(rows.length || shape.n) body=Array.from({length:Math.max(rows.length,shape.n||0)},(_,i)=>
         h('div',{key:i},h('small',null,i+1,'  '),rows[i]||h('i',{className:'ds-placeholder','aria-label':tr('待展开','Pending')}),h('em',null,rows[i]?tr('已出现','Visible'):tr('待展开','Pending'))));
       if (!body) return null;
@@ -1028,8 +1126,11 @@ window.__ModuleLoader__.load({
       const zh = /[\u3400-\u9fff]/.test(text);
       const choose = (a,b) => (zh ? a : b).split('|');
       const definitions = [
-        ['team',/并行|分工|团队|多智能体|parallel|agent team/i,'并行分工|前端|后端|验证','Parallel plan|Frontend|Backend|Review'],
+        ['outline',/^(?:请)?(?:按章节分析|分别分析|逐项检查|按以下结构|按提纲回答|cover each|by section)\s*[：:]/i,'回答提纲|章节|依据|结论','Outline|Sections|Evidence|Findings'],
+        ['team',/并行|分工|团队(?!最近|讨论|会议)|多智能体|parallel|agent team/i,'并行分工|前端|后端|验证','Parallel plan|Frontend|Backend|Review'],
         ['release',/发布|上线|release|deploy/i,'发布复核|版本差异|持续集成|授权','Release review|Changes|CI|Approval'],
+        ['impact',/改动影响|文件关系|change impact/i,'改动影响|来源|关联项|验证','Change impact|Sources|Links|Check'],
+        ['performance',/(?:大文件|加载|打开).*(?:卡|慢|奇怪|内存|耗时|无响应)/,'性能分析|读取路径|资源占用|基准测试','Performance|Read path|Resources|Benchmark'],
         ['debug',/故障|排查|报错|诊断|debug|traceback/i,'故障诊断|复现条件|错误链路|恢复验证','Diagnosis|Reproduce|Trace|Retest'],
         ['compare',/方案|取舍|比较|对比|compare|alternatives/i,'方案对照|关键差异|成本|风险','Compare|Differences|Cost|Risk'],
         ['table',/销售|表格|数据分析|趋势|销量|table|sales|trend/i,'数据分析|明细|趋势|筛选','Data exploration|Values|Trend|Filter'],
@@ -1086,25 +1187,25 @@ window.__ModuleLoader__.load({
 
     // One geometry for fork, merge and recovery. Paths intersect at a single
     // junction, so the graph stays legible at any column width.
-    function wires(count, reverse, mode) {
+    function wires(count, reverse, mode, verified) {
       const height = 32*count;
       return h('svg',{className:'ph-links',viewBox:'0 0 86 '+height,preserveAspectRatio:'none',
         style:{height,transform:reverse?'scaleX(-1)':undefined},'aria-hidden':true},
         ...Array.from({length:count},(_,i)=>{
           const d='M0 '+height/2+' C43 '+height/2+' 43 '+(i*32+16)+' 86 '+(i*32+16);
           return h('g',{key:i},h('path',{d,pathLength:1}),
-            ['ready','running','used','sent'].includes(mode) && h('path',{className:'ph-carrier',d,pathLength:1,
+            (verified ? verified.includes(i+1) : (!reverse || mode==='used') && ['ready','used','sent'].includes(mode)) && h('path',{className:'ph-carrier',d,pathLength:1,
               style:{animationDelay:i*40+'ms',animationDirection:reverse?'reverse':'normal'}}));
         }));
     }
-    function network(start, nodes, end, mode, runs) {
+    function network(start, nodes, end, mode, runs, verified) {
       const items=nodes.slice(0,6);
       if (!items.length) return null;
       return h('div',{className:'ph-net','data-phase':mode},
-        h('b',null,start),wires(items.length,false,mode),
-        h('div',{className:'ph-stack'},...items.map((item,i)=>h('div',{key:i+item,'data-run':runs?.[i]},
+        h('b',null,start),wires(items.length,false,runs?'plan':mode),
+        h('div',{className:'ph-stack'},...items.map((item,i)=>h('div',{key:runs?i:i+item,'data-run':runs?.[i]},
           h('i',{'aria-hidden':true}),h('span',{title:item},item)))),
-        wires(items.length,true,mode),h('b',null,end));
+        wires(items.length,true,runs?'plan':mode,verified),h('b',null,end));
     }
 
     function signatureIcon(kind) {
@@ -1126,6 +1227,39 @@ window.__ModuleLoader__.load({
 
     // Keep the dependencies editable. Forward links are rejected by the
     // board itself, so every edge here is a single pass over earlier rows.
+
+    function prerequisites(v) {
+      return [...new Set([v.requires,...(v.more||[])].filter(Boolean))];
+    }
+    function branchGraph(steps){
+      return h('div',{className:'ph-ledger','data-flow-map':true},...steps.map((s,i)=>{
+        const alternatives=s.split(/\s*[|｜]\s*/).map(a=>a.trim()).filter(Boolean).slice(0,5);
+        return h('div',{key:i},h('b',null,i+1),alternatives.length>1 ?
+          network(tr('分流','Fork'),alternatives,tr('汇合','Join'),'plan') : s);
+      }));
+    }
+    function rangeMap(mark) {
+      if(!mark?.ranges?.length || !mark.lines)return null;
+      const bound=[...mark.ranges,[mark.start,mark.lines]];
+      const first=Math.min(...bound.map(r=>r[0])),last=Math.max(...bound.map(r=>r[0]+r[1]));
+      return h('div',{className:'ph-ledger','data-ranges':true},...bound.map(([start,len],i)=>
+        h('div',{key:i},h('small',null,i===bound.length-1?tr('请求','Request'):tr('缓存','Cache')),
+          h('span',{className:'ph-rail','data-hit':i===bound.length-1},
+            h('i',{style:{left:100*(start-first)/(last-first)+'%',width:100*len/(last-first)+'%'}})),
+          h('span',null,start+'–'+(start+len-1)))));
+    }
+    function workerReport(view) {
+      const active=view.workers||[];
+      const used=view.quoted?.filter(i=>active[i-1]==='done')||[];
+      return h('div',{className:'ph-ledger'},
+        !!used.length && h('div',{'data-quoted':true},tr('本轮回答引用过分支原句 ','Verbatim lines in this turn '),used.map(i=>'#'+i).join(' · ')),...active.map((s,i)=>{
+        if(s==='running')return null;
+        if(s==='done')return null;
+        return h('details',{key:i,open:true},h('summary',null,tr('分支 ','Branch ')+(i+1)+' · '+
+          (s==='failed'?tr('执行失败','Failed'):s==='stopped'?tr('已中断','Stopped'):tr('未收到结果','No result'))),
+          tr('请查看该子任务的运行记录，确认原因后单独重试。','Check this worker’s log before retrying it.'));
+      }));
+    }
     function boardMap(state) {
       const {items,kind}=state;
       if (items.length<2) return null;
@@ -1135,11 +1269,13 @@ window.__ModuleLoader__.load({
       const stops=trip?items.map(v=>Number(v.cost)||0):[];
       const max=Math.max(1,...stops);
       const links=items.map(({requires,done},i)=>{
-        const from=kind==='tasks'?requires-1:i-1;
+        const edges=kind==='tasks'?prerequisites(items[i]).map(x=>x-1):
+          ['impact','debug','release'].includes(kind)?[]:[i-1];
+        return edges.map(from=>{
         if(from<0||from>=i)return null;
         const a=at(from),b=at(i), y=from===i-1?32:32-Math.min(34,(i-from)*9);
         return h('path',{key:from+'-'+i,d:'M'+a+' 32 C'+a+' '+y+' '+b+' '+y+' '+b+' 32',
-          pathLength:1,'data-done':done,strokeWidth:1.4,fill:'none'});
+          pathLength:1,'data-done':done,strokeWidth:1.4,fill:'none'});});
       });
       return h('svg',{className:'ph-board-map',viewBox:'0 0 300 48','aria-hidden':true},
         ...links,...items.map(({done},i)=>h('g',{key:'node'+i,transform:'translate('+at(i)+',32)','data-done':done},
@@ -1154,7 +1290,7 @@ window.__ModuleLoader__.load({
       const rows=[...text.matchAll(/(?:^|[，,、：: ])([\u3400-\u9fffA-Za-z]{1,8})\s*[:：=]?\s*(-?(?:0|[1-9]\d{0,8})(?:\.\d{1,4})?)(%|元|件|个|台)?(?=$|[，,、。 ])/gu)];
       if(rows.length<2 || rows.length>12 || rows.some(r=>r[3]!==rows[0][3]) ||
          (text.match(/-?\d+(?:\.\d+)?/g)||[]).length!==rows.length)return;
-      return [[tr('项目','Item'),tr('数值','Values')+(rows[0][3]||'')],...rows.map(r=>[r[1],r[2]])];
+      return [[tr('项目','Item'),tr('数值','Values')+(rows[0][3]?' ('+rows[0][3]+')':'')],...rows.map(r=>[r[1],r[2]])];
     }
 
     function draftGlyph(kind) {
@@ -1173,7 +1309,62 @@ window.__ModuleLoader__.load({
       return h('svg',{className:'ph-glyph',viewBox:'0 0 48 34','aria-hidden':true},
         h('path',{d:path,fill:'none',pathLength:1,stroke:'currentColor',strokeWidth:1.6,strokeLinecap:'round',strokeLinejoin:'round'}));
     }
-    function projectSurface(model,phase,request,preview) {
+
+    // Parse only material the user has already put in this composer. No
+    // assumed dates, prices, API results or file relationships.
+    function fromDraft(kind,text) {
+      const tail=text.split(/[：:]/).slice(1).join(':').trim();
+      const parts=tail.split(/\s*(?:[；;、]|->|→)\s*/).filter(Boolean);
+      if(kind==='table'){
+        const rows=draftSeries(text);
+        return rows && {kind,title:tr('数据试算','Explore values'),rows,alignment:['---','---:']};
+      }
+      if(!tail || tail.length>440)return;
+      if(kind==='edit' && /https?:|[A-Za-z]:[\\/]/.test(text))return;
+      if(kind==='edit')return {kind,title:tr('修订草稿','Revise text'),text:tail};
+      if(kind==='compare' && parts.length>=2 && parts.length<=4){
+        return {kind,title:tr('挑选与合并','Compare and combine'),plans:parts.map((item,i)=>{
+          const [name,...rest]=item.split(/[：:]/);
+          return {name:rest.length?name:tr('方案 ','Option ')+(i+1),
+            parts:(rest.length?rest.join(':'):item).split(/[，,]/).map(value=>({value,checked:true}))};
+        })};
+      }
+      if(kind==='flow' && parts.length>1 && parts.length<=10)
+        return {kind,title:tr('安排步骤','Arrange steps'),steps:parts};
+      if(['trip','tasks','debug','release','impact','tests'].includes(kind)){
+        const input={trip:'安排旅行',tasks:'管理任务',debug:'排查错误',release:'准备发布',tests:'测试范围',impact:'改动影响'};
+        const data=parts.map((p,i)=>(i+1)+'. '+p).join('\n');
+        return taskBoard(input[kind],data);
+      }
+    }
+    function DraftDesk({spec,apply,children}) {
+      const [closed,close]=React.useState(false);
+      if(closed)return null;
+      return h('div',{className:'ph-desk','data-draft-desk':spec.kind},
+        h(Workspace,{spec,automatic:true,dismiss:()=>close(true),insert:apply,originalPlot:children}));
+    }
+    function variations(prefix,scope) {
+      if(prefix.length<8 || prefix.length>320 || /[。!?！？]$|发布|删除|安装|授权|付款|密码|密钥|执行命令|不要|无需|仅限|只需/.test(prefix))return;
+      const candidates=[
+        [/大文件|大文档|体积|加载|打开/,/卡|慢|奇怪|内存|耗时|性能|延迟|无响应/,'定位读取瓶颈，对比不同文件大小下的耗时和内存占用','检查缓存失效和重复读取'],
+        [/报错|异常|失败|崩溃/,/偶尔|有时|并发|同时|随机|间歇/,'梳理复现条件，优先检查并发和时序问题','对比成功与失败时的日志'],
+        [/测试|回归|用例/,/改了|修改|影响|改动|漏掉/,'根据改动范围找出需要补跑的用例','列出尚未覆盖的边界情况'],
+        [/成本|预算|费用/,/方案|比较|对比|选择/,'按总成本和实施风险并排比较','列出影响预算的关键假设'],
+        [/会议|讨论|沟通/,/记录|整理|总结|纪要/,'梳理结论、负责人和待确认事项','按时间顺序整理决策依据'],
+        [/行程|旅行|旅游/,/老人|孩子|父母|小孩/,'减少换乘，预留休息时间并估算每天预算','优先安排步行距离短的路线'],
+      ];
+      const ranked=candidates.filter(([a,b])=>a.test(prefix)&&b.test(prefix))
+        .sort((a,b)=>prefix.search(b[1])-prefix.search(a[1]));
+      if(!ranked.length)return;
+      const [, ,first,second]=ranked[0];
+      const focus=ranked[0]===candidates[2] && scope?.tests?.[0]?.split('/').pop();
+      const start=/[，,；：]$/.test(prefix)?'':'，';
+      const add=s=>start+s+'。';
+      if(prefix.includes(first.slice(0,6)))return;
+      const insert=add(first+(focus?'，重点核对 '+focus:''));
+      return {kind:'completion',label:insert,insert,local:true,alternative:add(ranked[1]?.[2]||second)};
+    }
+    function projectSurface(model,phase,request,preview,apply) {
       if (!model) return null;
       const {kind,title,lanes,names,ready}=model;
       const preparing=phase==='draft' && preview?.state==='preparing';
@@ -1181,21 +1372,69 @@ window.__ModuleLoader__.load({
       const status=phase==='sent'?tr('已发送 · 等待结果','Sent · awaiting results'):
         ready.length?tr('已预读 '+ready.length+' 份','Prepared '+ready.length):
         preparing?tr('正在预读','Reading'):tr('候选方向','Possible direction');
-      const body=model.project?.scripts?.length?network(tr('项目清单','Manifest'),lanes,kind==='project'?tr('项目脚本','Scripts'):title,kind==='project'?'ready':'plan'):
+      const body=kind==='outline'?requestOutline(request):model.project?.scripts?.length?network(tr('项目清单','Manifest'),lanes,kind==='project'?tr('项目脚本','Scripts'):title,kind==='project'?'ready':'plan'):
         kind==='team'?network(tr('拟并行','Proposed'),lanes,tr('集成验证','Integrate'),mode):
         h('div',{className:'ph-stages'},draftGlyph(kind),...lanes.map((s,i)=>h('span',{key:s},h('i',null),s)));
       const spec=kind==='plot' && taskBoard(request,'');
       const series=kind==='table' && draftSeries(request);
+      const kit=apply && fromDraft(kind,request);
       const materials=names.length>0 && h('div',{className:'ph-files'},...names.map(name=>
         h('span',{key:name,'data-ready':ready.includes(name)},signatureIcon('read'),name,
           h('small',null,ready.includes(name)?tr('已预读','Read'):tr('上轮提及','Mentioned')))));
-      return ribbon(kind,title,status,mode,spec?.kind==='plot'?h(QuickPlot,{key:request,spec}):series && spark(series)||body,materials);
+      return ribbon(kind,title,kit?tr('发送前可编辑','Edit before sending'):status,mode,
+        kit?h(DraftDesk,{key:request,spec:kit,apply},series && spark(series)):spec?.kind==='plot'?h(QuickPlot,{key:request,spec}):series && spark(series)||body,materials);
     }
     function QuickPlot({spec}) {
       const [state,update]=React.useState(spec);
       return plotView(state,patch=>update({...state,...patch}));
     }
     const harnessCSS = `
+      .ph-outline{display:grid;gap:7px;padding:6px 0}
+      .ph-outline>div{display:grid;grid-template-columns:26px minmax(25%,1fr) minmax(28%,2fr);align-items:baseline;gap:9px;padding:7px;border-bottom:1px dashed var(--ph-fine)}
+      .ph-outline small{font-variant-numeric:tabular-nums;color:var(--ph-blue)}
+      .ph-outline span{font-size:13px;color:var(--ph-muted)}
+      .ph-outline [data-filled=true]{color:var(--ph-jade);border-bottom-style:solid}
+      .ds-live[data-shape=outline]>.ph-outline{grid-column:1/-1;display:grid}
+      @media(prefers-reduced-motion:no-preference){.ph-outline [data-filled=true]{animation:ph-lock .22s ease-out both}}
+      .ph-desk .dsh-work[data-work] {box-shadow:none;background:none;margin:0;padding:0}
+      .ph-desk .dsh-work .desk {max-height:min(35vh,320px)!important;padding:3px 5px}
+      .ph-desk .dsh-work .bar strong{font-size:12px;color:var(--ph-muted)}
+      .ph-desk .dsh-work .ds-spark{margin-block:2px}
+      .ph-desk .dsh-work .bar svg{display:none}
+      .ph-desk .dsh-work .bar{padding:1px}
+      .ph-ribbon .ph-ledger, .dsh-work .ph-ledger{display:grid;gap:5px;padding:7px 0;font-size:12px;font-variant-numeric:tabular-nums}
+      .ph-ledger>div{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+      .ph-ledger :is(input,button,select){min-width:0;font:inherit;max-width:100%;color:inherit}
+      .ph-ledger input[type=range]{flex:1;accent-color:var(--ph-blue)}
+      .ph-ledger output{min-width:3em;text-align:right}
+      .ph-ledger label{display:flex;align-items:center;gap:5px}
+      .ph-ledger details{border-inline-start:2px solid var(--ph-gold);padding-inline-start:9px}
+      .ph-ledger summary{cursor:pointer;font-weight:600}
+      .ph-ledger .ph-rail{flex:1;min-width:76px;border-radius:5px;background:var(--ph-wash);height:9px;position:relative}
+      .ph-ledger .ph-rail i{position:absolute;height:100%;background:var(--ph-blue);border-radius:5px}
+      .ph-ledger .ph-rail[data-hit=true] i{background:var(--ph-jade)}
+      .ph-stack>div[data-run=done]{height:18px;font-size:12px}
+      .ph-stack>div[data-run=failed]{border-color:var(--ph-gold)}
+      .ph-plot-tune{font-size:12px;display:grid;gap:4px;grid-template-columns:repeat(auto-fit,minmax(90px,1fr))}
+      .ph-plot-tune input{max-width:100%;width:100%;accent-color:var(--ph-jade)}
+      .ds-live[data-shape=table] input{font:inherit;color:inherit;border:none;border-bottom:1px solid var(--ph-fine);background:transparent;min-width:56px;width:100%;padding:3px}
+      .ds-live[data-shape=table] table{width:100%;table-layout:fixed}
+      .ph-series{display:flex;gap:14px;flex-wrap:wrap}.ph-series figure{flex:1;min-width:112px;margin:0}
+      .ph-series figure:nth-child(2){color:var(--ph-blue)!important}
+      .ph-series figure:nth-child(3){color:var(--ph-gold)!important}
+      .ph-paper{white-space:pre-wrap;max-height:130px;overflow:auto;padding:10px 13px;border-inline-start:2px solid var(--ph-jade);background:var(--ph-wash)}
+      .ph-ledger [data-warn]{color:var(--ph-gold)}
+      @media(prefers-reduced-motion:no-preference){
+        @keyframes ph-merge{from{transform:scaleX(.01);opacity:.2}}
+        @keyframes ph-point{from{opacity:0;transform:translateY(10px)}}
+        .ph-rail i{animation:ph-merge .42s ease-out both;transform-origin:left}
+        .ph-stack>div[data-run=done]{transition:height .28s}
+        .ph-ledger details[open]{animation:ph-lock .24s both}
+        .ph-note span,.ph-ledger>div{animation:ph-lock .2s both}
+        .ds-spark circle{animation:ph-point .24s ease-out}
+        .ph-files span{transition:background .26s,border-color .26s}
+      }
+
       :is(.ph-ribbon,.dsh-work,.ds-live,.dsh-trace,.ph-badge) {
         --ph-blue:var(--dsw-alias-state-business-primary,light-dark(#305ff2,#93b1ff));
         --ph-jade:light-dark(#00816f,#65dec7);--ph-gold:light-dark(#985600,#ffc16a);
@@ -1321,7 +1560,7 @@ window.__ModuleLoader__.load({
         .ph-net .ph-stack>[data-run=done],.ph-ribbon[data-phase=lost] .ph-net{animation:ph-tuck .28s}
         .ph-net .ph-stack>[data-run=running] i,.ph-ribbon[data-phase=running] .ph-head svg{animation:ph-signal 1.4s ease infinite;border-radius:50%}
         .ph-net .ph-links .ph-carrier,.dsh-trace .route[data-graph] .ph-links .ph-carrier{animation:ph-travel .46s ease-out both}
-        .ph-net[data-phase=running] .ph-links .ph-carrier,.dsh-trace .route[data-graph] .ph-net[data-phase=running] .ph-links .ph-carrier{animation-duration:1.4s;animation-iteration-count:infinite}
+        .ph-net[data-phase=running] .ph-links .ph-carrier,.dsh-trace .route[data-graph] .ph-net[data-phase=running] .ph-links .ph-carrier{animation-duration:.44s}
         .ph-capacity i{transition:width .3s;animation:ph-parts .26s ease-out both}
         .ph-ribbon[data-phase=sent] .ph-stages span{animation:ph-parts .28s ease-out}
         .ds-board polyline{stroke-dasharray:1;animation:ph-draw .42s ease-out both}
@@ -1395,9 +1634,10 @@ window.__ModuleLoader__.load({
       const items=entries.map((line,i)=>{
         const done=/^\[[xX]\]/.test(line);
         const amount=line.match(/(?:[¥￥]\s*(\d+(?:\.\d{1,2})?)|(\d+(?:\.\d{1,2})?)\s*元)/);
-        const previous=Number(line.match(/(?:依赖|depends on)\s*#?(\d+)/i)?.[1]);
+        const deps=(line.match(/(?:依赖|depends on)\s*#?(\d+(?:\s*[,，、+和]\s*#?\d+)*)/i)?.[1].match(/\d+/g)||[]).map(Number).filter(n=>n>0 && n<=i);
+        const previous=deps[0];
         return {line:line.replace(/^\[[xX ]\]\s*/,''),done,requires:previous>0&&previous<=i?previous:0,
-          cost:amount?(amount[1]||amount[2]):''};
+          more:deps.slice(1),cost:amount?(amount[1]||amount[2]):''};
       });
       return {kind,title,items,preview:entries[0],paths:scope.source.concat(scope.tests).slice(0,5),
         version:kind==='release' && (request+' '+answer).match(/\bv?\d+\.\d+\.\d+\b/)?.[0]};
@@ -1415,13 +1655,16 @@ window.__ModuleLoader__.load({
           h('polyline',{pathLength:1,points:points.map((n,i)=>i*3.2+','+at(n)).join(' '),stroke:'var(--beam)',strokeWidth:1.7,fill:'none'}),
           h('circle',{cx:160+16*state.x,cy:at(y(state.x)),r:4,fill:'var(--beam)'})),
         h('label',null,'x ',h('input',{type:'range',min:-10,max:10,step:.1,value:state.x,
-          onChange:e=>change({x:Number(e.target.value)})})),h('output',null,'  f('+state.x+') = '+y(state.x)));
+          onChange:e=>change({x:Number(e.target.value)})})),h('output',null,'  f('+state.x+') = '+y(state.x)),
+        h('div',{className:'ph-plot-tune'},...state.coeff.map((v,i)=>h('label',{key:i},['c','b','a'][i]+' = '+v,
+          h('input',{type:'range',min:Math.min(-10,v),max:Math.max(10,v),step:0.1,value:v,
+            onChange:e=>change({coeff:state.coeff.map((n,j)=>i===j?Number(e.target.value):n)})})))));
     }
     function boardView(state,change,field) {
       const {kind,items}=state, trip=kind==='trip';
       function update(i,values){
         const next=items.map((v,j)=>i===j?{...v,...values}:{...v});
-        for(const v of next) if(v.requires && !next[v.requires-1].done) v.done=false;
+        for(const v of next) if(prerequisites(v).some(n=>!next[n-1].done)) v.done=false;
         change({items:next});
       }
       const costOk=items.every(v=>!v.cost || /^\d{1,9}(?:\.\d{1,2})?$/.test(v.cost));
@@ -1436,11 +1679,20 @@ window.__ModuleLoader__.load({
         kind==='debug' && h('div',null,...state.paths.map(file=>h('code',{key:file},file+' '))),
         ...items.map(({line,done,requires,cost},i)=>h('div',{key:i,style:{display:'flex',alignItems:'center',gap:8,marginBlock:4}},
           h('small',null,i+1),
-          !trip && h('input',{type:'checkbox',checked:done,'aria-label':line,disabled:!!requires && !items[requires-1].done,
+          !trip && h('input',{type:'checkbox',checked:done,'aria-label':line,disabled:prerequisites(items[i]).some(n=>!items[n-1].done),
             onChange:e=>update(i,{done:e.target.checked})}),
           h('div',{style:{flex:1}},field(tr('项目 ','Item ')+(i+1),line,v=>update(i,{line:v}))),
+          trip && h('button',{type:'button',disabled:i===0,'aria-label':tr('提前一天 ','Earlier ')+(i+1),onClick:()=>{
+            const next=items.slice();[next[i-1],next[i]]=[next[i],next[i-1]];change({items:next});
+          }},'↑'),
+          kind==='tasks' && i>1 && h('details',null,h('summary',null,tr('多选','More')),
+            ...items.slice(0,i).map((_,j)=>h('label',{key:j},h('input',{type:'checkbox',checked:prerequisites(items[i]).includes(j+1),
+              onChange:e=>{
+                const list=prerequisites(items[i]).filter(n=>n!==j+1);if(e.target.checked)list.push(j+1);
+                update(i,{requires:list[0]||0,more:list.slice(1)});
+              }}),j+1))),
           trip && h('div',{style:{width:'6em'}},field('¥ '+(i+1),cost,v=>update(i,{cost:v}),false,{placeholder:'¥',inputMode:'decimal'})),
-          kind==='tasks' && i>0 && h('select',{value:requires,'aria-label':tr('依赖 ','Depends on ')+(i+1),onChange:e=>update(i,{requires:Number(e.target.value)})},
+          kind==='tasks' && i>0 && h('select',{value:requires,'aria-label':tr('依赖 ','Depends on ')+(i+1),onChange:e=>update(i,{requires:Number(e.target.value),more:[]})},
             h('option',{value:0},tr('独立','Independent')),...items.slice(0,i).map((_,k)=>h('option',{value:k+1,key:k},(k+1)+' → '+(i+1)))))));
     }
 
@@ -1448,7 +1700,8 @@ window.__ModuleLoader__.load({
       if (answer.length >= 3000 || /(?:不要|无需|不用|禁止)(?:打开|生成)?(?:表格|流程图|工作区|工具|互动|计算)|仅文字|只要文字|text only|no (?:tools?|workspace|tables?|diagrams?)/i.test(request)) return;
       const zh = /[\u3400-\u9fff]/.test(request);
       const local = (cn, en) => zh ? cn : en;
-      const editor = () => ({ kind: 'edit', title: local('文字编辑器', 'Text editor'), text: answer,
+      const original=request.split(/[：:]/).slice(1).join(':').trim();
+      const editor = () => ({ kind: 'edit',original:original && !privateText(original)?original:undefined, title: local('文字编辑器', 'Text editor'), text: answer,
         preview: local('基于回答编辑，保留原文', 'Edit a local copy of the answer') });
       const edit = /润色|改写|起草|写一(?:封|份|段|篇)|文案|编辑器|rewrite|draft (?:a|an)|polish (?:this|the)/i.test(request);
       const board = !edit && taskBoard(request,answer);
@@ -1609,7 +1862,7 @@ window.__ModuleLoader__.load({
       });
     }
 
-    function Workspace({ spec, dismiss, insert, automatic = false }) {
+    function Workspace({ spec, dismiss, insert, automatic = false,originalPlot }) {
       const [open, expand] = React.useState(automatic);
       const [filter, filterRows] = React.useState('');
       const [state, edit] = React.useState(spec);
@@ -1643,7 +1896,7 @@ window.__ModuleLoader__.load({
       } else if (state.items) {
         body=boardView(state,change,field);
         value=state.items.map((v,i)=>(kind==='trip'?(i+1)+'. ':'- ['+(v.done?'x':' ')+'] ')+v.line+
-          (kind==='trip' && v.cost?' · ¥'+v.cost:'')+(v.requires?' ← '+v.requires:'')).join('\n');
+          (kind==='trip' && v.cost?' · ¥'+v.cost:'')+(prerequisites(v).length?' ← '+prerequisites(v).join(','):'')).join('\n');
         if (kind==='trip' && state.items.some(v=>v.cost && !/^\d{1,9}(?:\.\d{1,2})?$/.test(v.cost))) value='';
       } else if (comparing) {
         const selected = state.plans.map(plan => plan.parts.filter(p => p.checked && p.value.trim()));
@@ -1676,10 +1929,16 @@ window.__ModuleLoader__.load({
           remember({ base: lastMerge.base, edited: merged });
           review(null); notify('');
         });
-        body = h('div', {className:'text-edit'}, field(merged !== null ? tr('合并草稿', 'Merged draft') : title, value, v => {
+        body = h('div', {className:'text-edit'},
+          spec.original && h('div',{className:'ph-paper'},tr('原文 · ','Original · '),spec.original),
+          spec.original && h('div',{className:'ph-ledger'},...spec.original.split('\n').slice(0,10).map((line,i)=>
+            line===value.split('\n')[i]?null:button(tr('恢复原文第 ','Restore line ')+(i+1),()=>{
+              const next=value.split('\n');next[i]=line;change({text:next.join('\n')});
+            },false,{key:i}))),
+          field(merged !== null ? tr('合并草稿', 'Merged draft') : title, value, v => {
           if (merged === null) change({ text: v });
           else { review(v); notify(''); }
-        }, true, { rows: 6, maxLength: MAX_TEXT }), changesInText(merged === null ? spec.text : lastMerge?.base ?? '', value));
+        }, true, { rows: 6, maxLength: MAX_TEXT }), changesInText(merged === null ? (spec.original||spec.text) : lastMerge?.base ?? '', value));
         note = tr('本地草稿 · ' + value.length + ' 字符', value.length + ' characters');
       } else if (kind === 'table') {
         const rows = state.rows, cols = rows[0].length, bars = numericBars(rows);
@@ -1687,7 +1946,7 @@ window.__ModuleLoader__.load({
         value = [line(rows[0]), line(spec.alignment), ...rows.slice(1).map(line)].join('\n');
         const match = row => !filter || row.some(c=>c.toLowerCase().includes(filter.toLowerCase()));
         const selected = [rows[0],...rows.slice(1).filter(match)];
-        body = h('div', null, spark(selected),
+        body = h('div', null, originalPlot && state===spec && !filter ? originalPlot : spark(selected),
           automatic && field(tr('筛选行','Filter rows'),filter,filterRows,false,{type:'search',placeholder:tr('筛选行','Filter rows'),className:'ds-filter'}),
           h('div', { className: 'grid-wrap' },
           h('table', { style: { minWidth: cols * 115 + 'px' } }, h('tbody', null,
@@ -1708,7 +1967,9 @@ window.__ModuleLoader__.load({
           [next[i], next[j]] = [next[j], next[i]];
           change({ steps: next });
         };
-        body = h('div', null, h('ol', { className: 'chain' }, ...steps.map((step, i) => h('li', { key: i },
+        body = h('div', null, steps.some(s=>/[|｜]/.test(s)) && branchGraph(steps),
+          h('small',null,tr('用 | 分隔同一步的并行分支','Separate parallel branches with |')),
+          h('ol', { className: 'chain' }, ...steps.map((step, i) => h('li', { key: i },
           h('span', { className: 'badge' }, i + 1),
           field(tr('步骤 ', 'Step ') + (i + 1), step, v => change({ steps: steps.map((s, j) => i === j ? v : s) }),
             false, { maxLength: 96 }),
@@ -2736,14 +2997,14 @@ window.__ModuleLoader__.load({
             frame = requestAnimationFrame(sync);
           };
           node.addEventListener('focus', sync);
-          node.addEventListener('blur', sync);
+          node.addEventListener('blur', schedule);
           doc.addEventListener('selectionchange', schedule);
           sync();
           clean = () => {
             active = false;
             cancelAnimationFrame(frame);
             node.removeEventListener('focus', sync);
-            node.removeEventListener('blur', sync);
+            node.removeEventListener('blur', schedule);
             doc.removeEventListener('selectionchange', schedule);
           };
         };
@@ -2834,6 +3095,8 @@ window.__ModuleLoader__.load({
       const project = !suffix && contextualCompletion(prefix,outlook(text,exchange,preview),exchange);
       if(project) return project;
       const scope = answerScope(exchange);
+      const variant=!suffix && variations(prefix,scope);
+      if(variant)return variant;
       const coding = scope?.coding;
       const options = [
         ...(coding ? ['先跑全量回归测试，检查这次修复。', '先看这次改动，再决定测试范围。', '只跑相关的回归测试。'] : []),
@@ -2863,7 +3126,7 @@ window.__ModuleLoader__.load({
         @keyframes ds-orbit{from{offset-distance:0%}to{offset-distance:100%}}
         @keyframes ds-set{from{background-color:#528dff20}to{background-color:transparent}}
         .dsh-motion:not(.searching) .forecast:not(.middle){animation:ds-ink .18s cubic-bezier(.2,.75,.3,1) both}
-        .dsh-motion.searching .forecast .pulse{animation:ds-halo .16s ease both}
+        .dsh-motion.searching .forecast .pulse{animation:ds-halo .74s ease-in-out infinite alternate}
         [data-composer-card]:has(.dsh-motion.preparing:not([hidden]))::after{
           content:"";position:absolute;pointer-events:none;inset:0 auto auto 0;width:56px;height:2px;border-radius:1px;
           background:linear-gradient(90deg,transparent,var(--dsw-alias-state-business-primary,#447fff));
@@ -2871,7 +3134,7 @@ window.__ModuleLoader__.load({
         [data-composer-input]:has(~ .dsh-motion.placed:not([hidden])){animation:ds-set .12s ease-out}
         .dsh-motion .other-path:not([hidden]){display:block;text-indent:0;color:var(--soft);font-size:.9em;animation:ds-branch 2.4s both}
       }
-      @media(prefers-reduced-motion:reduce){.dsh-motion .other-path{display:none}}
+      @media(prefers-reduced-motion:reduce){.dsh-motion .other-path:not([hidden]){display:block;color:var(--soft);font-size:.9em;text-indent:0}}
       .dsh-motion:not(.preparing) .track{display:none}
       `,
       '.dsh-motion{--accent:var(--dsw-alias-state-business-primary,light-dark(#255fdd,#8cb0ff));--soft:var(--dsw-alias-label-secondary,light-dark(#57657d,#a8b4c8));color:var(--accent);pointer-events:none;user-select:none}',
@@ -3035,11 +3298,15 @@ window.__ModuleLoader__.load({
           if (!e.isComposing && !checking && phrase && visible() && e.inputType === 'insertText' &&
               e.data && !phrase.startsWith(e.data) && !doc.defaultView.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
             const ink = doc.createElement('i');
+            // Keep this retirement trace independent of the editing layer.
+            ink.setAttribute?.('aria-hidden','true');
+            ink.textContent=phrase.slice(0,32);
             Object.assign(ink.style, {position:'absolute',pointerEvents:'none',top:ghost.style.top,
               left:'calc('+ghost.style.left+' + '+(ghost.style.textIndent || '0px')+')',height:ghost.style.lineHeight,
-              width:'min(30%, 8em)',background:'linear-gradient(90deg,#528dff32,transparent)',transformOrigin:'left'});
+              maxWidth:'min(60%, 24em)',fontStyle:'normal',whiteSpace:'nowrap',overflow:'hidden',
+              color:'var(--dsw-alias-label-tertiary,#8895a7)',userSelect:'none',transformOrigin:'left'});
             host.appendChild(ink);
-            const fade = ink.animate?.([{opacity:1},{opacity:0,transform:'scaleX(.12)'}],{duration:120});
+            const fade = ink.animate?.([{opacity:.65,clipPath:'inset(0 0 0 0)'},{opacity:0,clipPath:'inset(0 0 0 100%)'}],{duration:160});
             if (fade) fade.onfinish = fade.oncancel = () => ink.remove();
             else ink.remove();
           }
@@ -3399,11 +3666,13 @@ window.__ModuleLoader__.load({
       const contextKeys=v.brief?.fields?.length?v.brief.fields:[...(p?.sources||[]),...(p?.context||[])];
       const sources=[...new Set(contextKeys)];
       const removed=contextKeys.length-sources.length;
+      const attached=v.attachment;
       const info=outlook(request);
       const isContext=/上下文|context/i.test(request||'') || info?.kind==='context' || v.pruned || cap?.mode==='critical';
       const evidence = (draft?.evidence||[]).reduce((n,e)=>n+Math.max(0,(e.owners||0)-1),0);
       const flags=[
-        removed && tr('合并 '+removed+' 项重复来源',removed+' sources merged'),
+        removed && tr('归并 '+removed+' 个重复标签',removed+' sources merged by label'),
+        attached && tr('第 '+attached.step+' 步 · 摘要 '+attached.chars+' 字符','Step '+attached.step+' · '+attached.chars+' chars'),
         v.pruned && tr('裁剪 '+v.pruned+' 项','Pruned '+v.pruned),
         v.brief?.compact && tr('紧凑摘要','Compact brief'),
         evidence && tr('共享 '+evidence+' 次','Shared ×'+evidence),
@@ -3413,13 +3682,14 @@ window.__ModuleLoader__.load({
       const note=flags.length>0 && h('div',{className:'ph-note'},...flags.map(s=>h('span',{key:s},s)));
       let scene;
       if(live?.length) {
+        const names={ui:tr('前端','UI'),api:tr('后端','API'),review:tr('审查','Review'),test:tr('测试','Test'),docs:tr('文档','Docs')};
         const ended=live.every(s=>s==='done');
         const running=live.includes('running');
         const mode=live.some(s=>!['done','running'].includes(s))?'lost':ended?'ready':'running';
         const stop=ended?tr('结果待复核','Review results'):running?tr('等待汇聚','Pending'):tr('检查分支','Check branches');
         scene=ribbon('team',tr('子任务','Workers'),tr('已结束 ','Finished ')+live.filter(s=>s==='done').length+' / '+live.length,mode,
-          network(tr('当前任务','Task'),live.map((s,i)=>(i+1)+'  '+labels[s]),stop,mode,live),
-          live.length>6 && h('div',{className:'ph-note'},live.slice(6).map((s,i)=>(i+7)+' '+labels[s]).join(' · ')));
+          network(tr('当前任务','Task'),live.map((s,i)=>(names[v.roles?.[i]]||'#'+(i+1))+'  '+labels[s]),stop,mode,live,v.quoted),
+          h(React.Fragment,null,workerReport(v),live.length>6 && h('div',{className:'ph-note'},live.slice(6).map((s,i)=>(i+7)+' '+labels[s]).join(' · '))));
       } else if(failed) {
         const fallback=p?.alternatives?.length?p.alternatives:[tr('核对路径','Check path'),tr('检查权限','Permissions')];
         scene=ribbon('recovery',lead.label,tr('需核对','Review'), 'lost',
@@ -3447,7 +3717,7 @@ window.__ModuleLoader__.load({
           [lead.text||lead.label];
         scene=ribbon('read',lead.label,hit?tr('已复用','Reused'):lead.tone==='ready'?tr('已记录','Observed'):tr('候选','Possible'),mode,
           network(mark?.event?.startsWith('impact')?tr('改动','Changes'):tr('材料','Evidence'),lanes,
-            hit?tr('核验命中','Verified'):tr('本轮','Turn'),mode),history);
+            hit?tr('核验命中','Verified'):tr('本轮','Turn'),mode),h(React.Fragment,null,rangeMap(mark),v.searchSizes?.length>0 && h('div',{className:'ph-note'},tr('各次文件搜索匹配数 ','Matches per search '),v.searchSizes.join(' → ')),history));
       }
       if (!scene) return activeFlow(v)||routePreview(v,lead);
       return h('div',{className:'route','data-graph':true},scene);
@@ -3665,6 +3935,10 @@ window.__ModuleLoader__.load({
       const inline = !!address && target?.address === address;
       // Prepare once per completed answer before confirmation, even when
       // the optional turn tail has not mounted yet.
+      const carryTable=React.useRef(null);
+      React.useEffect(()=>{
+        if(!available || carryTable.current?.turn!==turnKey)carryTable.current=null;
+      },[available,turnKey]);
       const prepared = React.useRef(null);
       // Retain a count only for the draft that was actually confirmed. The
       // host can clear its editor several frames before the turn is mounted.
@@ -3684,6 +3958,9 @@ window.__ModuleLoader__.load({
           prepared.current.request !== exchange.request) {
         prepared.current = { address, answer: exchange.answer, request: exchange.request,
           workspace: prepareWorkspace(exchange.request, exchange.answer) };
+        const spec=prepared.current.workspace;
+        if(spec?.kind==='table' && carryTable.current?.turn===turnKey)
+          spec.rows=editedRows(spec.rows,carryTable.current);
       }
       let choice = enabled && settled ? chooseHint(text, data, delta) : null;
       const resume = React.useRef(null);
@@ -3709,7 +3986,7 @@ window.__ModuleLoader__.load({
         const completion = continuation ? { kind: 'completion', label: carry.rest, insert: carry.rest,
           local: true, until: carry.until } : localCompletion(text, caret.start, exchange, data?.draftPreview);
         if (caret.start < text.length || (!choice?.guidance && !choice?.impact && !choice?.id &&
-            (completion?.project || continuation || !choice?.insert || choice.kind === 'refine'))) {
+            (completion?.project || completion?.alternative || continuation || !choice?.insert || choice.kind === 'refine'))) {
           choice = completion ? { ...completion, state: choice?.state } : caret.start < text.length ? null : choice;
         }
       }
@@ -3832,15 +4109,29 @@ window.__ModuleLoader__.load({
       // counts as preparation, even if it matches the next actual action.
       const openStage = surface && safeEditor && !ignored && suppressed!==basis && !data?.director?.manual &&
         !data?.director?.quiet && !data?.director?.canvasOnly && !data?.draftPreview?.guidance?.muted;
-      const adjustingPlot=surface?.node?.ownerDocument?.activeElement?.closest?.('.ph-ribbon[data-scene="plot"]') &&
+      const retainedDesk=React.useRef(null);
+      const adjustingPlot=surface?.node?.ownerDocument?.activeElement?.closest?.('.ph-ribbon') &&
         surface.node.closest?.('[data-composer-seat]')?.contains?.(surface.node.ownerDocument.activeElement);
-      const forecast = openStage && !(done && done.sessionId===sessionId && done.cwd===cwd && done.turnKey===turnKey && done.revision+1===revision) && local && settled && (adjustingPlot || (caret && caret.start===text.length)) &&
+      const ownsDesk=retainedDesk.current===basis && !surface?.focused;
+      const forecast = openStage && !(done && done.sessionId===sessionId && done.cwd===cwd && done.turnKey===turnKey && done.revision+1===revision) && local && settled && (adjustingPlot || ownsDesk || (caret && caret.start===text.length)) &&
         outlook(text, optedIn ? exchange : null, data?.draftPreview);
+      const editable=enabled && forecast && fromDraft(forecast.kind,text);
+      React.useEffect(()=>{
+        retainedDesk.current=editable?basis:null;
+      },[!!editable,basis]);
       const draftStage = forecast && (optedIn || forecast.kind==='project' || forecast.kind==='performance') &&
-        projectSurface(forecast,'draft',text,data?.draftPreview);
+        projectSurface(forecast,'draft',text,data?.draftPreview,enabled ? value=>{
+          const live=editors.get(sessionId)?.current;
+          const add='\n'+tr('按照此稿：','Use this draft:')+'\n'+value;
+          if(live?.rev!==revision || live.cwd!==cwd || live.turn!==turnKey || live.actions!==inputActions ||
+            composingNow.current || !value || add.length+text.length>MAX_TEXT)return false;
+          const span=capture(inputActions,text,revision);
+          return !!span && inputActions.insertText(add,span)===true;
+        }:null);
       const decorated = draftStage && h(React.Fragment,null,h('style',null,sceneCSS),draftStage);
       const suggestion = present();
       if (receipt && !suggestion) return receipt;
+      if(editable)return decorated;
       if (forecast?.kind==='plot')return h(React.Fragment,null,decorated,adjustingPlot?null:suggestion);
       if (decorated && !suggestion) return decorated;
       if (decorated && suggestion.type!==Motion) return h(React.Fragment,null,decorated,suggestion);
@@ -3852,7 +4143,7 @@ window.__ModuleLoader__.load({
         return h(React.Fragment,null,h('style',null,flowCSS),ribbon('resume',comeback.title,tr('本地记忆 · 待核对','Local memory · review'),'review',
           network(tr('上次会话','Previous'),comeback.items,tr('当前工作区','Workspace'),'plan')),suggestion);
       const preview = shape && !ignored && (streaming || shape.kind==='diff') && suppressed !== basis &&
-        h(StreamView,{shape});
+        h(StreamView,{shape,carry:carryTable,turn:turnKey});
       if (openStage && proactive && (waiting || streaming) && !preview && exchange.request && !data?.draftPreview?.visual?.marks?.length && !data?.draftPreview?.visual?.workers?.length) {
         const stage=projectSurface(outlook(exchange.request),'sent',exchange.request);
         if(stage) return h(React.Fragment,null,h('style',null,sceneCSS),stage,suggestion);
@@ -4113,6 +4404,7 @@ window.__ModuleLoader__.load({
           }
           hide();
           if (!ok) { record('failed'); return; }
+          if(surface)acceptedInk(surface.node,span.start,prompt);
           const result = text.slice(0, span.start) + prompt + text.slice(span.end);
           if (surface) {
             const rest = piece && phrase.slice(piece.length);
@@ -4823,6 +5115,26 @@ window.__ModuleLoader__.load({
         return ()=>documentUpdates.delete(changed);
       },[sessionId]);
       const source=editors.get(sessionId)?.current;
+      const [opened,show]=React.useState(null);
+      React.useEffect(()=>{
+        if(!source?.idle || !source.cwd || typeof absolutePath!=='string')return;
+        const cwd=source.cwd, base=cwd.replaceAll('\\','/').replace(/\/$/,'')+'/';
+        const file=absolutePath.replaceAll('\\','/');
+        if(!file.startsWith(base))return;
+        const relative=file.slice(base.length);
+        if(!/^(?:[\w-]+\/){0,6}[\w.-]+\.(?:[cm]?[jt]sx?|py|rs|go|java)$/.test(relative) ||
+           relative.includes('..') || privateText(relative))return;
+        const controller=new AbortController();
+        const timer=setTimeout(async()=>{
+          try{
+            const res=await fetch('/api/speculative/document',{method:'POST',headers:{'content-type':'application/json'},
+              credentials:'same-origin',signal:controller.signal,body:JSON.stringify({sessionId,cwd,file:relative})});
+            const counts=res.ok && await res.json();
+            if(!controller.signal.aborted && counts?.lines>0)show({sessionId,absolutePath,counts,revision:source.rev,turn:source.turn});
+          }catch{ /* A document preview never blocks editing. */ }
+        },320);
+        return ()=>{clearTimeout(timer);controller.abort();};
+      },[sessionId,absolutePath,source?.idle,source?.cwd,source?.rev,source?.turn]);
       if (!source?.idle || !source.cwd || typeof absolutePath!=='string')return null;
       const base=source.cwd.replaceAll('\\','/').replace(/\/$/,'')+'/';
       const path=absolutePath.replaceAll('\\','/');
@@ -4831,6 +5143,8 @@ window.__ModuleLoader__.load({
       if(!/^(?:[\w-]+\/){0,6}[\w.-]+\.(?:[cm]?[jt]sx?|py|rs|go|java|vue|css|html|cpp|cs|rb)$/i.test(target) ||
          target.includes('..') || privateText(target)) return null;
       const tests=source.paths?.source.includes(target) ? source.paths.tests : [];
+      const read=opened?.absolutePath===absolutePath && opened.sessionId===sessionId && opened.turn===source.turn &&
+        opened.revision===source.rev && opened.counts;
       const related=tests.length>0;
       const prompt=tr('核对 '+target+' 的定义、引用和'+(related?tests.slice(0,2).join('、'):'相关测试')+'。',
         'Review definitions, references and '+(related?tests.slice(0,2).join(', '):'tests')+' for '+target+'.');
@@ -4843,7 +5157,9 @@ window.__ModuleLoader__.load({
       };
       return h('button',{type:'button',className:'ph-badge','data-file-prediction':true,title:prompt,
         style:{color:'var(--dsw-alias-state-business-primary,inherit)',display:'inline-flex',alignItems:'center',gap:5,whiteSpace:'nowrap',border:'none',cursor:'pointer',borderRadius:7,padding:'4px 8px',background:'color-mix(in srgb,currentColor 7%,transparent)'},
-        onMouseDown:e=>e.preventDefault(),onClick:fill},signatureIcon('team'),related?tr('关联测试 '+tests.length,tests.length+' related tests'):tr('检查引用','Check references'));
+        onMouseDown:e=>e.preventDefault(),onClick:fill},signatureIcon('team'),read && h('span',{'data-symbols':read.definitions},
+          tr('已读 '+read.lines+' 行 · 定义 '+read.definitions+' · 导入 '+read.imports,
+             'Read '+read.lines+' lines · '+read.definitions+' declarations · '+read.imports+' imports')),related?tr('关联测试 '+tests.length,tests.length+' related tests'):tr('检查引用','Check references'));
     }
 
     function registerSlots(ctx) {

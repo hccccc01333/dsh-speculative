@@ -1,5 +1,6 @@
 import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { fileURLToPath } from 'node:url';
 import { ReuseStore } from './src/store.js';
 import { createReuseService, definitionFingerprint } from './src/reuse.js';
@@ -438,6 +439,9 @@ export function apply(ctx, rawConfig) {
       harnessPrediction.impact?.clear(session?.id);
       harnessPrediction.invalidateHandoffs(session?.id);
     }
+    if(event?.type==='assistant/message'){
+      try{harnessPrediction.committed(session,event);}catch{/* Evidence only. */}
+    }
     if (event?.type === 'turn/end') {
       harnessPrediction.finish(session?.id, event.data?.turn, event.data?.reason?.kind);
       canvas.finish(session?.id, event.data?.turn, event.data?.reason?.kind);
@@ -446,9 +450,11 @@ export function apply(ctx, rawConfig) {
   });
   // Observe the host's lifecycle, including failures that never produced
   // a tool result. No child content or provider identifiers leave the runtime.
+  // A call-local link avoids assigning simultaneous activations by arrival order.
+  const delegation = new AsyncLocalStorage();
   for (const phase of ['start', 'end']) {
     ctx.on('subagent/' + phase, (info, parent) => {
-      try { harnessPrediction.worker(phase, info, parent); } catch { /* Optional observer. */ }
+      try { harnessPrediction.worker(phase, info, parent, delegation.getStore()); } catch { /* Optional observer. */ }
     });
   }
   ctx.on('agent/status', (payload) => interactionLifecycle.onAgentStatus(payload));
@@ -458,6 +464,10 @@ export function apply(ctx, rawConfig) {
   // hits without a prediction source. Never infer reuse from a ready plan.
   const serving = new WeakMap();
   ctx.on('tools/execute', async (exec, next) => {
+    if (exec?.name==='subagent' && exec.host===undefined && !speculation.getStore() && config.proactiveHints) {
+      const link=harnessPrediction.delegation(exec);
+      if(link)return delegation.run(link,()=>next());
+    }
     if (exec?.name !== 'read' || exec.host !== undefined || speculation.getStore()) return next();
     const id = exec.agent?.id;
     const activity = canvas.activity(id);
@@ -475,7 +485,7 @@ export function apply(ctx, rawConfig) {
       const hit = serving.get(exec);
       serving.delete(exec);
       try {
-        mark(ok ? hit?.kind ?? 'native' : 'failed', { ...range, segments: hit?.segments, source: hit?.source });
+        mark(ok ? hit?.kind ?? 'native' : 'failed', { ...range, ranges: hit?.ranges, segments: hit?.segments, source: hit?.source });
         if (ok && hit) harnessPrediction.readFeedback(exec, hit, performance.now() - started);
         harnessPrediction.impact?.settle(exec, hit, ok);
       } catch { /* telemetry only */ }
@@ -773,7 +783,7 @@ export function apply(ctx, rawConfig) {
     fsIdentity,
     validateTask: (entry, exec) => harnessPrediction.impact?.validateTask(entry, exec),
     onNative: (exec, ms) => harnessPrediction.readFeedback(exec, null, ms),
-    onServe: (exec, kind, source, segments) => serving.set(exec, { kind, source, segments }),
+    onServe: (exec, kind, source, segments, ranges) => serving.set(exec, { kind, source, segments, ranges }),
     onRead: (agentId, filePath) => {
       history.record(agentId, filePath);
     },
@@ -2147,6 +2157,20 @@ export function apply(ctx, rawConfig) {
         }),
       'dsh-speculative:privacy-clear-route',
     );
+    ctx.effect(() => connection.fetch.register({
+      path:'/api/speculative/document',methods:['POST'],requestBody:'buffered',
+      fetch:async request=>{
+        const reply=body=>Response.json(body??{}, {headers:{'cache-control':'no-store'}});
+        try{
+          const {sessionId:id,file,cwd}=await request.json();
+          const active=()=>typeof id==='string' && activeSessionIds.has(id) && guidanceEnabled() && config.idlePrepare && !request.signal?.aborted;
+          if(!active() || typeof cwd!=='string' || typeof file!=='string')return reply();
+          const agent=agents.get(id);
+          const result=await harnessPrediction.documentPreview(agent,file,cwd,request.signal);
+          return reply(active() && agents.get(id)===agent ? result : null);
+        }catch{return reply();}
+      }
+    }),'dsh-speculative:document-route');
     ctx.effect(
       () => connection.fetch.register({
         path: '/api/speculative/guidance',

@@ -18,7 +18,7 @@ export function verifiedWalkthroughs(product) {
   const valid=s=>typeof s==='string' && /^[a-f0-9]{64}$/.test(s);
   if(!demo || !valid(product.packageSha256) || demo.packageSha256!==product.packageSha256 ||
       !valid(demo.videoSha256) || !Array.isArray(demo.chapters)) return false;
-  const required=["01-input","02-answer","03-tools","04-context","05-table","06-team","07-resume","08-motion","09-plot","10-compare","11-edit","12-flow","13-trip","14-tasks","15-impact","16-debug","17-release","18-file"];
+  const required=["01-input","02-answer","03-tools","04-context","05-table","06-team","07-resume","08-motion","09-plot","10-compare","11-edit","12-flow","13-trip","14-tasks","15-impact","16-debug","17-release","18-file","19-capability","20-relay","21-edit","22-intent","23-desk","24-arrange","25-plan","26-curve","27-revise","28-scope","29-series","30-outline"];
   const clips=demo.chapters;
   return required.every(id=>clips.some(c=>c?.id===id)) &&
     clips.every(c=>c?.passed===true && valid(c.sha256) && Number.isSafeInteger(c.frames) && c.frames>=48) &&
@@ -46,7 +46,7 @@ export async function evaluateReleaseEvidence({ root = process.cwd(), runTests =
   const checks = [], missing = [];
   const add = (id, ok, detail) => { checks.push({ id, ok: Boolean(ok), detail }); if (!ok) missing.push(id); };
 
-  add('final-version-4.0.0', pkg.version === '4.0.0', `version=${pkg.version}`);
+  add('final-version-4.1.0', pkg.version === '4.1.0', `version=${pkg.version}`);
   if (runTests) {
     // Bound simultaneous test processes on workstations. The default CI suite
     // still exercises Node's normal parallelism and all files run in both.
