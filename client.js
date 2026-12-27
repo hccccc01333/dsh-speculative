@@ -298,11 +298,12 @@ window.__ModuleLoader__.load({
         }) }).catch(() => {});
     }
 
-    function useDraft(sessionId, draft, revision, phase) {
+    function useDraft(sessionId, draft, revision, phase, optedIn) {
       const burst = React.useRef(null);
       const [published, setPublished] = React.useState('');
       const active = phase === 'plain';
       const eligible = active && (draft.trim().length >= MIN_CHARS ||
+        (optedIn && /^(继续|检查|审查|验证|回归)$/.test(draft)) ||
         /^(占比|差额|差值|合计|均值|待办|分工)$/.test(draft.trim()));
       const signature = JSON.stringify({ sessionId, instanceId, instanceStartedAt, revision,
         phase: active ? 'plain' : 'busy', rawPhase: phase, text: eligible ? draft : '' });
@@ -1735,8 +1736,8 @@ window.__ModuleLoader__.load({
       }, []);
       React.useEffect(() => { if (stats) setOverride(null); }, [stats]);
       const ordinary = plainInput(state) && !composing && !pending;
-      const published = useDraft(sessionId, ordinary ? text : '', revision, state?.phase);
       const optedIn = (override ?? stats?.nextIntent?.proactiveHints) === true && !['off', 'shadow'].includes(stats?.nextIntent?.mode);
+      const published = useDraft(sessionId, ordinary ? text : '', revision, state?.phase, optedIn);
       React.useEffect(() => { setRewrite(null); }, [sessionId, cwd, revision, optedIn]);
       const safeEditor = !!sessionId && ordinary && !session?.removed &&
         !session?.promptError && !session?.lastAgentError && !session?.pendingSubmissions?.length &&

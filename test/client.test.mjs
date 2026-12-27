@@ -1583,3 +1583,20 @@ test('2.2 a predicted handoff from 继续 only appends the reviewed words and ne
   assert.equal(c.insertions[0].suffix, suffix);
   assert.equal(c.insertions[0].span.start, 2);
 });
+
+test('2.2 short Chinese task and impact prefixes reach the server without sending unrelated short input', async t => {
+  const c = composer(t);
+  await c.render();
+  for (const text of ['继续', '检查', '审查', '验证', '回归', '其它', '42']) {
+    await c.type(text);
+    assert.equal(c.posts.at(-1).text, ['其它', '42'].includes(text) ? '' : text);
+  }
+});
+
+test('2.2 short handoff prefixes remain unpublished when proactive hints are off', async t => {
+  const c = composer(t);
+  c.enabled = false;
+  await c.render();
+  await c.type('继续');
+  assert.equal(c.posts.at(-1).text, '');
+});
