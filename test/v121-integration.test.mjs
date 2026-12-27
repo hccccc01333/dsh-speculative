@@ -1678,3 +1678,40 @@ test('2.4 private mode revokes stored signals and rejects capture across stale t
   assert.equal(await h.prediction.dialogue(h.agent), undefined);
   assert.deepEqual((await h.step(1, [], 2)).messages, []);
 });
+
+test('2.5 Web and the host consume the same plan, user submission alone confirms it', async t => {
+  const h = harness(t, { proactiveHints: true });
+  claim(h, 1, '开始开发 V2.5');
+  await until(async () => (await h.prediction.plan(h.agent))?.turn === 1);
+  h.tool('edit', { path: 'sample.js' });
+  h.end(1);
+  await liveEdit(h, '');
+  const plan = await h.prediction.handoff(h.agent);
+  assert.equal(plan.task, 'review');
+  assert.deepEqual((await h.fetch('canvas')).handoff, plan);
+  assert.deepEqual((await livePreview(h)).draftPreview.handoff, plan);
+  await liveEdit(h, plan.draft.zh, 2);
+  assert.equal((await livePreview(h, 2)).draftPreview?.handoff, undefined);
+  assert.equal(h.prediction.stats().handoffsConfirmed, 0);
+  claim(h, 2, plan.draft.zh);
+  await until(async () => (await h.prediction.plan(h.agent))?.receipt);
+  assert.deepEqual((await h.step(2)).messages, []);
+  h.tool('read', { path: 'sample.js' });
+  h.end(2);
+  assert.equal((await h.fetch('canvas')).receipt.status, 'observed');
+  assert.equal(h.calls.length, 0);
+});
+
+test('2.5 permissions revoke even a visible offer and idle preparation works without Web', async t => {
+  const h = harness(t, {}, true);
+  claim(h, 1, '准备发布 V2.5');
+  await until(async () => (await h.prediction.plan(h.agent))?.turn === 1);
+  h.end(1);
+  const offer = await h.prediction.handoff(h.agent);
+  assert.equal(offer.task, 'review');
+  h.emit('session/event', h.agent, { type: 'permission/preset' });
+  assert.equal(await h.prediction.handoff(h.agent), undefined);
+  claim(h, 2, offer.draft.zh);
+  await until(async () => (await h.prediction.plan(h.agent))?.turn === 2);
+  assert.equal((await h.prediction.plan(h.agent)).receipt, undefined);
+});

@@ -2,6 +2,12 @@
 
 DSH Speculative prepares local read-only tool results. Optional history and context features use DSH services. It does not have its own network service, telemetry endpoint, ads, or bundled model provider.
 
+## Predictive task handoff in 2.5.0
+
+After a completed turn, each session can hold one proposed next task for five minutes. The proposal uses task categories, an optional version number, project signals, visible capability names and fixed draft templates. Up to 16 normalized file identities are hashed in memory to correlate edits with later reads. The handoff adds no persistent store and never replays tool arguments or chat transcripts.
+
+Inserting a draft does not submit it. Only a matching next user turn in the same session and workspace can link the tasks. A correction, timeout, permission change or unavailable capability prevents reuse. Private input disables handoff. Optional context sharing follows the existing `harnessContext` switch and pressure limits. A successful read is evidence for that tool only.
+
 ## Two-way prediction in 2.4.0
 
 - `dialogueMode` defaults to `local`. Ordinary drafts are processed by the local plugin. A transient window of up to 768 characters of public answer text helps identify directions. The browser matches visible options and excerpts locally. No reasoning deltas or tool arguments enter this forecast. Trusted local consumers can access the current agent's proposed categories, option numbers and steps.

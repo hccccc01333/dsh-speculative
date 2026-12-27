@@ -122,6 +122,7 @@ export function orchestrate(plan, state, learning, definitions, memory) {
   // A compact, ordered inventory for host consumers. No excerpts, paths,
   // arguments, credentials or snippets can enter the optional model brief.
   const context = [];
+  if (plan.receipt) context.push({ kind: 'confirmed-handoff', task: plan.receipt.task });
   if (plan.dialogue?.handoff) {
     const accepted = plan.dialogue.handoff;
     context.push({ kind: 'confirmed-direction', task: accepted.kind });

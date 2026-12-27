@@ -2,6 +2,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { sha256Text } from '../hash.js';
 import { prepareResults, requestedResult } from '../planning/next-results.js';
+import { prepareHandoff, requiredCapabilities, fileKey, checkHandoff } from './task-handoff.js';
 import { orchestrate, correction, saveTransition, forecastCompletion } from './task-forecast.js';
 import { beginDialogue, dialogueView, dialogueReminder, observeAnswer, observeDraft } from './dialogue.js';
 import { createWorkspaceMemory, taskMetadata, withWorkspaceMemory } from './workspace-memory.js';
@@ -38,7 +39,8 @@ export function createHarnessPrediction({ config, learning, getAgent, cwdOf, too
   const choices = new Map();
   const groups = Array.isArray(config.workspaceGroups) ? config.workspaceGroups.slice(0, 32)
     .filter(Array.isArray).map(g => new Set(g.slice(0, 16).filter(p => typeof p === 'string' && path.isAbsolute(p)).map(keyOf))) : [];
-  const stats = { routePredictions: 0, routeMatches: 0, turns: 0, plans: 0, forecasts: 0, matches: 0, results: 0, prepared: 0, reused: 0, cancelled: 0, contexts: 0,
+  const stats = { handoffsPrepared: 0, handoffsConfirmed: 0, handoffsObserved: 0, handoffsFailed: 0,
+    routePredictions: 0, routeMatches: 0, turns: 0, plans: 0, forecasts: 0, matches: 0, results: 0, prepared: 0, reused: 0, cancelled: 0, contexts: 0,
     searches: 0, references: 0, pressureSteps: 0, pruned: 0 };
   const enabled = () => !closed && config.idlePrepare && !['off', 'shadow'].includes(config.nextIntentMode);
   const dialogueMode = () => enabled() && config.draftEnabled !== false ? config.dialogueMode ?? 'local' : 'private';
@@ -110,7 +112,10 @@ export function createHarnessPrediction({ config, learning, getAgent, cwdOf, too
         (action === 'forget' || tools.getAll(agent).some(t => t.name === tool));
       if (!await scoped(agent, state => state === start && valid())) return 'stale';
       const status = await library.save(start.scope, next, valid, saved);
-      if (status === 'ok' && current(start) && learning()) choices.set(start.scope, next);
+      if (status === 'ok' && current(start) && learning()) {
+        choices.set(start.scope, next);
+        for (const state of sessions.values()) if (state.scope === start.scope) state.offer = undefined;
+      }
       return status;
     } catch { return 'unavailable'; }
   }
@@ -192,6 +197,52 @@ export function createHarnessPrediction({ config, learning, getAgent, cwdOf, too
       if (history.length > 128) history.shift();
     }
   }
+  // Bound to the originating agent and the next numbered claim. A rendered
+  // preview or a client click alone never marks a prediction as confirmed.
+  function invalidateHandoffs(id) {
+    for (const state of sessions.values()) if (id == null || state.id === id) {
+      state.offer = state.pendingOffer = state.acceptedPlan = state.receipt = state.reviewFiles = undefined;
+    }
+  }
+  function validOffer(offer, agent) {
+    if (!offer || !agent || offer.owner.deref() !== agent || dialogueMode() === 'private' ||
+        getAgent(agent.id) !== agent || Date.now() >= offer.packet.expiresAt ||
+        ((offer.packet.reason === 'completed-sequence' || offer.packet.workflowSource === 'completed-pattern') && !learning())) return false;
+    try {
+      const names = new Set(tools.getAll(agent).map(d => d?.name));
+      return requiredCapabilities(offer.packet).every(name => names.has(name));
+    } catch { return false; }
+  }
+  function handoff(state, agent) {
+    if (state.offer && !validOffer(state.offer, agent)) state.offer = undefined;
+    if (state.offer) return structuredClone(state.offer.packet);
+  }
+  function stageHandoff(state) {
+    if (state.outcome !== 'completed' || !state.scope || !state.eligible ||
+        dialogueMode() === 'private' || state.features.blocked || state.offer || state.receipt) return;
+    try {
+      const owner = getAgent(state.id);
+      if (!owner || owner !== state.agent?.deref()) return;
+      const definitions = tools.getAll(owner);
+      const p = plan(state, owner, definitions);
+      if (!p) return;
+      const source = orchestrate(p, state, learning(), definitions);
+      const packet = prepareHandoff(source, state, definitions, learning() ? state.samples : [],
+        learning() ? choices.get(state.scope) ?? [] : []);
+      if (packet) {
+        state.offer = { owner: state.agent, packet, files: state.changedFiles };
+        stats.handoffsPrepared++;
+      }
+    } catch { /* Missing services must not affect the completed turn. */ }
+  }
+  function settleHandoff(state) {
+    const receipt = state.receipt;
+    if (!receipt) return;
+    receipt.status = state.outcome !== 'completed' ? 'interrupted' : receipt.failed ? 'failed' : receipt.invalidated ? 'invalidated' :
+      receipt.observed ? 'observed' : 'unverified';
+    if (receipt.status === 'observed') stats.handoffsObserved++;
+    if (receipt.status === 'failed') stats.handoffsFailed++;
+  }
   function begin(id, turn, text, prepare = true) {
     const old = sessions.get(id);
     if (Number.isInteger(turn)) impact?.claim(id, text);
@@ -205,7 +256,13 @@ export function createHarnessPrediction({ config, learning, getAgent, cwdOf, too
       ? { scope: old.scope, tools: old.success.slice(-4), failed } : undefined;
     const startedAt = Date.now();
     const dialogue = prepare && Number.isInteger(turn) && dialogueMode() !== 'private' ? beginDialogue(text, old) : undefined;
-    const state = { id, turn, startedAt, dialogue, metadata: taskMetadata(text, startedAt), correction: correction(text), budget: old?.budget ?? createReadBudget(config, learning), resume, interrupted, scope: undefined, previous: old?.scope ?? old?.previous, outcome: 'running',
+    const eligible = prepare && Number.isInteger(turn);
+    const agent = getAgent(id);
+    const pendingOffer = eligible && old?.offer && turn === old.turn + 1 &&
+      Object.values(old.offer.packet.draft).includes(text) && validOffer(old.offer, agent) ? old.offer : undefined;
+    const state = { id, turn, startedAt, dialogue, eligible, pendingOffer, changedFiles: new Set(),
+      agent: agent && typeof agent === 'object' ? new WeakRef(agent) : undefined,
+      metadata: taskMetadata(text, startedAt), correction: correction(text), budget: old?.budget ?? createReadBudget(config, learning), resume, interrupted, scope: undefined, previous: old?.scope ?? old?.previous, outcome: 'running',
       modified: !!(resume && old?.modified),
       previousTask: learning() && old?.outcome === 'completed' && old.scope ? old.features.task ?? (old.resume ? old.previousTask : undefined) : undefined,
       transitions: learning() ? old?.transitions ?? [] : [],
@@ -230,11 +287,25 @@ export function createHarnessPrediction({ config, learning, getAgent, cwdOf, too
         return false;
       }
       state.scope = scope;
+      if (state.pendingOffer) {
+        const offer = state.pendingOffer;
+        state.pendingOffer = undefined;
+        if (state.outcome === 'running' && validOffer(offer, agent) && state.previous === scope) {
+          const { task, turn: from, checks } = offer.packet;
+          state.reviewFiles = offer.files;
+          state.acceptedPlan = offer.packet;
+          state.receipt = { task, from, checks, context: offer.packet.context, expected: offer.packet.tools,
+            status: 'pending', observed: 0, failed: 0, matched: [] };
+          state.features.task = task;
+          stats.handoffsConfirmed++;
+        }
+      }
       memory.bind(state, cwd);
       memory.record(state);
       loadChoices(state);
       if (prepare && !state.search) prepareHistory(state, cwd, text);
       save(state);
+      stageHandoff(state);
       return true;
     }, matched: !!old?.batch?.results.has(followUp), count: state.batch?.results.size };
   }
@@ -262,6 +333,8 @@ export function createHarnessPrediction({ config, learning, getAgent, cwdOf, too
       state.recall = undefined;
     }
     save(state);
+    settleHandoff(state);
+    stageHandoff(state);
   }
   function result(id, text, scope) {
     const state = sessions.get(id);
@@ -377,6 +450,23 @@ export function createHarnessPrediction({ config, learning, getAgent, cwdOf, too
       const value = plan(state, agent, available);
       if (!value) return;
       if (evidence) value.impact = evidence;
+      const packet = handoff(state, agent);
+      if (packet) value.handoff = packet;
+      if (state.receipt && state.agent?.deref() === agent && dialogueMode() !== 'private') {
+        value.receipt = structuredClone(state.receipt);
+        const accepted = state.acceptedPlan;
+        const names = new Set(available.map(d => d?.name));
+        for (const option of value.preferences) if (option.choice === 'avoid') names.delete(option.tool);
+        if (accepted && state.outcome === 'running' && !value.fallback &&
+            requiredCapabilities(accepted).every(name => names.has(name))) {
+          if (accepted.team) value.team = structuredClone(accepted.team);
+          if (accepted.workflow.length) value.workflow = { policy: 'proposal-only', available: true,
+            steps: accepted.workflow.slice(), source: 'confirmed-handoff' };
+          if (accepted.skill && state.catalog.some(item => item.name === accepted.skill)) {
+            value.skills = [accepted.skill, ...value.skills.filter(name => name !== accepted.skill)].slice(0, 3);
+          }
+        }
+      }
       const dialogue = dialogueView(state, dialogueMode());
       if (dialogue) value.dialogue = dialogue;
       return orchestrate(value, state, learning(), available, remembered);
@@ -410,6 +500,9 @@ export function createHarnessPrediction({ config, learning, getAgent, cwdOf, too
     memory: agent => workspaceMemory(agent),
     controlMemory: async (agent, command) => command && await workspaceMemory(agent, command) || 'stale',
     plan: agent => verifiedPlan(agent),
+    receipt: agent => scoped(agent, state => state.agent?.deref() === agent && dialogueMode() !== 'private'
+      ? structuredClone(state.receipt) : undefined, 80),
+    handoff: agent => scoped(agent, state => handoff(state, agent), 80),
     dialogue: agent => scoped(agent, state => dialogueView(state, dialogueMode()), 80),
     controlImpact: async (agent, command) => {
       try { return !!await impact?.control(agent, command); } catch { return false; }
@@ -470,6 +563,7 @@ export function createHarnessPrediction({ config, learning, getAgent, cwdOf, too
       void Promise.resolve(cwdOf(agent, signal)).then(cwd => { if (!signal.aborted) bind(cwd); }).catch(() => {});
     }
     const name = exec.name, ok = response?.isError === false;
+    if (state.receipt && state.agent?.deref() === agent) checkHandoff(state, exec, response, mutation);
     if (state.forecast) {
       if (ok && state.forecast.includes(name)) stats.matches++;
       if (ok && state.route === name) stats.routeMatches++;
@@ -491,8 +585,13 @@ export function createHarnessPrediction({ config, learning, getAgent, cwdOf, too
         manifests.set(state.scope, signal);
       }
     }
-    if (ok && mutation && changedPaths(name, exec.arguments, response.value)?.some(file => typeof file === 'string' && file)) {
-      state.modified = true;
+    if (ok && mutation) {
+      for (const file of changedPaths(name, exec.arguments, response.value) ?? []) {
+        const key = fileKey(file);
+        if (!key) continue;
+        state.modified = true;
+        if (state.changedFiles.size < 16) state.changedFiles.add(key);
+      }
     }
     if (ok && /write|edit|patch|replace|bash|pwsh|terminal/i.test(name)) {
       state.manifest = undefined;
@@ -534,6 +633,7 @@ export function createHarnessPrediction({ config, learning, getAgent, cwdOf, too
     }
   }
   function resetDialogue() {
+    invalidateHandoffs();
     for (const state of sessions.values()) state.dialogue = undefined;
   }
 
@@ -578,7 +678,7 @@ export function createHarnessPrediction({ config, learning, getAgent, cwdOf, too
     if (step !== 1 && !(state.deferred && step <= 3)) return decision;
     const p = await verifiedPlan(agent, 40);
     if (!p || state.injected || !current(state) || signal?.aborted || state.outcome !== 'running' ||
-        (!p.candidates.length && !p.skills.length && !p.stages.length && !p.priorActions?.length && !p.impact?.tests.length && !p.next)) return decision;
+        (!p.candidates.length && !p.skills.length && !p.stages.length && !p.priorActions?.length && !p.impact?.tests.length && !p.next && !p.receipt)) return decision;
     const body = contextBrief(p);
     if (!body) return decision;
     const text = '<system-reminder>\nTentative local matches only. No authority to act. Verify availability and user intent.\n' + body + '\n</system-reminder>';
@@ -600,7 +700,13 @@ export function createHarnessPrediction({ config, learning, getAgent, cwdOf, too
     if (current(state) && job?.ticket && job.absolute === absolute) return job.ticket.decision.waitMs;
     return impact?.waitLimit(exec, absolute) ?? config.inFlightWaitMs;
   }
-  return { api, impact, answer, edit, resetDialogue, workspaceMemory, completion, readFeedback, waitLimit, begin, finish, observe, preStep, revokeHistory, result, discardResults, clear, clearAll,
+  function handoffView(agent, scope) {
+    const state = sessions.get(agent?.id);
+    if (!scope || !current(state) || state.scope !== scope || state.agent?.deref() !== agent ||
+        getAgent(state.id) !== agent || dialogueMode() === 'private') return;
+    return { handoff: handoff(state, agent), receipt: state.receipt && structuredClone(state.receipt) };
+  }
+  return { api, impact, handoffView, invalidateHandoffs, answer, edit, resetDialogue, workspaceMemory, completion, readFeedback, waitLimit, begin, finish, observe, preStep, revokeHistory, result, discardResults, clear, clearAll,
     hit(name) { if (name === source) stats.reused++; },
     clearPreferences: () => library.clear(),
     clearWorkspaceMemory: () => memory.clear(),

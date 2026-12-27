@@ -432,7 +432,10 @@ export function apply(ctx, rawConfig) {
     }
   });
   ctx.on('session/event', (session, event) => {
-    if (['permission/preset', 'approval/policy', 'sandbox/mode'].includes(event?.type)) harnessPrediction.impact?.clear(session?.id);
+    if (['permission/preset', 'approval/policy', 'sandbox/mode'].includes(event?.type)) {
+      harnessPrediction.impact?.clear(session?.id);
+      harnessPrediction.invalidateHandoffs(session?.id);
+    }
     if (event?.type === 'turn/end') {
       harnessPrediction.finish(session?.id, event.data?.turn, event.data?.reason?.kind);
       canvas.finish(session?.id, event.data?.turn, event.data?.reason?.kind);
@@ -789,9 +792,15 @@ export function apply(ctx, rawConfig) {
   // Cordis may return a new proxy on every get(). Track actual service changes.
   ctx.on('internal/service', name => {
     if (name === 'sessionQuery') harnessPrediction.revokeHistory();
-    if (['tools', 'workingDirectory', 'agents', 'fs', 'permission'].includes(name)) harnessPrediction.impact?.clearAll();
+    if (['tools', 'workingDirectory', 'agents', 'fs', 'permission'].includes(name)) {
+      harnessPrediction.impact?.clearAll();
+      harnessPrediction.invalidateHandoffs();
+    }
   });
-  ctx.on('tools/change', () => harnessPrediction.impact?.clearAll());
+  ctx.on('tools/change', () => {
+    harnessPrediction.impact?.clearAll();
+    harnessPrediction.invalidateHandoffs();
+  });
   ctx.on('agent/pre-step', async (event, next) => {
     const decision = await next();
     try { return await harnessPrediction.preStep(event, decision); } catch { return decision; }
@@ -1885,6 +1894,10 @@ export function apply(ctx, rawConfig) {
             if (guidanceEnabled() && config.idlePrepare && policy && !policy.quiet && !policy.manual &&
                 workspace && url.searchParams.has('draftRevision') && draft?.rawPhase === 'plain' &&
                 !draftPreview.guidance && !request.signal.aborted) {
+              if (!liveDraft && !policy.canvasOnly) {
+                const view = harnessPrediction.handoffView(agent, sha256Text(path.resolve(workspace)));
+                if (view?.handoff) draftPreview.handoff = view.handoff;
+              }
               const ready = harnessPrediction.result(sessionId, liveDraft, sha256Text(path.resolve(workspace)));
               if (ready) draftPreview.result = { ...ready, revision: canvas.token(sessionId) };
               else if (liveDraft && agent) {
@@ -2179,7 +2192,8 @@ export function apply(ctx, rawConfig) {
             (taskId, intentId) => intentEngine.requestCancel(id, taskId, intentId),
             (taskId, intentId) => intentEngine.restoreShared(id, intentId, taskId));
           if (revision !== canvas.token(id)) harnessPrediction.discardResults(id);
-          return reply({ ...canvas.view(id, intentEngine.plans(id)), director: director(id, memory?.next?.id), memory, longMemory, result });
+          const relay = workspace && harnessPrediction.handoffView(agents?.get?.(id), workspace);
+          return reply({ ...canvas.view(id, intentEngine.plans(id)), ...relay, director: director(id, memory?.next?.id), memory, longMemory, result });
         },
       }),
       'dsh-speculative:canvas-route',

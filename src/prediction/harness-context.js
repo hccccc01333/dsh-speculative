@@ -71,7 +71,10 @@ export async function searchPrior(service, header, query, signal) {
 export function contextBrief(plan) {
   if (plan.pressure?.mode === 'critical') return;
   const compact = plan.pressure?.mode === 'prepare';
-  const data = { task: plan.task ?? 'other', day: plan.date,
+  const data = {
+    ...(plan.receipt ? { handoff: plan.receipt.task, verify: plan.receipt.checks,
+      ...(!compact && { prior: plan.receipt.context }) } : {}),
+    task: plan.task ?? 'other', day: plan.date,
     skills: plan.skills.slice(0, compact ? 1 : 2),
     possibleTools: (plan.fallback?.alternatives ?? plan.candidates.map(c => c.name)).slice(0, compact ? 1 : 3) };
   if (plan.next) data.nextTask = plan.next.task;
@@ -85,6 +88,7 @@ export function contextBrief(plan) {
     data.pastPattern = plan.routine?.tools;
     data.stages = plan.stages.slice(0, 4);
     if (plan.team) data.proposedRoles = plan.team.roles;
+    if (plan.receipt && plan.workflow?.source === 'confirmed-handoff') data.workflow = plan.workflow.steps;
   }
   if (plan.priorActions?.length) data.priorActions = plan.priorActions.slice(0, compact ? 1 : 3);
   const budget = compact ? 160 : 480;

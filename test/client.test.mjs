@@ -1831,3 +1831,58 @@ test('2.4 skipped list numbers or decimal labels cannot redirect a comparison to
     assert.equal(await c.type('第二个和第三个结合'), null);
   }
 });
+
+function nextPlan25() {
+  return { revision: 'relay-1', turn: 1, expiresAt: Date.now() + 300000,
+    task: 'review', reason: 'local-change', tools: ['read'], workflow: [], skill: 'review-skill',
+    checks: ['verify-change'], title: { en: 'Review changes', zh: '审查改动' },
+    draft: { en: 'Review the changes.', zh: '请审查改动。' } };
+}
+
+test('2.5 answer tail shows a prepared step, rechecks it, and inserts only an editable draft', async t => {
+  const c = composer(t);
+  exchange(c, { request: 'Implement this feature', answer: 'The work is complete.' });
+  const read = c.tail();
+  c.data = { director: { revision: 'v1' } };
+  c.preview = { handoff: nextPlan25() };
+  await c.render();
+  assert.equal(read()?.props['data-kind'], 'handoff');
+  assert.match(JSON.stringify(read()), /review-skill/);
+  assert.equal(c.input.draft, '');
+  await guideButton(read(), 'Use in draft').props.onClick();
+  assert.equal(c.input.draft, 'Review the changes.');
+});
+
+test('2.5 superseded handoffs cannot write in either the canvas or chat', async t => {
+  const c = composer(t);
+  exchange(c, { request: 'Implement this feature', answer: 'The work is complete.' });
+  const read = c.tail();
+  c.data = { director: { revision: 'v1' } };
+  c.preview = c.timeline = { handoff: nextPlan25() };
+  await c.render();
+  const tail = guideButton(read(), 'Use in draft');
+  const panel = (await c.panel(true)).children.find(node => node?.props?.packet);
+  const use = guideButton(panel.type(panel.props), 'Use in draft');
+  c.preview = c.timeline = { handoff: { ...nextPlan25(), revision: 'relay-2' } };
+  await tail.props.onClick();
+  await use.props.onClick();
+  assert.equal(c.insertions.length, 0);
+});
+
+test('2.5 suggested team plan takes precedence over a fallback editor, preserving real flow charts', async t => {
+  const c = composer(t);
+  const request = '为前端和后端制定团队工作流，最后审查和验收';
+  exchange(c, { request, answer: '已梳理当前工作范围。' });
+  const read = c.tail();
+  c.data = { director: { revision: 'v1' } };
+  c.preview = { handoff: { ...nextPlan25(), task: 'team', reason: 'requested-plan',
+    team: { parallel: ['frontend', 'backend'], after: ['review'] },
+    workflow: ['partition', 'assign', 'review-outputs'] } };
+  await c.render();
+  assert.equal(read()?.props['data-kind'], 'handoff');
+  assert.match(JSON.stringify(read()), /前端 · 后端/);
+  exchange(c, { request, answer: '前端 → 审查 → 验收' });
+  await c.render();
+  assert.match(JSON.stringify(read()), /流程图/);
+  assert.equal(c.insertions.length, 0);
+});

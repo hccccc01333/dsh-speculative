@@ -906,7 +906,7 @@ window.__ModuleLoader__.load({
           return { kind: 'flow', title: local('流程图', 'Flow diagram'), steps,
             preview: steps[0] + ' → ' + steps.at(-1) };
         }
-        return editor();
+        return { ...editor(), fallback: !edit };
       }
       const compare = /(?:方案|策略|版本|路线|选项|计划|设计稿|options?|plans?|alternatives?|proposals?|versions?)/i.test(request)
         || lines.filter(s => /^(?:#{1,5}\s*)?(?:\*\*)?(?:方案|option|plan|proposal)\s*[A-D一二三四甲乙丙丁1-4](?:[.、:：—\s*-]|$)/i.test(s)).length >= 2;
@@ -1481,6 +1481,59 @@ window.__ModuleLoader__.load({
       ].join('\n');
     }
 
+    function Handoff({ packet, zh, insert, dismiss, busy }) {
+      const local = (cn, en) => zh ? cn : en;
+      const lang = zh ? 'zh' : 'en';
+      const reasons = {
+        'local-change': ['已记录文件改动', 'Files changed'],
+        'completed-sequence': ['你常在这一步之后继续', 'Based on repeated completed tasks'],
+        'project-tests': ['项目中发现测试', 'Tests detected in this project'],
+        'release-checks': ['发布前需复核', 'Pre-release review'],
+        'requested-plan': ['根据当前任务整理', 'Based on the current task'],
+        failure: ['上次工具调用失败', 'The last tool failed'],
+      };
+      const labels = {
+        frontend: ['前端', 'Frontend'], backend: ['后端', 'Backend'], documentation: ['文档', 'Documentation'],
+        validation: ['验证', 'Validation'], review: ['审查', 'Review'], investigation: ['排查', 'Investigation'],
+        partition: ['拆分任务', 'Partition'], assign: ['分配', 'Assign'], 'review-outputs': ['验收', 'Review outputs'],
+        'verify-tests': ['核对测试', 'Verify tests'], 'check-changes': ['检查改动', 'Check changes'],
+        'review-release': ['复核发布条件', 'Review prerequisites'], 'verify-change': ['验证改动', 'Verify changes'],
+        'inspect-failure': ['排查失败', 'Investigate failure'], 'confirm-release-readiness': ['核对发布条件', 'Verify release readiness'],
+      };
+      const row = (name, values, separator = ' · ') => values?.length ? h('div', null, h('dt', null, name),
+        h('dd', null, values.map(v => Object.hasOwn(labels, v) ? local(...labels[v]) : v).join(separator))) : null;
+      const reason = reasons[packet.reason];
+      return h('section', { className: 'dsh-continue dsh-handoff', 'data-kind': 'handoff',
+        'aria-label': local('下一步计划', 'Next task plan') },
+        h('style', null, uiBase + `
+          .dsh-handoff{margin:12px 0;border-inline-start:3px solid var(--ink);padding:4px 14px;line-height:1.55}
+          .dsh-handoff>header,.dsh-handoff>footer{display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px}
+          .dsh-handoff small,.dsh-handoff dt{color:var(--sub);font-size:.9em}
+          .dsh-handoff p,.dsh-handoff details{margin:7px 0}
+          .dsh-handoff summary{cursor:pointer;color:var(--ink)}
+          .dsh-handoff dl{background:var(--soft);border-radius:8px;margin:6px 0;padding:8px 12px}
+          .dsh-handoff dl>div{display:grid;grid-template-columns:minmax(5em,28%) 1fr;gap:8px}
+          .dsh-handoff dd{margin:0}
+          .dsh-handoff button{cursor:pointer;padding:6px 10px;border-radius:8px;background:transparent;color:inherit;font:inherit;border:0}
+          .dsh-handoff button:first-child{background:var(--ink);color:var(--on-ink)}
+          .dsh-handoff button:hover{filter:brightness(1.1);text-decoration:underline}
+        `),
+        h('header', null, h('strong', null, packet.title[lang]), reason && h('small', null, local(...reason))),
+        h('p', null, packet.draft[lang]),
+        !!(packet.tools.length || packet.skill || packet.team || packet.workflow.length || packet.checks.length) &&
+          h('details', null, h('summary', null, local('查看准备内容', 'Review plan')),
+            h('dl', null, packet.context?.changed > 0 && row(local('改动', 'Changes'),
+                [local('已记录 ' + packet.context.changed + ' 个文件', packet.context.changed + ' files tracked')]),
+              row(local('待核对', 'Checks'), packet.checks),
+              row(local('可用工具', 'Tools'), packet.tools), row(local('技能', 'Skill'), packet.skill && [packet.skill]),
+              row(local('工作流', 'Workflow'), packet.workflow, ' → '),
+              row(local('并行', 'Parallel'), packet.team?.parallel), row(local('随后', 'Afterwards'), packet.team?.after)),
+            h('small', null, local('仅供参考。未执行工具或启动团队。', 'Proposal only. No tools or teams started.'))),
+        h('footer', null, h('button', { type: 'button', disabled: busy, onClick: () => insert(packet.draft[lang]) },
+          local('填入草稿', 'Use in draft')),
+          dismiss && h('button', { type: 'button', onClick: dismiss }, local('忽略', 'Dismiss'))));
+    }
+
     function WorkspaceMemoryPanel({ data: m, busy, send, insert }) {
       const [pending, confirm] = React.useState(null);
       const active = m.mode === 'on', paused = m.mode === 'paused';
@@ -1787,7 +1840,7 @@ window.__ModuleLoader__.load({
         }
         return callback();
       });
-      const insert = (branch, fromMemory, memoryRevision) => {
+      const insert = (branch, fromMemory, memoryRevision, packet) => {
         const slot = editors.get(sessionId)?.current;
         const blocked = () => announce(tr('请等待会话空闲并清空输入框，再填入。', 'Wait for an idle session and an empty composer.'));
         if (!slot?.canvasIdle || slot.cwd !== cwd || slot.composing.current) return blocked();
@@ -1813,6 +1866,10 @@ window.__ModuleLoader__.load({
           } catch { /* A native input transition can invalidate the captured range. */ }
           blocked();
         };
+        if (packet) return request.current?.(null, fresh =>
+          fresh.revision === data.revision && fresh.handoff?.revision === packet.revision &&
+          fresh.handoff.expiresAt > Date.now() && Object.values(fresh.handoff.draft).includes(prompt)
+            ? applyDraft(fresh) : announce(tr('计划已过期，请重新检查。', 'Plan changed. Review it again.')));
         if (memoryRevision) return request.current?.(null, fresh =>
           fresh.revision === data.revision && fresh.longMemory?.mode === 'on' && fresh.longMemory.revision === memoryRevision
             ? applyDraft(fresh) : announce(tr('记忆已更新，请重新检查。', 'Memory changed. Check again.')));
@@ -1823,7 +1880,19 @@ window.__ModuleLoader__.load({
         send: change => request.current?.({ revision: data.revision,
           longMemory: { ...change, revision: data.longMemory.revision, confirm: true } }),
       });
-      if (!data.goal) return root(workspacePanel, emptyCanvas());
+      const packet = data.handoff;
+      const relay = !data.folded && packet?.expiresAt > Date.now() && h(Handoff, {
+        packet, busy, zh: tr(true, false), insert: prompt => insert(null, prompt, null, packet),
+      });
+      const receipt = data.receipt;
+      const feedback = receipt && h('p', { className: 'meta', role: 'status' }, tr('任务接力 · ', 'Task handoff · '),
+        ({ pending: tr('等待正式结果', 'Awaiting results'), interrupted: tr('已中断', 'Interrupted'),
+          failed: tr('相关工具失败，需要复核', 'A relevant tool failed. Review required.'),
+          invalidated: tr('核对后文件已改变，需重新检查', 'Files changed after checking. Recheck required.'),
+          observed: tr('已收到相关工具结果，仍需核对结论', 'Tool results observed. Verify the conclusion.'),
+          unverified: tr('尚无可核对的执行结果', 'No matching result to check') })[receipt.status],
+        !!receipt.matched?.length && ' · ' + receipt.matched.join(' · '));
+      if (!data.goal) return root(relay, feedback, workspacePanel, emptyCanvas());
       const paths = data.folded ? live.slice(0, 1) : live;
       const learned = memory?.next && paths.find(b => b.id === data.director?.learnedBranch);
       const lead = paths.find(b => b.id === data.priority) || (!magnet && learned) || paths[0];
@@ -1897,6 +1966,7 @@ window.__ModuleLoader__.load({
               { title: tr('只看首选方向，填入时要求给出最终方案', 'Focus on the first direction and request a final plan') }, cue(data.folded ? 'expand' : 'collapse', 14))),
           h('div', { className: 'goal', title: data.goal }, data.goal)),
         data.folded && h('small', null, tr('填入时会要求给出最终方案，保留必要确认。', 'The draft requests a final plan with required confirmations.')),
+        relay, feedback,
         magnet && !data.folded && paths.length > 0 && magneticField(paths, letter, ids),
         h('div', { className: 'flow', role: 'list', 'aria-label': tr('可选方向', 'Directions') }, ...ordered.map(node)),
         !paths.length && h('p', { className: 'meta' }, archived.length
@@ -2117,14 +2187,21 @@ window.__ModuleLoader__.load({
           const automatic = inline && !data?.director?.manual && !data?.director?.canvasOnly;
           const spec = automatic && labFor(exchange.request);
           const workspace = automatic && prepared.current?.workspace;
+          const packet = automatic && !choice?.directed && data?.director?.revision && data.draftPreview?.handoff;
+          const canOffer = packet && packet.turn === exchange.turn && packet.expiresAt > Date.now();
           if (stats?.nextIntent?.activity && !data) choice = null;
           else if (spec) choice = { kind: 'lab', spec };
-          else if (workspace) choice = { kind: 'workspace', workspace };
+          else if (workspace && !(workspace.fallback && canOffer)) choice = { kind: 'workspace', workspace };
           else if (automatic && !choice?.directed && result?.value && result.automatic && data.director?.revision &&
               result.turn === exchange.turn &&
               result.revision === data.director?.revision && result.expiresAt > Date.now() &&
               !alreadyAnswered(exchange.answer, result.key)) {
             choice = { kind: 'prepared', result, label: result.key, until: result.expiresAt };
+          }
+          else if (canOffer) {
+            const zh = /[\u3400-\u9fff]/.test(exchange.request);
+            choice = { kind: 'handoff', label: packet.revision, until: packet.expiresAt,
+              insert: zh ? packet.draft.zh : packet.draft.en, packet, zh };
           }
           else if (!choice?.directed && !data?.director?.manual) choice = followUp(exchange) || choice;
         } else choice = null;
@@ -2339,7 +2416,7 @@ window.__ModuleLoader__.load({
             !composingNow.current && !(hint.until && hint.until <= Date.now());
         };
         if (!valid()) return;
-        if ((hint.impact || hint.id || hint.kind === 'followup') && data?.director?.revision) {
+        if ((hint.packet || hint.impact || hint.id || hint.kind === 'followup') && data?.director?.revision) {
           // A separate tab can cancel or reprioritize a branch while the
           // composer still holds its previous recommendation.
           try {
@@ -2353,7 +2430,11 @@ window.__ModuleLoader__.load({
                 (id && !fresh.predictions?.some(p => p.id === id && p.description === text + phrase && (!p.expiresAt || p.expiresAt > Date.now()))) ||
                 (hint.impact && (fresh.director.manual || fresh.draftPreview.impact?.revision !== hint.impact ||
                   fresh.draftPreview.impact.text !== text + phrase || !(fresh.draftPreview.impact.expiresAt > Date.now()))) ||
-                (!hint.impact && !hint.id && (fresh.director.manual || fresh.predictions?.some(p => p.source?.includes('session-transition'))))) {
+                (hint.packet && (fresh.director.manual || fresh.director.canvasOnly ||
+                  fresh.draftPreview.handoff?.revision !== hint.packet.revision ||
+                  fresh.draftPreview.handoff.expiresAt <= Date.now() ||
+                  fresh.draftPreview.handoff.draft[hint.zh ? 'zh' : 'en'] !== phrase)) ||
+                (!hint.packet && !hint.impact && !hint.id && (fresh.director.manual || fresh.predictions?.some(p => p.source?.includes('session-transition'))))) {
               hide(); return;
             }
           } catch { return; }
@@ -2371,6 +2452,10 @@ window.__ModuleLoader__.load({
         record('inserted');
       };
       const dismiss = () => { if (current.current?.key === key) { event('dismissed'); hide(); } };
+      if (inline && hint.kind === 'handoff') {
+        content = h(Handoff, { key, packet: hint.packet, zh: hint.zh, insert: () => accept(), dismiss });
+        return null;
+      }
       if (inline && hint.kind === 'workspace') {
         const insert = async value => {
           const valid = () => current.current?.key === key && current.current.inputActions === inputActions &&

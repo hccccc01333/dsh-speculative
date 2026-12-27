@@ -99,6 +99,10 @@ dsh plugin --profile my-profile remove '@local/dsh-speculative'
 
 Uninstalling does not automatically delete optional `.state` data files; remove them manually if desired. See [FAQ](docs/FAQ.md) for troubleshooting.
 
+## 2.5.0 development · Predictive task handoff
+
+After DSH changes a file, open Future Canvas to inspect the proposed review. Enable proactive hints to see a plan under the answer as well. Insert the draft, then send it unchanged to carry the plan forward and track matching tool results in the canvas. Editing it starts a fresh task. [Scope and privacy](docs/PRIVACY.md)
+
 ## 2.4.0 · Two-way prediction
 
 Enable hints and try “combine the second and third options” while an answer is streaming. Compare visible excerpts, inspect missing evidence, then insert an editable follow-up. A change of intent pauses conflicting preparation. The default keeps draft signals local. Sharing and guiding require explicit opt-in. Private input disables draft capture. [Modes and limits](docs/PRIVACY.md)

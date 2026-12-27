@@ -620,3 +620,195 @@ test('2.4 a conflicting edit pauses a speculative read without interrupting the 
   assert.equal(jobs.length, 2);
   await runtime.close();
 });
+
+// A proposal is built from confirmed task signals, before the next input exists.
+test('a prepared handoff survives only an exact next claim and records formal outcomes separately', async () => {
+  const h = setup({ harnessContext: true });
+  const r = h.runtime, a1 = h.start('one');
+  h.names.push('edit', 'skill');
+  r.begin('one', 2, '实现功能 PRIVATE_SOURCE').bind(a);
+  const messages = [{ source: { kind: 'skill-catalog', entries: [{ name: 'code-review', description: 'review PRIVATE_DESC' }] } }];
+  await r.preStep({ agent: a1, turn: 2, step: 1 }, { kind: 'enter', messages });
+  r.observe({ name: 'edit', agent: a1, toolStep: {}, arguments: { file_path: 'private.js' } }, { isError: false, value: { path: 'private.js' } });
+  assert.equal((await h.plan(a1)).handoff, undefined);
+  r.finish('one', 2, 'completed');
+  assert.equal(r.api.stats().handoffsPrepared, 1);
+  const packet = await r.api.handoff(a1);
+  assert.equal(packet.task, 'review');
+  assert.equal(packet.skill, 'code-review');
+  assert.equal(packet.reason, 'local-change');
+  assert.ok(packet.tools.includes('read'));
+  assert.match(packet.draft.zh, /审查/);
+  assert.doesNotMatch(JSON.stringify(packet), /private/i);
+  packet.tools.length = 0;
+  assert.ok((await h.plan(a1)).handoff.tools.includes('read'));
+  assert.equal(r.api.stats().handoffsConfirmed, 0);
+  const run = r.begin('one', 3, packet.draft.zh);
+  assert.equal(r.api.stats().handoffsConfirmed, 0);
+  run.bind(a);
+  assert.equal(r.api.stats().handoffsConfirmed, 1);
+  const decision = await r.preStep({ agent: a1, turn: 3, step: 1 }, { kind: 'enter', messages: [] });
+  assert.match(JSON.stringify(decision), /handoff/);
+  assert.equal((await h.plan(a1)).receipt.status, 'pending');
+  r.observe({ name: 'read', agent: a1, toolStep: {} }, { isError: false, value: { path: 'other.js' } });
+  assert.equal((await h.plan(a1)).receipt.observed, 0);
+  r.observe({ name: 'read', agent: a1, toolStep: {} }, { isError: false, value: { path: 'private.js' } });
+  r.finish('one', 3, 'completed');
+  assert.equal((await h.plan(a1)).receipt.status, 'observed');
+  assert.equal(r.api.stats().handoffsObserved, 1);
+  assert.equal((await h.plan(a1)).handoff, undefined);
+});
+
+test('handoff expires, rejects changed tools, workspace, owner, edits and cancelled turns', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: 12345678 });
+  for (const which of ['expiry', 'workspace', 'owner', 'edit', 'tools', 'cancel', 'private', 'skipped', 'permission']) {
+    const h = setup({ dialogueMode: which === 'private' ? 'private' : 'local' });
+    const r = h.runtime, agent = h.start('one');
+    r.begin('one', 2, 'release').bind(a);
+    r.finish('one', 2, which === 'cancel' ? 'aborted' : 'completed');
+    const p = await r.api.handoff(agent);
+    if (which === 'cancel' || which === 'private') { assert.equal(p, undefined); continue; }
+    assert.ok(p);
+    if (which === 'expiry') t.mock.timers.tick(300001);
+    if (which === 'tools') h.names.splice(h.names.indexOf('read'), 1);
+    if (which === 'owner') h.agents.set('one', { ...agent });
+    if (which === 'permission') r.invalidateHandoffs('one');
+    if (!['workspace', 'edit', 'skipped'].includes(which)) assert.equal(await r.api.handoff(agent), undefined, which);
+    r.begin('one', which === 'skipped' ? 4 : 3, p.draft.en + (which === 'edit' ? ' instead' : '')).bind(which === 'workspace' ? b : a);
+    assert.equal(r.api.stats().handoffsConfirmed, 0, which);
+  }
+});
+
+test('handoff outlines available workflow and team but never invokes them', async () => {
+  const h = setup();
+  h.names.push('subagent');
+  const r = h.runtime, agent = h.start('one');
+  r.begin('one', 2, '团队工作流，前端和后端并行，最后审查').bind(a);
+  r.finish('one', 2, 'completed');
+  const view = await r.api.handoff(agent);
+  assert.deepEqual(view.team.parallel, ['frontend', 'backend']);
+  assert.ok(view.team.after.includes('review'));
+  assert.ok(view.workflow.includes('review-outputs'));
+  assert.equal(view.policy, 'proposal-only');
+  assert.match(view.draft.en, /plan/i);
+  assert.equal(r.api.stats().handoffsConfirmed, 0);
+  r.begin('one', 3, view.draft.en).bind(a);
+  const active = await h.plan(agent);
+  assert.deepEqual(active.team, view.team);
+  assert.deepEqual(active.workflow.steps, view.workflow);
+  assert.equal(active.workflow.source, 'confirmed-handoff');
+  assert.deepEqual(active.context[0], { kind: 'confirmed-handoff', task: 'team' });
+  assert.ok(active.routes.every(item => item.policy === 'proposal-only'));
+  h.names.splice(h.names.indexOf('subagent'), 1);
+  assert.equal((await h.plan(agent)).team?.capability, undefined);
+});
+
+test('2.5 tools must report matching results, never credit failures, stale reads or interrupted work', async () => {
+  for (const status of ['failed', 'interrupted', 'unverified', 'invalidated', 'observed']) {
+    const h = setup(), r = h.runtime, agent = h.start('verify');
+    const tool = (name, file, isError = false) => r.observe({ name, agent, toolStep: {}, arguments: { file_path: file } },
+      { value: isError ? {} : { path: file }, isError });
+    r.begin(agent.id, 2, '开始开发 V2.5').bind(a);
+    tool('edit', 'secret-name.js');
+    r.finish(agent.id, 2, 'completed');
+    const p = await r.api.handoff(agent);
+    assert.match(p.draft.zh, /V2\.5/);
+    assert.doesNotMatch(JSON.stringify(p), /secret-name/);
+    r.begin(agent.id, 3, p.draft.en).bind(a);
+    tool('read', status === 'unverified' ? 'unrelated.js' : 'secret-name.js', status === 'failed');
+    if (status === 'invalidated') tool('edit', 'secret-name.js');
+    r.finish(agent.id, 3, status === 'interrupted' ? 'aborted' : 'completed');
+    const receipt = await r.api.receipt(agent);
+    assert.equal(receipt.status, status);
+    assert.equal(r.api.stats().handoffsObserved, Number(status === 'observed'));
+    assert.doesNotMatch(JSON.stringify(receipt), /secret-name/);
+  }
+});
+
+test('2.5 a failed tool prepares diagnosis, revoked skill and unsafe messages cannot enter a handoff', async () => {
+  const h = setup({ harnessContext: true }), r = h.runtime, agent = h.start('recover');
+  h.names.push('skill');
+  r.observe({ name: 'read', agent, toolStep: {} }, { isError: true, value: 'SECRET CONTENT' });
+  r.finish(agent.id, 1, 'completed');
+  const p = await r.api.handoff(agent);
+  assert.equal(p.task, 'propose-fix');
+  assert.deepEqual(p.tools, ['glob']);
+  assert.equal(JSON.stringify(p).includes('SECRET'), false);
+  r.begin(agent.id, 2, '不要发布 V2.5').bind(a);
+  r.finish(agent.id, 2, 'completed');
+  assert.equal(await r.api.handoff(agent), undefined);
+  r.begin(agent.id, 3, 'release V2.5').bind(a);
+  await r.preStep({ agent, turn: 3, step: 1 }, { kind: 'enter', messages: [
+    { source: { kind: 'skill-catalog', entries: [{ name: 'code-review' }] } },
+  ] });
+  r.finish(agent.id, 3, 'completed');
+  const release = await r.api.handoff(agent);
+  assert.equal(release.skill, 'code-review');
+  r.begin(agent.id, 4, release.draft.en).bind(a);
+  const step = await r.preStep({ agent, turn: 4, step: 1 }, { kind: 'enter', messages: [
+    { source: { kind: 'skill-catalog', entries: [] } },
+  ] });
+  assert.doesNotMatch(JSON.stringify(step), /code-review|SECRET/);
+  assert.match(JSON.stringify(step), /V2\.5/);
+});
+
+test('2.5 project test signals and repeated successful transitions project a workflow for the next task', async () => {
+  const h = setup(), r = h.runtime, agent = h.start('series');
+  for (let turn = 2; turn <= 6; turn++) {
+    r.begin(agent.id, turn, turn % 2 ? 'Run tests' : 'Implement feature').bind(a);
+    for (const name of ['glob', 'read']) r.observe({ name, agent, toolStep: {} },
+      { isError: false, value: { path: 'test/example.test.js', paths: ['test/example.test.js'] } });
+    r.finish(agent.id, turn, 'completed');
+    if (turn === 2) assert.equal((await r.api.handoff(agent))?.reason, 'project-tests');
+  }
+  const p = await r.api.handoff(agent);
+  assert.equal(p.task, 'tests');
+  assert.equal(p.reason, 'completed-sequence');
+  assert.deepEqual(p.workflow, ['glob', 'read']);
+  h.disable();
+  assert.equal(await r.api.handoff(agent), undefined);
+});
+
+test('2.5 confirmed context shares only projected labels within pressure limits', async () => {
+  for (const used of [2500, 8100, 9500]) {
+    const h = contextEnv({ harnessContext: true }, {
+      tokenMeter: { contextPressure: () => ({ pressureTokens: used, contextWindow: 10000 }) },
+    });
+    h.start(1, '团队工作流 V2.5，前端和后端并行，审查 PRIVATE_PROJECT');
+    h.runtime.finish('active', 1, 'completed');
+    const packet = await h.runtime.api.handoff(h.agent);
+    h.start(2, packet.draft.zh);
+    const { messages } = await h.step(1, 2);
+    if (used === 9500) { assert.deepEqual(messages, []); continue; }
+    const body = messages[0].content[0].text.split('\n').find(line => line.startsWith('{'));
+    assert.ok(body.length <= (used === 8100 ? 160 : 480));
+    const context = JSON.parse(body);
+    assert.equal(context.handoff, 'team');
+    assert.doesNotMatch(body, /PRIVATE_PROJECT|前端/);
+    if (used === 2500) {
+      assert.deepEqual(context.proposedRoles, packet.team.roles);
+      assert.deepEqual(context.workflow, packet.workflow);
+    } else assert.equal(context.proposedRoles, undefined);
+    assert.deepEqual((await h.step(2, 2)).messages, []);
+  }
+});
+
+test('2.5 the exact skill beats a specialized variant and a disabled service invalidates the draft', async () => {
+  const h = setup(), agent = h.start('match'), r = h.runtime;
+  h.names.push('skill');
+  r.begin('match', 2, 'release V2.5').bind(a);
+  await r.preStep({ agent, turn: 2, step: 1 }, { kind: 'enter', messages: [
+    { source: { kind: 'skill-catalog', entries: [
+      { name: 'code-review-specialized', description: 'Review changes' }, { name: 'review' },
+    ] } },
+  ] });
+  r.finish('match', 2, 'completed');
+  const packet = await r.api.handoff(agent);
+  assert.equal(packet.skill, 'review');
+  h.names.pop();
+  assert.equal(await r.api.handoff(agent), undefined);
+  h.names.push('skill');
+  assert.equal(await r.api.handoff(agent), undefined);
+  r.begin('match', 3, packet.draft.zh).bind(a);
+  assert.equal(await r.api.receipt(agent), undefined);
+});
