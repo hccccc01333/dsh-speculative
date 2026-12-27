@@ -1,6 +1,13 @@
 # Changelog
 
-## 3.1.0 — Visual feedback (release candidate)
+## 3.2.0 — Continuous predictions (2026-12-27)
+
+- Preview the next reply from visible streaming content. Complete and revise project prompts at the native caret.
+- Open supported workspaces inline, with live table filtering, charts, task dependencies, itineraries and polynomial plots.
+- Show host-reported worker states, context sources and pending handoffs. Keep optional workspace recall scoped and revalidate before insertion.
+- Includes the previously unpublished 3.1 visual feedback changes.
+
+## 3.1.0 — Visual feedback (included in 3.2.0)
 
 - Follow scoped proposals from the live composer to the answer tail. Display tool outcomes, verified line ranges, shared work, context pressure, team proposals and handoff verification.
 - Animate changes to local tables, calculations, comparisons, edit ranges, workflow steps and memory controls. Respect reduced motion.

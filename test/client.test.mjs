@@ -36,7 +36,7 @@ test('Web activates slots only for a live enabled backend and ignores late probe
     respond(mode === 'missing' ? new Response(null, { status: 404 })
       : Response.json({ settings: { enabled: mode !== 'disabled' } }));
     await new Promise(resolve => setImmediate(resolve));
-    assert.equal(slots.length, mode === 'enabled' ? 5 : 0);
+    assert.equal(slots.length, mode === 'enabled' ? 6 : 0);
     dispose();
   }
   assert.equal(calls.length, 4);
@@ -75,9 +75,10 @@ test('client module uses one input dock for both drafts and suggestions', () => 
     'conversation.input.dock',
     'conversation.chat.turnTail',
     'conversation.chat.selection-actions',
+    'sidebar.session.row.trailing',
     'plugins.tab',
   ]);
-  assert.equal(registrations.length, 4);
+  assert.equal(registrations.length, 5);
 
   const status = registrations.find(({ options }) => options.id === 'dsh-speculative-predictive');
   assert.ok(status);
@@ -835,7 +836,7 @@ test('the optional tail and Quote surfaces can be absent without affecting input
     },
     register({ name }) { installed.push(name); },
   } });
-  assert.deepEqual(installed, ['conversation.input.dock', 'plugins.tab']);
+  assert.deepEqual(installed, ['conversation.input.dock', 'sidebar.session.row.trailing', 'plugins.tab']);
 });
 
 test('short waits stay quiet and forecasts expire without generating any draft', async t => {
@@ -2158,7 +2159,9 @@ test('3.1 turn tail maps real evidence, limits and forecasts to separate rows wi
   for (const id of [9,10,11,12,13,14,15,16,17,18,19,20,21,23,24,25,26,27,28,29,32,49,50,51,52,53,54,57,59,60])
     assert.ok(ids.includes(id), 'missing surface '+id);
   assert.equal(elements(tree,'button').length,0);
-  assert.equal(elements(tree,'path').length,4);
+  const route = elements(tree,'div').find(el=>el.props.className==='route');
+  assert.equal(elements(route,'path').length,4);
+  assert.equal(elements(tree,'path').length,5);
   assert.ok(elements(tree,'b').some(x=>x.children.join('').includes('L4–9 · 3 segments')));
   assert.ok(elements(tree,'i').some(x=>x.props.style?.width==='80%'));
   assert.match(elements(tree,'style')[0].children.join(''), /prefers-reduced-motion:no-preference/);
@@ -2268,4 +2271,102 @@ test('3.1 Escape can hide a stale preview without taking over native navigation'
   assert.equal(await c.render(800),null);
   assert.deepEqual(c.insertions,[]);
   cleanup();
+});
+
+test('3.2 project intent branches at the caret, rewrites with the prefix and never submits', async t=>{
+  const c=motionComposer(t,{enabled:false});
+  await c.render();
+  const first=await c.type('帮我分析这个项目');
+  assert.equal(first.props.view.phrase,'的架构、潜在风险和优化空间');
+  assert.match(first.props.view.alternative,/性能/);
+  const revised=await c.type('帮我分析这个项目性能');
+  assert.match(revised.props.view.phrase,/^瓶颈/);
+  assert.ok(!revised.props.view.alternative);
+  const release=c.mountMotion();
+  assert.equal(c.key('Tab'),true);
+  release();
+  assert.match(c.input.draft,/项目性能瓶颈/);
+  assert.equal(c.insertions.length,1);
+  assert.equal(await c.type('取消分析这个项目'),null);
+});
+
+test('3.2 stream uses only text blocks, proposes a reply without submitting and yields on intent changes',async t=>{
+  const c=motionComposer(t);
+  const s=exchange(c,{reason:null,request:'请检查项目代码'});
+  s.partial={blocks:[{kind:'reasoning',text:'PRIVATE_REASONING'},{kind:'text',text:'发现三个问题：\n1. 内存占用\n2. 缓存失效\n3. 并发冲突\n是否补充测试？'}]};
+  const clean=tree=>JSON.stringify(tree,(key,value)=>key==='node'?undefined:value);
+  const tree=await c.render(400);
+  assert.match(clean(tree),/内存占用/);
+  assert.match(clean(tree),/这三个问题/);
+  assert.doesNotMatch(clean(tree),/PRIVATE_REASONING/);
+  assert.doesNotMatch(clean(await c.type('先看')),/缓存失效/);
+  assert.equal(c.insertions.length,0);
+});
+
+test('3.2 live numeric rows yield a trend only with two complete comparable values',async t=>{
+  const c=motionComposer(t);
+  const s=exchange(c,{reason:null,request:'销售表格'});
+  const show=async value=>{
+    s.partial={blocks:[{kind:'text',text:'|区域|销量|\n|---|---|\n|甲|33|\n|乙|'+value}]};
+    const root=await c.render(400);
+    const item=root?.children?.find(n=>n?.props?.shape);
+    return item && item.type(item.props);
+  };
+  assert.doesNotMatch(JSON.stringify(await show('2'))||'',/ds-spark/);
+  assert.match(JSON.stringify(await show('20|')),/ds-spark/);
+  assert.doesNotMatch(JSON.stringify(await show('20%|')),/ds-spark/);
+  s.runningCalls=[{}];
+  assert.doesNotMatch(JSON.stringify(await show('20|'))||'',/ds-spark/);
+});
+
+test('3.2 local quadratic explorer rejects code and updates a sampled value',async t=>{
+  const {read,update}=await workspace(t,'画出函数 y=2x²-3x+1','这是一个二次函数。','plot');
+  update('input',0,'10');
+  assert.match(JSON.stringify(read()),/171/);
+});
+
+test('3.2 executable input is not a plot',async t=>{
+  const c=composer(t);
+  const tail=c.tail();
+  exchange(c,{request:'画出函数 y=x+alert(1)',answer:'无可用表达式'});
+  await c.render();
+  assert.doesNotMatch(JSON.stringify(tail())||'',/ds-board/);
+});
+
+test('3.2 trip edits recompute the budget without retaining an invalid total',async t=>{
+  const {read,update}=await workspace(t,'安排两天旅行行程','第一天 景点 120元\n第二天 公园 ￥35.50','trip');
+  assert.match(JSON.stringify(read()),/155\.50/);
+  update('input',1,'40');
+  assert.match(JSON.stringify(read()),/75\.50/);
+  update('input',1,'oops');
+  assert.doesNotMatch(JSON.stringify(read()),/75\.50/);
+});
+
+test('3.2 task dependencies block unfinished successors and invalidate descendants',async t=>{
+  const {read,update}=await workspace(t,'管理任务','1. 调研\n2. 开发 依赖1\n3. 验收 依赖2','tasks');
+  const checks=()=>elements(read(),'input').filter(n=>n.props.type==='checkbox');
+  assert.equal(checks()[1].props.disabled,true);
+  for(let i=0;i<3;i++)checks()[i].props.onChange({target:{checked:true}});
+  assert.equal(checks()[2].props.checked,true);
+  checks()[0].props.onChange({target:{checked:false}});
+  assert.equal(checks()[2].props.checked,false);
+});
+
+test('3.2 running and failed workers cannot be confused with proposed roles or completed work',async t=>{
+  const c=motionComposer(t);
+  const v=traceFixture();
+  v.workers=['running','failed'];
+  v.pruned=0;
+  v.brief={fields:['task','skills','priorActions'],compact:true};
+  c.preview={visual:v};
+  exchange(c);
+  const tail=c.tail();
+  await c.render(800);
+  const w=tail().children.find(x=>x?.props?.draft?.visual);
+  const render=()=>JSON.stringify(w.type(w.props));
+  assert.match(render(),/Failed · review/);
+  assert.match(render(),/Compact brief/);
+  assert.doesNotMatch(render(),/Review results/);
+  v.workers=['done','done'];
+  assert.match(render(),/Review results/);
 });

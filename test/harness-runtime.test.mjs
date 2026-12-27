@@ -861,3 +861,28 @@ test('3.1 bounded visuals discard late completions, sensitive inputs and old wor
   assert.equal(await runtime.visual(agent,2),undefined);
   await runtime.close();
 });
+
+test('3.2 child lifecycle is turn-bound, bounded, content-free and private-mode aware',async t=>{
+  const {runtime:r,start}=setup({proactiveHints:true});
+  t.after(()=>r.close());
+  const agent=start('parent');
+  const info={parentSessionId:'parent',runId:'secret-run',lastAssistantMessage:['do not expose'],id:'child-secret'};
+  r.worker('start',info,{...agent});
+  r.worker('start',{...info,parentSessionId:'other'},agent);
+  assert.equal((await r.visual(agent,1)).workers,undefined);
+  r.worker('start',info,agent);
+  r.worker('start',info,agent);
+  assert.deepEqual((await r.visual(agent,1)).workers,['running']);
+  r.worker('end',{...info,stopReason:'error'},agent);
+  r.worker('end',{...info,stopReason:'completed'},agent);
+  const v=await r.visual(agent,1);
+  assert.deepEqual(v.workers,['failed']);
+  assert.doesNotMatch(JSON.stringify(v),/secret|do not expose/);
+  for(let i=0;i<20;i++)r.worker('start',{...info,runId:'j'+i},agent);
+  assert.equal((await r.visual(agent,1)).workers.length,12);
+  r.begin('parent',2,'review').bind(a);
+  r.worker('end',{...info,stopReason:'completed'},agent);
+  assert.equal((await r.visual(agent,2)).workers,undefined);
+  r.resetDialogue();
+  assert.equal(await r.visual(agent,2),undefined);
+});

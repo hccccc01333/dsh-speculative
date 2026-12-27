@@ -15,8 +15,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/hccccc01333/dsh-speculative/releases/tag/v3.0.0"><img alt="GitHub Release" src="https://img.shields.io/github/v/release/hccccc01333/dsh-speculative?style=flat-square&amp;logo=github&amp;logoColor=white&amp;color=2f6fed"></a>
-  <img alt="Tests" src="https://img.shields.io/badge/tests-473%20passed-2eaa72?style=flat-square&amp;logo=githubactions&amp;logoColor=white">
+  <a href="https://github.com/hccccc01333/dsh-speculative/releases/tag/v3.2.0"><img alt="GitHub Release" src="https://img.shields.io/github/v/release/hccccc01333/dsh-speculative?style=flat-square&amp;logo=github&amp;logoColor=white&amp;color=2f6fed"></a>
+  <img alt="Tests" src="https://img.shields.io/badge/tests-497%20passed-2eaa72?style=flat-square&amp;logo=githubactions&amp;logoColor=white">
   <img alt="DSH" src="https://img.shields.io/badge/DSH-0.3.0--rc.2%2B-2f6fed?style=flat-square">
   <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/github/license/hccccc01333/dsh-speculative?style=flat-square&amp;logo=opensourceinitiative&amp;logoColor=white&amp;color=2eaa72"></a>
 </p>
@@ -28,7 +28,7 @@
 </p>
 
 <p align="center">
-  <a href="README.zh.md">简体中文</a> · <a href="https://github.com/hccccc01333/dsh-speculative/releases/tag/v3.0.0">Release v3.0.0</a> · <a href="docs/FAQ.md">FAQ</a> · <a href="docs/PRIVACY.md">Privacy</a>
+  <a href="README.zh.md">简体中文</a> · <a href="https://github.com/hccccc01333/dsh-speculative/releases/tag/v3.2.0">Release v3.2.0</a> · <a href="docs/FAQ.md">FAQ</a> · <a href="docs/PRIVACY.md">Privacy</a>
 </p>
 
 <p align="center">
@@ -67,7 +67,7 @@ Foreground calls preempt background speculation. The speculation guard denies sh
 ```powershell
 # Optional: use an isolated profile first
 dsh --profile my-profile --from-default-profile sdk
-dsh plugin --profile my-profile add "github:hccccc01333/dsh-speculative#v3.0.0"
+dsh plugin --profile my-profile add "github:hccccc01333/dsh-speculative#v3.2.0"
 dsh --profile my-profile --dump-config
 ```
 
@@ -76,7 +76,7 @@ The last command should list `dsh-speculative` with `enabled: true`.
 Desktop users can add the same GitHub package from the DSH plugin manager, or run:
 
 ```powershell
-dsh plugin --profile desktop add "github:hccccc01333/dsh-speculative#v3.0.0"
+dsh plugin --profile desktop add "github:hccccc01333/dsh-speculative#v3.2.0"
 ```
 
 No environment variables and no local checkout path are required.
@@ -99,7 +99,11 @@ dsh plugin --profile my-profile remove '@local/dsh-speculative'
 
 Uninstalling does not automatically delete optional `.state` data files; remove them manually if desired. See [FAQ](docs/FAQ.md) for troubleshooting.
 
-## 3.1.0 release candidate · Visual feedback
+## 3.2.0 · Continuous predictions
+
+Opt into context suggestions to preview visible sections, charts and diffs during a reply. Edit the resulting tables, itineraries, dependency lists or quadratic plots in place. Team proposals and observed worker events are shown separately. Workspace recall requires authorization. [Interaction guide and host limits](docs/VISUAL_FEEDBACK.md)
+
+## 3.1.0 · Visual feedback
 
 Enable context and next-step suggestions in DSH Web and start a new turn. Proposed workflows and parallel roles appear during the reply. Expand **Turn details** below the answer for verified read ranges, failures, context use and outstanding checks. Private input hides these details. See the [surface guide and host limits](docs/VISUAL_FEEDBACK.md) in Chinese.
 
@@ -249,10 +253,10 @@ All optional. Full list and defaults live in `readConfig` in [`index.js`](index.
 
 Read the full [Privacy Notice](docs/PRIVACY.md).
 
-## Verification scope for 3.0.0
+## Verification scope for 3.2.0
 
 - Upgrading from 1.3.0? Install 1.3.1 or later and restart DSH. This fixes loading from `node_modules`.
-- All 473 tests passed on Windows and Ubuntu with Node 22 and 24. [CI results](research/ci-evidence.json)
+- See the test counts for Windows and Ubuntu on Node 22 and 24. [CI results](research/ci-evidence.json)
 - The [release report](research/release-evidence.json) checks the tested commit against the CI and product evidence.
 - Acceptance checks cover installation, disabling, re-enabling, linked-profile removal, inline and mid-sentence insertion, scrolling, native undo, private drafts, task handoff, verified reuse and fallback in DSH 0.3.0-rc.5 Web and headless profiles with a scripted local model. [Acceptance scope](research/product-release-evidence.json)
 

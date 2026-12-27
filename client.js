@@ -637,7 +637,7 @@ window.__ModuleLoader__.load({
         if (!stream.runningCalls?.length && Array.isArray(visible) && !visible.some(b => b.kind === 'tool-call')) {
           const prose = visible.filter(b => b.kind === 'text' && typeof b.text === 'string')
             .map(b => b.text.slice(0, 3000)).join('').slice(0, 3000).trim();
-          if (prose && !privateText(prose)) return { key, phase: 'responding', turn, answer: prose };
+          if (prose && !privateText(prose)) return { key, phase: 'responding', turn, request, answer: prose };
         }
         if (messages.length || stream.runningCalls?.length ||
             stream.partial?.blocks?.some(b => b.kind === 'tool-call' || (b.kind === 'text' && b.text?.trim()))) return { key, phase: 'responding', turn };
@@ -950,6 +950,189 @@ window.__ModuleLoader__.load({
 
     // Treat model output exclusively as data. Build a bounded, local view
     // model before showing an invitation. No HTML, code or tool dispatch.
+
+    // Stream only structure already visible in this turn. Never infer execution
+    // or completion from assistant prose.
+    function liveShape(exchange) {
+      const answer = exchange?.answer, request = exchange?.request;
+      if (!answer || !request || answer.length >= 3000 || privateText(answer) ||
+          /仅文字|只要文字|不要.*(?:工具|互动|表格|建议)|text only|no (?:workspace|suggestions|tools)/i.test(request)) return;
+      const lines = answer.split('\n');
+      const changes = [];
+      let diff = false;
+      for (const line of lines) {
+        if (/^\s*(?:\x60{3}|~~~)/.test(line)) diff = /^\s*(?:\x60{3}|~~~)diff\b/i.test(line);
+        else if (diff && /^[+-](?![+-])/.test(line)) changes.push(line.slice(0,160));
+      }
+      if (changes.length) return {kind:'diff', changes:changes.slice(-6)};
+      if (/\x60{3}|~~~/.test(answer)) return;
+      const complete = exchange.phase === 'complete';
+      if (!complete && !answer.endsWith('|') && lines.at(-1)?.includes('|')) lines.pop();
+      const rows = lines.map(s=>s.replace(/^\s*(?:#{1,5}\s+|(?:\d{1,2}[.)、]|[①-⑨])\s*)(.+)/,'$1'))
+        .filter((s,i)=>s !== lines[i] && s).map(s=>s.replaceAll('**','').slice(0,52)).slice(0,6);
+      const zh = /[\u3400-\u9fff]/.test(request);
+      const count = answer.match(/([一二三四五六1-6])个(?:主要|核心)?问题/);
+      const n = count && (Number(count[1]) || ' 一二三四五六'.indexOf(count[1]));
+      let reply;
+      if (n && rows.length === n && !/不要修复|仅分析|只分析|不要改|不修改|无需修改/.test(request) && /代码|修复|项目|bug|测试|仓库/i.test(request))
+        reply = '请逐项修复这'+count[1]+'个问题，并补充回归测试。';
+      else if (/[?？]$/.test(answer) && !/删除|发布|授权|支付|deploy|delete|approve|purchase/i.test(answer.slice(-150))) {
+        if (/测试|回归|tests?/i.test(answer.slice(-100))) reply = zh?'先列出测试范围和预期结果。':'Outline the test scope and expected results first.';
+        else if (/方案|选项|option|prefer/i.test(answer.slice(-100))) reply = zh?'先比较各方案的成本和风险。':'Compare the costs and risks first.';
+        else reply = zh?'先解释一下有哪些选择和取舍。':'Explain the choices and trade-offs first.';
+      }
+      const spec = !complete && prepareWorkspace(request,lines.join('\n'));
+      if (spec && ['table','compare','flow'].includes(spec.kind)) return {...spec,reply};
+      if (rows.length || n || reply) return {kind:'outline',rows,n,reply};
+    }
+
+    function spark(rows) {
+      const j = numericBars(rows).findIndex((v,i)=>v && !/^(id|编号|序号|邮编|年份|year)$/i.test(rows[0][i]));
+      if (j<0) return null;
+      const values = rows.slice(1).map(r=>parseFloat(r[j]));
+      const lo = Math.min(0,...values), hi = Math.max(0,...values);
+      const y = v=>4+36*(hi-v)/(hi-lo);
+      const series = values.map((v,i)=>[4+152*i/(values.length-1),y(v)]);
+      return h('figure',{className:'ds-spark'},
+        h('figcaption',null,rows[0][j], '  ',rows[1][j],' → ',rows.at(-1)[j]),
+        h('svg',{viewBox:'0 0 160 44',width:160,height:44,'aria-hidden':true},
+          h('path',{d:'M4 '+y(0)+' H156',stroke:'currentColor',opacity:.28}),
+          h('polyline',{points:series.join(' '),fill:'none',stroke:'currentColor',strokeWidth:1.8,pathLength:1}),
+          ...series.map(([cx,cy],i)=>h('circle',{key:i,cx,cy,r:2.4,fill:'currentColor'}))));
+    }
+
+    function StreamView({ shape }) {
+      const {kind,rows} = shape;
+      let body;
+      if(kind==='diff') body=shape.changes.map((s,i)=>h('code',{key:i,'data-add':s[0]==='+'},s));
+      else if(kind==='table') body=h(React.Fragment,null,spark(rows),
+        h('table',null,h('tbody',null,...[rows[0],...rows.slice(1).slice(-3)].map((row,i)=>
+          h('tr',{key:i?rows.indexOf(row):0},...row.map((cell,j)=>h(i?'td':'th',{key:j},cell)))))));
+      else if(kind==='compare') body=h('div',{className:'ds-split'},...shape.plans.map((p,i)=>h('div',{key:i},p.name)));
+      else if(kind==='flow') body=shape.steps.join(' → ');
+      else if(rows.length || shape.n) body=Array.from({length:Math.max(rows.length,shape.n||0)},(_,i)=>
+        h('div',{key:i},h('small',null,i+1,'  '),rows[i]||h('i',{className:'ds-placeholder','aria-label':tr('待展开','Pending')})));
+      if (!body) return null;
+      return h('section',{className:'ds-live', 'data-shape':kind},
+        h('small',null,kind==='diff'?tr('改动建议 · 未应用','Suggested diff · not applied'):tr('回答结构','Reply outline')),body);
+    }
+
+    const sceneCSS = `
+      .ds-live,.ds-flow,.ds-resume,.ds-spark,.ds-board{--beam:var(--dsw-alias-state-business-primary,light-dark(#265fdc,#90b2ff));--dim:var(--dsw-alias-label-secondary,GrayText);--edge:color-mix(in srgb,currentColor 15%,transparent);color:var(--dsw-alias-label-primary,inherit);font:inherit;font-size:var(--dsh-content-font-size-secondary,13px);line-height:1.6;min-width:0;overflow-wrap:anywhere}
+      .ds-live,.ds-board{margin-block:6px;padding-block:6px;max-height:min(28vh,230px);overflow:auto;overscroll-behavior:contain}
+      .ds-live[data-shape=outline]{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:baseline}
+      .ds-live[data-shape=outline]>div{display:flex;gap:6px;align-items:center;max-width:100%}
+      .ds-live[data-shape=outline]>div>small{display:inline-grid;place-items:center;border-radius:50%;min-width:18px;height:18px;font-variant-numeric:tabular-nums;background:color-mix(in srgb,var(--beam) 9%,transparent);color:var(--beam)}
+      .ds-live[data-shape=outline] .ds-placeholder{width:6em}
+      .ds-live small,.ds-board small,.ds-flow small,.ds-resume small{color:var(--dim);font-size:inherit}
+      .ds-live code{display:block;white-space:pre-wrap;background:#e279581c}
+      .ds-live code[data-add=true]{background:#20ac791a}
+      .ds-live table{width:100%;text-align:start;border-collapse:collapse}
+      .ds-live :is(th,td){text-align:start;padding:3px 6px;border-bottom:1px solid var(--edge)}
+      .ds-split{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(135px,100%),1fr));gap:8px}
+      .ds-split>div{padding-inline:10px;border-inline-start:2px solid var(--beam)}
+      .ds-placeholder{display:inline-block;height:.45em;background:var(--edge);width:32%;border-radius:5px}
+      .ds-spark{margin:0;display:flex;justify-content:space-between;align-items:center;gap:8px;color:var(--beam);font-variant-numeric:tabular-nums}
+      .ds-spark svg{max-width:50%}
+      @media(prefers-reduced-motion:no-preference){
+        @keyframes ds-line{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
+        @keyframes ds-open{from{opacity:0;transform:translateY(4px)}}
+        @keyframes ds-converge{from{opacity:0;transform:translateX(-14px) scaleX(.93)}}
+        .ds-live :is(tr,code),.ds-live>div,.ds-board>div,.ds-resume,.ds-flow{animation:ds-open .2s ease-out}
+        .ds-spark polyline,.ds-flow path{stroke-dasharray:1;animation:ds-line .4s ease-out both}
+        .ds-split>div,.ds-flow .ds-node,.ds-flow .ds-source{animation:ds-converge .36s both}
+        .ds-spark circle{animation:ds-open .15s}
+      }
+    `;
+
+
+    // Parse a small polynomial grammar, never execute text from a conversation.
+    function polynomial(source) {
+      const raw = source.match(/(?:^|[^\w])(?:y|f\s*\(\s*x\s*\))\s*=\s*([^\n，。；,;?？]+)/i)?.[1];
+      if (!raw) return;
+      const expr = raw.replace(/\s+/g,'').replaceAll('²','^2').replaceAll('−','-').toLowerCase();
+      if (!expr.includes('x') || expr.length>70 || !/^[+\-\dx*.^]+$/.test(expr)) return;
+      const terms=expr.match(/[+-]?[^+-]+/g);
+      if (!terms || terms.join('')!==expr) return;
+      const coeff=[0,0,0];
+      for (const term of terms) {
+        const m=term.match(/^([+-]?)(?:(\d+(?:\.\d+)?)\*?)?(x(?:\^2)?)?$/);
+        if (!m || (!m[2] && !m[3]) || term.endsWith('*')) return;
+        coeff[m[3]==='x'?1:m[3]?2:0]+=(m[1]==='-'?-1:1)*Number(m[2]||1);
+      }
+      if(coeff.every(v=>Math.abs(v)<=1000)) return coeff;
+    }
+    function taskBoard(request, answer) {
+      const zh=/[\u3400-\u9fff]/.test(request);
+      const name=(cn,en)=>zh?cn:en;
+      const coeff=polynomial(request) || (/函数|曲线|plot|graph/i.test(request) && polynomial(answer));
+      if(coeff) return {kind:'plot',title:name('函数试算','Function explorer'),coeff,x:1,preview:'x ∈ [−10, 10]'};
+      const kind=/行程|旅行|旅游|itinerary|travel plan/i.test(request)?'trip':
+        /任务依赖|任务管理|管理任务|任务拆解|任务分解|task (?:board|dependencies|breakdown)/i.test(request)?'tasks':
+        /准备发布|发布门禁|发布检查|release (?:check|gate|plan)/i.test(request)?'release':
+        /排查错误|诊断故障|排查异常|调试错误|diagnose|debug (?:the|this)/i.test(request)?'debug':
+        /改动影响|文件关系|测试范围|change impact|test scope/i.test(request)?'impact':null;
+      if (!kind) return;
+      const title={trip:name('行程与预算','Itinerary and budget'),tasks:name('任务依赖','Task dependencies'),
+        release:name('发布核对','Release review'),debug:name('排查路径','Diagnosis'),impact:name('改动与测试','Changes and tests')}[kind];
+      const lines=answer.split('\n').map(s=>s.match(/^\s*(?:#{1,4}\s+|(?:[-*+]|\d+[.)、])\s*|(?=第.{1,3}天|Day \d))(.{1,160})$/i)?.[1]).filter(Boolean).slice(0,10);
+      const scope=answerScope({phase:'complete',end:Date.now(),answer});
+      const checks=kind==='release'? [name('核对版本差异','Check version changes'),name('核对测试与 CI','Verify tests and CI'),name('核对发布授权','Check release approval')]:
+        kind==='debug'?[name('复现错误','Reproduce'),name('定位根因','Find the cause'),name('验证修复','Test the fix')]:[];
+      const list=kind==='impact'?[...new Set([...scope.source,...scope.tests])].slice(0,10):lines;
+      if (!list.length && !checks.length) return;
+      const entries=list.length?list:checks;
+      const items=entries.map((line,i)=>{
+        const done=/^\[[xX]\]/.test(line);
+        const amount=line.match(/(?:[¥￥]\s*(\d+(?:\.\d{1,2})?)|(\d+(?:\.\d{1,2})?)\s*元)/);
+        const previous=Number(line.match(/(?:依赖|depends on)\s*#?(\d+)/i)?.[1]);
+        return {line:line.replace(/^\[[xX ]\]\s*/,''),done,requires:previous>0&&previous<=i?previous:0,
+          cost:amount?(amount[1]||amount[2]):''};
+      });
+      return {kind,title,items,preview:entries[0],paths:scope.source.concat(scope.tests).slice(0,5),
+        version:kind==='release' && (request+' '+answer).match(/\bv?\d+\.\d+\.\d+\b/)?.[0]};
+    }
+
+    function plotView(state,change) {
+      const [c,b,a]=state.coeff;
+      const y=x=>Math.round((a*x*x+b*x+c)*1e6)/1e6;
+      const points=Array.from({length:101},(_,i)=>y(i/5-10));
+      const max=Math.max(1,...points.map(Math.abs));
+      const at=n=>55-n*49/max;
+      return h('div',{className:'ds-board'},
+        h('svg',{viewBox:'0 0 320 110',style:{width:'100%',maxHeight:136},role:'img','aria-label':'f(x)'},
+          h('path',{d:'M0 '+at(0)+'H320 M160 0V110',stroke:'currentColor',opacity:.22}),
+          h('polyline',{points:points.map((n,i)=>i*3.2+','+at(n)).join(' '),stroke:'var(--beam)',strokeWidth:1.7,fill:'none'}),
+          h('circle',{cx:160+16*state.x,cy:at(y(state.x)),r:4,fill:'var(--beam)'})),
+        h('label',null,'x ',h('input',{type:'range',min:-10,max:10,step:.1,value:state.x,
+          onChange:e=>change({x:Number(e.target.value)})})),h('output',null,'  f('+state.x+') = '+y(state.x)));
+    }
+    function boardView(state,change,field) {
+      const {kind,items}=state, trip=kind==='trip';
+      function update(i,values){
+        const next=items.map((v,j)=>i===j?{...v,...values}:{...v});
+        for(const v of next) if(v.requires && !next[v.requires-1].done) v.done=false;
+        change({items:next});
+      }
+      const costOk=items.every(v=>!v.cost || /^\d{1,9}(?:\.\d{1,2})?$/.test(v.cost));
+      const total=items.reduce((sum,v)=>sum+Math.round(Number(v.cost)*100),0)/100;
+      const up=items.filter(v=>v.done).length;
+      return h('div',{className:'ds-board'},
+        h('small',null,state.version&&state.version+' · ',trip?
+          (costOk?(tr('已填预算','Entered budget')+' ¥'+total.toFixed(2)):tr('请检查金额','Check amounts')):
+          tr('本地清单','Local checklist')+' '+up+'/'+items.length+' · '+tr('勾选不代表执行','Checks do not execute tasks')),
+        !trip && h('progress',{max:items.length,value:up,style:{width:'100%',height:5}}),
+        kind==='debug' && h('div',null,...state.paths.map(file=>h('code',{key:file},file+' '))),
+        ...items.map(({line,done,requires,cost},i)=>h('div',{key:i,style:{display:'flex',alignItems:'center',gap:8,marginBlock:4}},
+          h('small',null,i+1),
+          !trip && h('input',{type:'checkbox',checked:done,'aria-label':line,disabled:!!requires && !items[requires-1].done,
+            onChange:e=>update(i,{done:e.target.checked})}),
+          h('div',{style:{flex:1}},field(tr('项目 ','Item ')+(i+1),line,v=>update(i,{line:v}))),
+          trip && h('div',{style:{width:'6em'}},field('¥ '+(i+1),cost,v=>update(i,{cost:v}),false,{placeholder:'¥',inputMode:'decimal'})),
+          kind==='tasks' && i>0 && h('select',{value:requires,'aria-label':tr('依赖 ','Depends on ')+(i+1),onChange:e=>update(i,{requires:Number(e.target.value)})},
+            h('option',{value:0},tr('独立','Independent')),...items.slice(0,i).map((_,k)=>h('option',{value:k+1,key:k},(k+1)+' → '+(i+1)))))));
+    }
+
     function prepareWorkspace(request, answer) {
       if (answer.length >= 3000 || /(?:不要|无需|不用|禁止)(?:打开|生成)?(?:表格|流程图|工作区|工具|互动|计算)|仅文字|只要文字|text only|no (?:tools?|workspace|tables?|diagrams?)/i.test(request)) return;
       const zh = /[\u3400-\u9fff]/.test(request);
@@ -957,6 +1140,8 @@ window.__ModuleLoader__.load({
       const editor = () => ({ kind: 'edit', title: local('文字编辑器', 'Text editor'), text: answer,
         preview: local('基于回答编辑，保留原文', 'Edit a local copy of the answer') });
       const edit = /润色|改写|起草|写一(?:封|份|段|篇)|文案|编辑器|rewrite|draft (?:a|an)|polish (?:this|the)/i.test(request);
+      const board = !edit && taskBoard(request,answer);
+      if (board) return board;
       if (/(?:^|\n)\s*(?:\x60{3}|~{3})/.test(answer)) return edit ? editor() : undefined;
       const lines = answer.split('\n').map(s => s.trim());
       const table = lines.findIndex(line => /^\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)+\|?$/.test(line));
@@ -1113,8 +1298,9 @@ window.__ModuleLoader__.load({
       });
     }
 
-    function Workspace({ spec, dismiss, insert }) {
-      const [open, expand] = React.useState(false);
+    function Workspace({ spec, dismiss, insert, automatic = false }) {
+      const [open, expand] = React.useState(automatic);
+      const [filter, filterRows] = React.useState('');
       const [state, edit] = React.useState(spec);
       const [merged, review] = React.useState(null);
       const [lastMerge, remember] = React.useState(null);
@@ -1134,12 +1320,21 @@ window.__ModuleLoader__.load({
           { 'aria-expanded': open, ...(open ? {} : primary) }),
         button(cue('close'), dismiss, false, { className: 'dismiss', 'aria-label': tr('关闭工作区', 'Dismiss workspace') }));
       const root = body => h('section', { className: 'dsh-continue dsh-work', 'data-work': kind, 'data-merged': merged !== null, 'aria-label': title,
-        onKeyDown: e => e.stopPropagation() }, h('style', null, workspaceCSS), h('div', { className: 'desk' }, header, body));
+        onKeyDown: e => e.stopPropagation() }, h('style', null, workspaceCSS + sceneCSS + '.dsh-work .desk{max-height:min(55vh,520px);overflow:auto;overscroll-behavior:contain}.dsh-work .ds-filter{max-width:15em;margin-block:4px}.dsh-work .part[data-distinct=true]{border-inline-start:2px solid var(--ink)}'), h('div', { className: 'desk' }, header, body));
       if (!open) return root(null);
 
       let body, value = '', note = tr('仅在本地编辑', 'Local edits only'), back, previous;
       const comparing = kind === 'compare' && merged === null;
-      if (comparing) {
+      if (kind==='plot') {
+        body=plotView(state,change);
+        const [c,b,a]=state.coeff,x=state.x;
+        value='f('+x+') = '+Math.round((a*x*x+b*x+c)*1e6)/1e6;
+      } else if (state.items) {
+        body=boardView(state,change,field);
+        value=state.items.map((v,i)=>(kind==='trip'?(i+1)+'. ':'- ['+(v.done?'x':' ')+'] ')+v.line+
+          (kind==='trip' && v.cost?' · ¥'+v.cost:'')+(v.requires?' ← '+v.requires:'')).join('\n');
+        if (kind==='trip' && state.items.some(v=>v.cost && !/^\d{1,9}(?:\.\d{1,2})?$/.test(v.cost))) value='';
+      } else if (comparing) {
         const selected = state.plans.map(plan => plan.parts.filter(p => p.checked && p.value.trim()));
         const contributors = selected.filter(parts => parts.length).length;
         const lines = [...new Set(selected.flat().map(part => part.value.trim()))];
@@ -1156,7 +1351,7 @@ window.__ModuleLoader__.load({
             h('h4', null, h('span', { className: 'badge' }, letter), name),
             ...parts.map(({ value, checked }, j) => {
               const id = letter + (j + 1);
-              return h('div', { key: j, className: 'part' },
+              return h('div', { key: j, className: 'part', 'data-distinct': !state.plans.some((p,k)=>k!==i && p.parts.some(part=>part.value===value)) },
                 h('input', { type: 'checkbox', checked, 'aria-label': tr('合并 ', 'Include ') + id,
                   onChange: e => patch(j, { checked: e.target.checked }) }),
                 field(tr('编辑 ', 'Edit ') + id, value, v => patch(j, { value: v }), true, { rows: 1 }));
@@ -1179,9 +1374,13 @@ window.__ModuleLoader__.load({
         const rows = state.rows, cols = rows[0].length, bars = numericBars(rows);
         const line = row => '| ' + row.map(s => s.replaceAll('|', '\\|')).join(' | ') + ' |';
         value = [line(rows[0]), line(spec.alignment), ...rows.slice(1).map(line)].join('\n');
-        body = h('div', null, h('div', { className: 'grid-wrap' },
+        const match = row => !filter || row.some(c=>c.toLowerCase().includes(filter.toLowerCase()));
+        const selected = [rows[0],...rows.slice(1).filter(match)];
+        body = h('div', null, spark(selected),
+          automatic && field(tr('筛选行','Filter rows'),filter,filterRows,false,{type:'search',placeholder:tr('筛选行','Filter rows'),className:'ds-filter'}),
+          h('div', { className: 'grid-wrap' },
           h('table', { style: { minWidth: cols * 115 + 'px' } }, h('tbody', null,
-            ...rows.map((row, i) => h('tr', { key: i }, ...row.map((cell, j) =>
+            ...rows.map((row, i) => h('tr', { key: i, hidden: !!i && !match(row) }, ...row.map((cell, j) =>
               h(i ? 'td' : 'th', { key: j }, field(String.fromCharCode(65 + j) + (i + 1), cell, v => {
                 const next = rows.slice();
                 next[i] = row.slice(); next[i][j] = v;
@@ -1628,10 +1827,7 @@ window.__ModuleLoader__.load({
           dismiss && h('button', { type: 'button', onClick: dismiss }, local('忽略', 'Dismiss'))));
     }
 
-    function WorkspaceMemoryPanel({ data: m, busy, send, insert }) {
-      const [pending, confirm] = React.useState(null);
-      const active = m.mode === 'on', paused = m.mode === 'paused';
-      const labels = {
+    const memoryLabels = {
         'inspect-tests': ['验证结果', 'Verify results'], 'inspect-related-files': ['检查代码', 'Inspect code'],
         'key-points': ['提炼重点', 'Key points'], implementation: ['功能开发', 'Implementation'], tests: ['回归测试', 'Regression tests'],
         review: ['代码审查', 'Code review'], release: ['发布检查', 'Release checks'], report: ['工作报告', 'Report'],
@@ -1642,6 +1838,85 @@ window.__ModuleLoader__.load({
         visualize: ['可视化', 'Visualization'], examples: ['示例', 'Examples'], exercise: ['练习', 'Exercise'],
         'continue-writing': ['续写', 'Writing'], 'revise-draft': ['修订', 'Revision'], read: ['阅读', 'Reading'],
       };
+
+    // The list seat has only a session id. Keep a short-lived, in-memory bit,
+    // never titles, paths, prompts or branch contents. No per-row requests.
+    const pendingRows = new Map(), rowUpdates = new Set();
+    function indicate(id, pending) {
+      const before=pendingRows.has(id);
+      if (!pending) pendingRows.delete(id);
+      else {
+        if (!before && pendingRows.size>=64) pendingRows.delete(pendingRows.keys().next().value);
+        pendingRows.set(id,Date.now()+90000);
+      }
+      if (before!==pending || pending) for (const update of rowUpdates) update();
+    }
+    function SessionMark({sessionId}) {
+      const [,refresh]=React.useState(0);
+      React.useEffect(()=>{
+        const update=()=>refresh(n=>n+1);
+        rowUpdates.add(update);
+        return ()=>rowUpdates.delete(update);
+      },[sessionId]);
+      const end=pendingRows.get(sessionId);
+      React.useEffect(()=>{
+        if(!end) return;
+        const timer=setTimeout(()=>{
+          if (pendingRows.get(sessionId)===end) indicate(sessionId,false);
+        },Math.max(0,end-Date.now()));
+        return ()=>clearTimeout(timer);
+      },[sessionId,end]);
+      if(!end || end<=Date.now()) return null;
+      const label=tr('有待继续的任务','Pending handoff');
+      return h('span',{title:label,'aria-label':label,role:'img',style:{color:'var(--dsw-alias-state-business-primary,#477ae8)'}},'↳');
+    }
+    function useReturn(sessionId,cwd,enabled) {
+      const [saved,keep]=React.useState(null);
+      React.useEffect(()=>{
+        keep(null);
+        if(!enabled || !sessionId || !cwd) return;
+        const controller=new AbortController();
+        const drop=()=>{controller.abort();keep(null);};
+        fetch('/api/speculative/canvas?sessionId='+encodeURIComponent(sessionId),{credentials:'same-origin',signal:controller.signal})
+          .then(r=>r.ok?r.json():null).then(data=>{
+            if(!controller.signal.aborted && data?.sessionId===sessionId && data.longMemory?.mode==='on')
+              keep({sessionId,cwd,m:data.longMemory});
+          }).catch(()=>{});
+        const timer=setTimeout(drop,60000);
+        controls.add(drop);
+        return ()=>{controller.abort();clearTimeout(timer);controls.delete(drop);};
+      },[sessionId,cwd,enabled]);
+      return enabled && saved?.sessionId===sessionId && saved.cwd===cwd ? saved.m : null;
+    }
+    function returnPlan(m) {
+      if (!m || m.mode!=='on') return;
+      if(m.review && /^\d+\.\d+\.\d+$/.test(m.review.version)){
+        const {version,branch,jobs}=m.review;
+        return {title:tr('上次验收 · 发布前需复核','Past checks · recheck before release'),revision:m.revision,
+          items:[branch,'CI ×'+jobs,'v'+version],
+          insert:tr('先复核 v'+version+' 的分支差异、CI 和发布门禁，确认后再合并、打标签并发布。',
+            'Recheck the v'+version+' diff, CI and release gate before requesting approval to merge, tag and publish.')};
+      }
+      const task=m.open?.find(t=>t.task!==m.avoid);
+      const next=task?.task || m.profile?.weekly?.find(t=>t.task!==m.avoid)?.task;
+      const routine=m.profile?.routines?.find(t=>t.from!==m.avoid&&t.to!==m.avoid);
+      const links=m.graph?.links?.length;
+      const edges=m.graph?.edges?.length;
+      if (!next && !routine && !links && !edges) return;
+      const label=k=>memoryLabels[k]?tr(...memoryLabels[k]):tr('未完成任务','open work');
+      const message=next && [task?.version,label(next)].filter(Boolean).join(' ');
+      return {revision:m.revision, insert:message && tr('继续'+message+'，先核对当前进度和未完成项。',
+          'Continue '+message+'. Check progress and outstanding work first.'),
+        title:task?tr('待继续','Resume'):tr('工作区习惯','Workspace pattern'),
+        items:[message,routine && (label(routine.from)+' → '+label(routine.to)+' ×'+routine.count),
+          edges && tr('已知文件关系 '+edges,edges+' file links'),
+          links && tr('关联工作区 '+links,links+' linked workspaces')].filter(Boolean)};
+    }
+
+    function WorkspaceMemoryPanel({ data: m, busy, send, insert }) {
+      const [pending, confirm] = React.useState(null);
+      const active = m.mode === 'on', paused = m.mode === 'paused';
+      const labels = memoryLabels;
       const label = task => tr(...labels[task]);
       const title = item => [item.version, label(item.task)].filter(Boolean).join(' ');
       const button = (text, onClick, props) => h('button', { type: 'button', disabled: busy, onClick, ...props }, text);
@@ -2245,6 +2520,18 @@ window.__ModuleLoader__.load({
       const prefix = text.slice(0, pos), suffix = text.slice(pos);
       if (!prefix.trim() || (suffix && !/^[，。！？；,;.!?\s]/u.test(suffix)) || privateText(text) ||
           /[\r\n\x60]|(?:^|\s)[@#]|不要|不必|取消|禁止|do not\b/i.test(text)) return null;
+      const project = /^(?:请)?(?:帮我)?分析(?:一下)?这个项目(的)?(架构|性能|安全|测试)?$/.exec(prefix);
+      if (project && !suffix) {
+        const direction = project[2];
+        const insert = ({
+          性能: '瓶颈，按影响排序并给出可复现的验证步骤。',
+          架构: '、模块依赖和潜在风险。',
+          安全: '边界，列出需要人工复核的权限。',
+          测试: '覆盖范围，找出遗漏的回归场景。',
+        })[direction] || (project[1] ? '' : '的') + '架构、潜在风险和优化空间';
+        return { kind: 'completion', label: insert, insert, local: true, project: true,
+          alternative: !direction && (project[1] ? '' : '的') + '性能瓶颈和验证方法' };
+      }
       const scope = answerScope(exchange);
       const coding = scope?.coding;
       const options = [
@@ -2267,6 +2554,25 @@ window.__ModuleLoader__.load({
     }
 
     const motionCSS = [
+      `
+      @media(prefers-reduced-motion:no-preference){
+        @keyframes ds-branch{0%{opacity:0;transform:translateY(-4px)}12%,76%{opacity:.85;transform:none}100%{opacity:0}}
+        @keyframes ds-ink{from{clip-path:inset(0 calc(100% - var(--caret,0px)) 85% 0)}to{clip-path:inset(0)}}
+        @keyframes ds-halo{50%{box-shadow:0 0 0 6px #528dff20,0 0 12px var(--accent)}}
+        @keyframes ds-orbit{from{offset-distance:0%}to{offset-distance:100%}}
+        @keyframes ds-set{from{background-color:#528dff20}to{background-color:transparent}}
+        .dsh-motion:not(.searching) .forecast:not(.middle){animation:ds-ink .18s cubic-bezier(.2,.75,.3,1) both}
+        .dsh-motion.searching .forecast .pulse{animation:ds-halo .16s ease both}
+        [data-composer-card]:has(.dsh-motion.preparing:not([hidden]))::after{
+          content:"";position:absolute;pointer-events:none;inset:0 auto auto 0;width:56px;height:2px;border-radius:1px;
+          background:linear-gradient(90deg,transparent,var(--dsw-alias-state-business-primary,#447fff));
+          offset-path:inset(1px round 18px);animation:ds-orbit 1.65s linear infinite}
+        [data-composer-input]:has(~ .dsh-motion.placed:not([hidden])){animation:ds-set .12s ease-out}
+        .dsh-motion .other-path:not([hidden]){display:block;text-indent:0;color:var(--soft);font-size:.9em;animation:ds-branch 2.4s both}
+      }
+      @media(prefers-reduced-motion:reduce){.dsh-motion .other-path{display:none}}
+      .dsh-motion:not(.preparing) .track{display:none}
+      `,
       '.dsh-motion{--accent:var(--dsw-alias-state-business-primary,light-dark(#255fdd,#8cb0ff));--soft:var(--dsw-alias-label-secondary,light-dark(#57657d,#a8b4c8));color:var(--accent);pointer-events:none;user-select:none}',
       '[data-composer-card]:has(.dsh-motion:not([hidden])){outline:1px solid color-mix(in srgb,var(--dsw-alias-state-business-primary,#467cf5) 35%,transparent);outline-offset:1px}',
       '[data-composer-placeholder]:has(~ .dsh-motion){visibility:hidden}',
@@ -2280,7 +2586,7 @@ window.__ModuleLoader__.load({
       '.dsh-motion .status:before{content:"";width:16px;height:16px;flex:none;background:currentColor;clip-path:polygon(0 49%,25% 49%,40% 4%,63% 80%,75% 45%,100% 45%,100% 54%,81% 54%,62% 100%,40% 30%,32% 58%,0 58%);animation:dsh-rise .22s ease-out}',
       '.dsh-motion.placed .status:before{clip-path:polygon(6% 53%,14% 45%,39% 69%,86% 19%,94% 27%,39% 85%)}',
       '.dsh-motion .status span{overflow:hidden;text-overflow:ellipsis}',
-      '.dsh-motion.searching{animation:dsh-delay .08s step-end both}',
+      '.dsh-motion.searching{animation:none}.dsh-motion.searching .status{animation:dsh-delay .1s step-end both}',
       '.dsh-motion.searching .status{position:absolute;right:10px;top:-3px;padding:0 3px;font-size:11px;line-height:14px;background:var(--dsw-alias-bg-layer-1,Canvas);border-radius:4px}',
       '.dsh-motion.searching .status:before{display:none}',
       '.dsh-motion button{all:unset;margin-inline-start:auto;pointer-events:auto;cursor:pointer;padding:1px 7px;border-radius:6px;background:color-mix(in srgb,currentColor 7%,transparent);white-space:nowrap}',
@@ -2343,11 +2649,16 @@ window.__ModuleLoader__.load({
       };
       const { phrase, pos, text, pending, message, partial } = view;
       if (view.searching) layer.classList.add('searching');
+      if (view.preparing) layer.classList.add('preparing');
       if (view.placed) layer.classList.add('placed');
       const middle = pos < text.length;
       append('div', pending ? 'track pending' : 'track');
       const ghost = append('div', 'forecast' + (middle ? ' middle' : ''), phrase);
       ghost.setAttribute('aria-hidden', 'true');
+      if (view.alternative && phrase && !middle) {
+        const alt = append('span', 'other-path', '↳ ' + view.alternative, ghost);
+        alt.addEventListener('animationend', () => { alt.hidden = true; if (alive) layout(); }, {once:true});
+      }
       if (!phrase && pending) append('i', 'pulse', '', ghost);
       const space = append('div', 'space');
       const status = append('div', 'status');
@@ -2403,7 +2714,7 @@ window.__ModuleLoader__.load({
           left: left + 'px', top: row + 'px', width: width + 'px',
           textIndent: (middle || row !== y ? 0 : x) + 'px',
         });
-        if (middle) ghost.style.setProperty?.('--caret', x+'px');
+        ghost.style.setProperty?.('--caret', (middle || row !== y ? 0 : x)+'px');
         space.style.height = Math.max(0, Math.ceil(row + ghost.offsetHeight - node.offsetHeight + 3)) + 'px';
       };
       try {
@@ -2417,7 +2728,22 @@ window.__ModuleLoader__.load({
         }
         observer = new ResizeObserver(layout);
         observer.observe(node);
-        for (const event of ['blur', 'compositionstart', 'beforeinput']) listen(node, event, cancel);
+        for (const event of ['blur', 'compositionstart']) listen(node, event, cancel);
+        listen(node, 'beforeinput', e => {
+          // A noninteractive ink trail has no text and cannot be accepted.
+          if (!e.isComposing && !checking && phrase && visible() && e.inputType === 'insertText' &&
+              e.data && !phrase.startsWith(e.data) && !doc.defaultView.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+            const ink = doc.createElement('i');
+            Object.assign(ink.style, {position:'absolute',pointerEvents:'none',top:ghost.style.top,
+              left:'calc('+ghost.style.left+' + '+(ghost.style.textIndent || '0px')+')',height:ghost.style.lineHeight,
+              width:'min(30%, 8em)',background:'linear-gradient(90deg,#528dff32,transparent)',transformOrigin:'left'});
+            host.appendChild(ink);
+            const fade = ink.animate?.([{opacity:1},{opacity:0,transform:'scaleX(.12)'}],{duration:120});
+            if (fade) fade.onfinish = fade.oncancel = () => ink.remove();
+            else ink.remove();
+          }
+          cancel();
+        });
         listen(node, 'keydown', e => {
           if (e.isComposing || e.keyCode === 229 || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
           if (e.key === 'Escape') {
@@ -2454,7 +2780,7 @@ window.__ModuleLoader__.load({
       React.useLayoutEffect(() => mountMotion(node, {
         ...view, valid: () => live.current.valid(), accept: (...args) => live.current.accept(...args),
         dismiss: silent => live.current.dismiss(silent),
-      }), [node, view.identity, view.pos, view.phrase, view.message]);
+      }), [node, view.identity, view.pos, view.phrase, view.message, view.alternative, view.preparing]);
       return h(React.Fragment, null, h('style', null, motionCSS), children);
     }
 
@@ -2623,6 +2949,108 @@ window.__ModuleLoader__.load({
       return rows;
     }
     // A fork describes a proposed parallel plan. Only a real receipt closes a solid line.
+
+    const flowCSS = sceneCSS + `
+      .ds-flow{display:flex;gap:8px;align-items:center;flex-wrap:wrap;min-width:0;margin-block:4px}
+      .ds-flow .ds-source,.ds-flow .ds-node{display:inline-flex;align-items:center;gap:4px;padding:1px 6px;border-inline-start:2px solid var(--beam);background:color-mix(in srgb,var(--beam) 6%,transparent)}
+      .ds-flow [data-run=running]::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--beam)}
+      .ds-flow :is([data-run=failed],[data-run=stopped],[data-run=unknown]){border-color:#bd8b32;background:#d1942515}
+      .ds-flow .ds-node[data-run=done]{background:transparent;border:0}
+      .ds-flow .ds-group{display:grid;gap:3px}
+      .ds-flow svg{color:var(--beam);flex:none}
+      .ds-flow[data-mode=plan] .ds-source{border-inline-start-style:dashed}
+      .ds-flow .ds-used{position:relative;height:4px;flex:1;min-width:40px;max-width:108px;border-radius:4px;overflow:hidden;background:var(--edge)}
+      .ds-flow .ds-used i{display:block;height:100%;background:var(--beam)}
+      .ds-flow strong{font-weight:500}
+      .ds-flow .ds-retry{border-bottom:1px dashed var(--beam)}
+      .ds-flow .ds-loss{border-bottom:1px dotted #bd8b32}
+      @media(prefers-reduced-motion:no-preference){
+        @keyframes ds-collapse{from{opacity:.4;transform:scaleX(1.12)}}
+        @keyframes ds-seek{from{letter-spacing:.18em;opacity:.3}}
+        @keyframes ds-flash{from{background:color-mix(in srgb,var(--beam) 18%,transparent)}}
+        @keyframes ds-work-pulse{50%{box-shadow:0 0 0 4px color-mix(in srgb,var(--beam) 20%,transparent)}}
+        .ds-flow [data-run=running]::before{animation:ds-work-pulse 1.4s ease-in-out infinite}
+        .ds-flow .ds-node[data-run=done],.ds-flow .ds-loss,.ds-flow .ds-fold{animation:ds-collapse .28s}
+        .ds-flow .ds-used i{transition:width .25s}
+        .ds-flow .ds-retry{animation:ds-open .26s}
+        .ds-flow[data-event^=unique] strong{animation:ds-seek .28s}
+        .ds-flow[data-mode=used] strong{animation:ds-flash .18s}
+        .dsh-live-plan[data-stage=ready] code{animation:ds-converge .23s both}
+        .dsh-live-plan[data-stage=preparing] code{animation:ds-seek .21s}
+      }
+    `;
+
+    function junction(n,merge=true) {
+      const height=18*Math.min(5,n);
+      return h('svg',{viewBox:'0 0 26 '+height,width:26,height,fill:'none','aria-hidden':true,
+        style:{transform:merge?undefined:'scaleX(-1)'}},...Array.from({length:Math.min(n,5)},(_,i)=>
+        h('path',{key:i,stroke:'currentColor',strokeWidth:1.3,pathLength:1,
+          d:'M0 '+(9+i*18)+' C14 '+(9+i*18)+' 12 '+height/2+' 26 '+height/2})));
+    }
+    function contextFlow(v,draft) {
+      const p=v.plan, fields=v.brief?.fields || [];
+      const labels={task:'目标',day:'日期',skills:'技能',possibleTools:'工具',priorActions:'历史步骤',handoff:'任务接力',
+        verify:'验证',prior:'上轮材料',nextTask:'下一步',resume:'未完任务',recommended:'推荐能力',checks:'检查项',project:'项目',
+        previousSteps:'已知步骤',coverageToReview:'相关测试',pastPattern:'习惯',stages:'阶段',proposedRoles:'分工',workflow:'工作流'};
+      const input=fields.length?fields:(p?.context||[]);
+      const sources=[...new Set(input)].slice(0,5);
+      const shared=draft?.evidence?.reduce((n,e)=>Math.max(n,e.owners||0),0)||0;
+      if(!sources.length && !shared && !v.pruned && !v.pressure?.capacity) return null;
+      const cap=v.pressure;
+      return h('div',{className:'ds-flow','data-mode':fields.length?'used':'plan'},
+        sources.length>0 && h('div',{className:'ds-group'},...sources.map((s,i)=>h('span',{key:s,className:'ds-source',
+          style:{animationDelay:i*36+'ms'}},labels[s]?tr(labels[s],s):stageName(s)))),
+        !!sources.length && junction(sources.length),
+        h('strong',null,fields.length?tr('已附加摘要','Brief attached'):tr('候选材料','Candidates')),
+        shared>1 && h('span',{className:'ds-fold'},tr('一份材料供 '+shared+' 个方向使用','One source for '+shared+' intents')),
+        (v.brief?.compact||!!v.pruned) && h('span',{className:'ds-fold'},v.pruned?tr('已裁剪 '+v.pruned+' 项','Pruned '+v.pruned):tr('紧凑摘要','Compact brief')),
+        !!cap?.capacity && h(React.Fragment,null,h('span',{className:'ds-used'},h('i',{style:{width:Math.min(100,100*cap.used/cap.capacity)+'%'}})),
+          h('small',null,cap.used.toLocaleString(),' / ',cap.capacity.toLocaleString(),' tokens')));
+    }
+    function activeFlow(v) {
+      const workers=v.workers;
+      if(workers?.length){
+        const end=workers.every(x=>x==='done');
+        const states={running:tr('执行中','Running'),done:tr('已结束','Finished'),failed:tr('失败 · 待检查','Failed · review'),
+          stopped:tr('中断','Stopped'),unknown:tr('结果未知','Unverified')};
+        return h('div',{className:'ds-flow','data-event':'workers'},h('small',null,tr('子任务','Workers')),
+          junction(workers.length,false), h('div',{className:'ds-group'},
+            ...workers.map((x,i)=>h('span',{key:i,className:'ds-node','data-run':x},i+1,' ',states[x]))),
+          end && junction(workers.length),end&&h('strong',null,tr('结果待复核','Review results')));
+      }
+      const m=v.marks.at(-1)?.event;
+      const previous=v.recent.at(-1);
+      const failed=previous?.ok===false;
+      const alternatives=v.plan?.alternatives;
+      if(failed && alternatives?.length) return h('div',{className:'ds-flow'},h('span',{className:'ds-loss'},previous.name),
+        junction(1),h('span',{className:'ds-retry'},tr('可改用 ','Candidate '),alternatives.join(' · ')));
+      const events={
+        'impact-plan':['改动','相关测试候选','Changes','Test candidates'],
+        'impact-ready':['改动','测试文件已预读','Changes','Test files prepared'],
+        'impact-lost':['改动','旧材料已撤回','Changes','Evidence expired'],
+        shared:['预读 + 正式请求','共享读取','Preparation + request','Shared read'],
+        unique:['搜索','唯一候选','Search','Unique candidate'],
+        'unique-ready':['唯一候选','已预读','Unique candidate','Prepared'],
+        'unique-miss':['候选','未就绪','Candidate','Unavailable'],
+        'search-hit':['搜索','已核验复用','Search','Verified reuse']};
+      const pair=events[m];
+      if(!pair) {
+        const p=v.plan;
+        if (!v.running || p?.team?.parallel?.length || m) return null;
+        const routine=p?.routine;
+        const available=routine?.tools?.filter(x=>typeof x==='string').slice(0,5);
+        const steps=available?.length && routine.observations>1;
+        const items=steps?available:p?.plugin?.checks?.map(stageName) || p?.skills;
+        if(!items?.length) return null;
+        const title=steps?tr('重复流程预演','Repeat preview'):p.plugin?tr('插件待核对','Check plugin'):tr('相关技能','Matching skills');
+        return h('div',{className:'ds-flow','data-mode':'plan'},h('small',null,title),
+          ...items.slice(0,5).map((name,i)=>h('span',{key:i,className:'ds-source',style:{animationDelay:i*45+'ms'}},name)),
+          steps && h('small',null,tr('尚未触发','Not scheduled')));
+      }
+      return h('div',{className:'ds-flow','data-event':m,'data-mode':m.endsWith('hit')?'used':'plan',key:m},
+        h('small',null,tr(pair[0],pair[2])),junction(m==='shared'?2:1),h('strong',{className:m.endsWith('lost')?'ds-loss':''},tr(pair[1],pair[3])));
+    }
+
     function routePreview(v, lead) {
       const p = v.plan, t = p?.team;
       const roles = lead.tone !== 'lost' ? t?.parallel?.map(stageName) ?? [] : [];
@@ -2658,6 +3086,7 @@ window.__ModuleLoader__.load({
       const view = draft?.visual;
       if (!view || view.turn !== turn || !Array.isArray(view.marks) || !Array.isArray(view.recent) || !Array.isArray(view.budget?.limits)) return null;
       const rows = traceRows(view, draft);
+      if (view.workers?.length) rows.push({id:28,label:tr('子任务','Workers'),tone:'ready',text:tr('子任务 ','Workers ')+view.workers.length});
       const recent = rows.filter(r => [9,10,11,12,13,14,15,16,30,31,59].includes(r.id));
       const lead = recent.at(-1) || rows.find(r=>[23,26,28,29,49,57].includes(r.id)) ||
         rows.find(r=>r.id===18 && view.pressure?.mode!=='normal') || rows.find(r=>r.id===51);
@@ -2667,13 +3096,13 @@ window.__ModuleLoader__.load({
       const label = lead.id === 18 ? lead.label+' · '+lead.text : lead.id === 28 ? tr('团队分工草案','Team proposal') :
         lead.text || lead.label;
       return h('section',{className:'dsh-continue dsh-trace'},
-        h('style',null,traceCSS),
-        routePreview(view, lead),
+        h('style',null,traceCSS+flowCSS),
+        activeFlow(view) || routePreview(view, lead),
         h('details',null,h('summary',{title:tr('本轮预测与实际结果','Turn predictions and results')},
           h('span',{className:'rail','aria-hidden':true},...rail.map((r,i)=>h('i',{key:i+r.text,'data-tone':r.tone}))),
           h('strong',{key:label,'data-tone':lead.tone},label),
           h('small',null,tr('本轮记录','Turn details'))),
-        h('div',{className:'trail'},
+        h('div',{className:'trail'},contextFlow(view,draft),
           ...rows.map((r,i)=>h('div',{className:'entry',key:r.id+'-'+i,'data-fx':r.id,'data-tone':r.tone},
             h('small',null,r.label),h('div',null,r.text && h('b',null,r.text),r.extra))),
           h('div',{className:'scope','data-fx':24}, h('small',null,
@@ -2755,6 +3184,9 @@ window.__ModuleLoader__.load({
       const chat = props.useChat?.(s => optedIn ? s : null);
       const exchange = latestExchange(chat, sessionId, cwd);
       const turnKey = exchange?.key;
+      const startup=useReturn(sessionId,cwd,!!surface && enabled && !text && (!exchange || exchange.phase==='skip') &&
+        stats?.dashboardSettings?.localLearning===true && !session?.running);
+      const comeback=returnPlan(startup);
       const feedback = exchange?.phase === 'complete' && /访谈|用户反馈|customer feedback|user feedback|interview/i.test(exchange.request);
       const editor = React.useRef(null);
       editor.current = { canvasIdle: safeEditor && !session?.running && !text, idle: enabled && !text, rev: revision, cwd, turn: turnKey, actions: inputActions, composing: composingNow, feedback: feedback ? exchange.answer : null,
@@ -2824,6 +3256,19 @@ window.__ModuleLoader__.load({
       // Prepare once per completed answer before confirmation, even when
       // the optional turn tail has not mounted yet.
       const prepared = React.useRef(null);
+      // Retain a count only for the draft that was actually confirmed. The
+      // host can clear its editor several frames before the turn is mounted.
+      const transfer = React.useRef(null);
+      React.useEffect(()=>{
+        if(!available || !surface || (text && (privateText(text)||transfer.current?.revision!==revision))) transfer.current=null;
+        if(surface && available && text && data?.draftPreview?.state==='ready' && data.draftPreview.files?.length){
+          transfer.current={sessionId,cwd,revision,text:text.trim(),n:data.draftPreview.files.length,until:Date.now()+6000};
+        }
+        if(!text && turnKey && transfer.current && exchange?.request){
+          if(transfer.current.text!==exchange.request || transfer.current.until<Date.now()) transfer.current=null;
+          else transfer.current.key=turnKey;
+        }
+      },[sessionId,cwd,available,revision,text,turnKey,data,exchange?.request,!!surface]);
       if (!address || retired.has(turnKey)) prepared.current = null;
       else if (prepared.current?.address !== address || prepared.current.answer !== exchange.answer ||
           prepared.current.request !== exchange.request) {
@@ -2854,7 +3299,7 @@ window.__ModuleLoader__.load({
         const completion = continuation ? { kind: 'completion', label: carry.rest, insert: carry.rest,
           local: true, until: carry.until } : localCompletion(text, caret.start, exchange);
         if (caret.start < text.length || (!choice?.guidance && !choice?.impact && !choice?.id &&
-            (continuation || !choice?.insert || choice.kind === 'refine'))) {
+            (completion?.project || continuation || !choice?.insert || choice.kind === 'refine'))) {
           choice = completion ? { ...completion, state: choice?.state } : caret.start < text.length ? null : choice;
         }
       }
@@ -2899,6 +3344,14 @@ window.__ModuleLoader__.load({
         } else choice = null;
         if (choice?.until && choice.until <= Date.now()) choice = null;
       }
+      if(comeback?.insert && !choice?.directed && !data?.director?.manual && !data?.director?.quiet && !data?.director?.canvasOnly)
+        choice={kind:'resume',label:comeback.revision,insert:comeback.insert,local:true};
+      const proactive = surface && available && !text && !retired.has(turnKey) && !data?.director?.manual &&
+        !data?.director?.quiet && !data?.director?.canvasOnly;
+      const shape = proactive && exchange?.answer && liveShape(exchange);
+      if (shape?.reply && (streaming || (enabled && exchange.phase==='complete' && Date.now() < exchange.end+90000)) &&
+          !choice?.directed && !['workspace','lab','handoff','prepared'].includes(choice?.kind))
+        choice = {kind:'reply',label:shape.reply,insert:shape.reply,local:true,until:streaming?undefined:exchange.end+90000};
       const dialogue = data?.draftPreview?.dialogue;
       if (available && settled && dialogue && dialogue.mode === dialogueMode && exchange?.turn === dialogue.turn &&
           !data.director?.manual && !data.director?.quiet && !data.director?.canvasOnly && exchange.answer &&
@@ -2906,7 +3359,7 @@ window.__ModuleLoader__.load({
           dialogue.branches?.length && ((text && dialogue.token && dialogue.draftRevision === revision && dialogue.expiresAt > Date.now()) ||
             (!text && streaming && dialogue.branches[0]?.source === 'answer' && !retired.has(turnKey)))) {
         const rows = dialogueOptions(exchange.answer);
-        if (dialogue.selected.every(n => rows[n - 1]) && !choice?.impact && choice?.kind !== 'prepared') {
+        if (dialogue.selected.every(n => rows[n - 1]) && !choice?.impact && !['prepared','reply'].includes(choice?.kind)) {
           choice = { kind: 'dialogue', label: JSON.stringify([dialogue.token, dialogue.direction, dialogue.branches, rows]),
             rows, until: dialogue.expiresAt };
         }
@@ -2925,6 +3378,13 @@ window.__ModuleLoader__.load({
         (choice?.id && choice.id === hidden.id) || (hidden.until > Date.now() && choice?.kind === hidden.kind));
       const hint = ignored || (surface && (suppressed === basis || privateText(text) ||
         choice?.insert && privateText(choice.insert))) ? null : choice;
+      const pendingRelay=!!(available && !ignored && suppressed!==basis && !text && (hint?.packet || hint?.kind==='resume' || data?.draftPreview?.visual?.receipt?.status==='pending'));
+      React.useEffect(()=>{
+        if (!surface) return;
+        if (!optedIn) {
+          for(const id of pendingRows.keys()) indicate(id,false);
+        } else indicate(sessionId,pendingRelay);
+      },[sessionId,pendingRelay,optedIn,cwd,!!surface]);
       const checklist = inline && !text && hint?.kind === 'next' && exchange.answer.length < 3000
         ? answerItems(exchange.answer) : [];
       const span = hint?.insert && (caret || ((!surface || checklist.length) && capture(inputActions, text, revision)));
@@ -2959,6 +3419,19 @@ window.__ModuleLoader__.load({
         }
       }, [visible, key]);
       const suggestion = present();
+      const moved=transfer.current;
+      if(proactive && waiting && moved && moved.sessionId===sessionId && moved.cwd===cwd &&
+          moved.text===exchange.request && moved.until>Date.now() && (!moved.key || moved.key===turnKey) && !trace?.props?.draft?.visual?.marks?.length)
+        return h(React.Fragment,null,h('style',null,flowCSS),h('div',{className:'ds-flow'},
+          h('small',null,tr('已发送','Sent')),junction(moved.n),
+          h('span',{className:'ds-source'},tr(moved.n+' 份预读待核验',moved.n+' prepared · recheck pending'))),suggestion);
+      if(comeback && suppressed!==basis && !ignored && !data?.director?.manual && !data?.director?.quiet && !data?.director?.canvasOnly)
+        return h(React.Fragment,null,h('style',null,flowCSS),h('div',{className:'ds-flow ds-resume'},
+          h('small',null,comeback.title),...comeback.items.map(item=>h('span',{key:item,className:'ds-source'},item))),suggestion);
+      const preview = shape && !ignored && (streaming || shape.kind==='diff') && suppressed !== basis &&
+        h(StreamView,{shape});
+      if (inline && preview) content = h(React.Fragment,null,h('style',null,sceneCSS),preview,content);
+      if (!inline && preview) return h(React.Fragment,null,h('style',null,sceneCSS),preview,trace,suggestion);
       return trace && !inline ? h(React.Fragment, null, trace, suggestion) : suggestion;
 
       function present() {
@@ -2967,7 +3440,7 @@ window.__ModuleLoader__.load({
             motionSpan(surface, inputActions, text, revision)?.start === caret.start;
           const plan = justAccepted && !accepted.partial ? accepted.plan : hint && motionPlan(hint, data, text, exchange);
           if (inline && hint?.kind !== 'dialogue') content = plan;
-          return h(Motion, { node: surface.node, view: { identity: key, phrase, pos: caret.start, text, partial, searching, placed: justAccepted,
+          return h(Motion, { node: surface.node, view: { identity: key, phrase, alternative: hint?.alternative, preparing: hint?.state === 'preparing' && data?.draftPreview?.state === 'preparing', pos: caret.start, text, partial, searching, placed: justAccepted,
             message, pending, accept, valid, dismiss: silent => { resume.current = null; suppress(basis); if (!silent) dismiss?.(); } } },
             !inline && plan);
         };
@@ -3153,6 +3626,17 @@ window.__ModuleLoader__.load({
               !composingNow.current && stillValid() && !(hint.until && hint.until <= Date.now());
           };
           if (!valid()) return;
+          if (hint.kind==='resume') {
+            try {
+              const res=await fetch('/api/speculative/canvas?sessionId='+encodeURIComponent(sessionId),{credentials:'same-origin'});
+              const data=res.ok && await res.json();
+              const fresh=returnPlan(data.longMemory);
+              if (!valid() || data.sessionId!==sessionId || fresh?.revision!==hint.label || fresh.insert!==phrase) {
+                if(valid()) hide();
+                return;
+              }
+            } catch { return; }
+          }
           if ((hint.packet || hint.impact || hint.id || hint.kind === 'followup') && data?.director?.revision) {
             // A separate tab can cancel or reprioritize a branch while the
             // composer still holds its previous recommendation.
@@ -3230,7 +3714,7 @@ window.__ModuleLoader__.load({
               return true;
             } catch { return false; }
           };
-          content = h(Workspace, { key: turnKey, spec: hint.workspace, insert, dismiss });
+          content = h(Workspace, { key: turnKey, spec: hint.workspace, automatic: !!surface && !hint.workspace.fallback, insert, dismiss });
           return null;
         }
         if (inline && hint.kind === 'lab') {
@@ -3906,6 +4390,10 @@ window.__ModuleLoader__.load({
         ctx.slots.inject('conversation.chat.selection-actions', () =>
           ctx.slots.register({ name: 'conversation.chat.selection-actions', id: 'dsh-speculative-example', order: 80 }, ExplainSelection));
       } catch { /* Quote is optional. Keep the composer and dashboard available. */ }
+      try {
+        ctx.slots.inject('sidebar.session.row.trailing',()=>ctx.slots.register({
+          name:'sidebar.session.row.trailing',id:'dsh-speculative-resume',order:85},SessionMark));
+      } catch { /* Workspace list is optional. */ }
       ctx.slots.inject('plugins.tab', () =>
         ctx.slots.register(
           {

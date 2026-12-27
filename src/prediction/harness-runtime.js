@@ -73,7 +73,54 @@ export function createHarnessPrediction({ config, learning, getAgent, cwdOf, too
     cancel(sessions.get(id));
     sessions.delete(id);
   }
+
+  // Derive a review suggestion only from complete foreground observations.
+  // It can never assert that the current checkout still passes a release gate.
+  const releases = new Map();
+  function observeRelease(state, name, value, changed) {
+    const scope=state.scope;
+    if (!scope) return;
+    if (changed || /^(bash|pwsh|terminal)$/.test(name)) { releases.delete(scope); return; }
+    if (!config.proactiveHints || !config.sharedHistory || !canRemember() || dialogueMode()==='private' ||
+        !state.visualAllowed || state.features.blocked || name!=='read' || typeof value?.path!=='string' ||
+        !path.isAbsolute(value.path) || !state.boundCwd) return;
+    const file=path.relative(state.boundCwd,value.path).split(path.sep).join('/');
+    const key=({'package.json':'version','research/ci-evidence.json':'ci','research/release-evidence.json':'gate'})[file];
+    if(typeof key!=='string') return;
+    const cached = releases.get(scope);
+    const row = cached && Date.now() - cached.since < 300000 ? cached : {};
+    delete row[key];
+    if(value.truncated || value.offset!==1 || !Array.isArray(value.lines) || value.totalLines!==value.lines.length ||
+        value.totalLines>512 || !value.lines.every((line,i)=>line?.number===i+1 && typeof line.text==='string' && line.text.length<=1024)) return;
+    let data;
+    try { data=JSON.parse(value.lines.map(line=>line.text).join('\n')); } catch { return; }
+    const version=v=>typeof v==='string' && /^\d{1,4}\.\d{1,4}\.\d{1,4}$/.test(v);
+    if(key==='version' && version(data?.version)) row.version=data.version;
+    if(key==='ci' && data?.conclusion==='success' && /^[a-f0-9]{40}$/.test(data.headSha) &&
+        typeof data.branch==='string' && /^(?:acceptance|qa)\/v\d+\.\d+\.\d+(?:-[\w-]+)?$/.test(data.branch) &&
+        Array.isArray(data.jobs) && data.jobs.length && data.jobs.length<=16 && data.jobs.every(j=>j?.conclusion==='success'))
+      row.ci={branch:data.branch,sha:data.headSha,count:data.jobs.length};
+    if(key==='gate' && version(data?.packageVersion) && data.ready===true && data.decision==='GO' &&
+        Array.isArray(data.checks) && data.checks.length && data.checks.every(c=>c?.ok===true)) {
+      const check=data.checks.find(c=>c.id==='tested-candidate');
+      const sha=typeof check?.detail==='string' && /^ci=([a-f0-9]{40}) product=\1$/.exec(check.detail);
+      if(sha) row.gate={version:data.packageVersion,sha:sha[1]};
+    }
+    if (!row[key]) return;
+    row.since ||= Date.now();
+    if (!releases.has(scope) && releases.size>=32) releases.delete(releases.keys().next().value);
+    releases.set(scope,row);
+  }
+  function releaseReview(scope) {
+    const row=releases.get(scope);
+    if(!row || Date.now()-row.since>300000){releases.delete(scope);return;}
+    if(row.version && row.ci && row.gate?.version===row.version && row.gate.sha===row.ci.sha &&
+        row.ci.branch.split('/v')[1].split('-')[0]===row.version)
+      return {version:row.version,branch:row.ci.branch,jobs:row.ci.count};
+  }
+
   function clearAll() {
+    releases.clear();
     if (!closed) memory.invalidate();
     impact?.clearAll();
     for (const id of sessions.keys()) clear(id);
@@ -120,6 +167,7 @@ export function createHarnessPrediction({ config, learning, getAgent, cwdOf, too
     } catch { return 'unavailable'; }
   }
   function revokeHistory() {
+    releases.clear();
     for (const state of sessions.values()) {
       state.search?.abort();
       clearTimeout(state.recall?.expiry);
@@ -419,6 +467,7 @@ export function createHarnessPrediction({ config, learning, getAgent, cwdOf, too
       };
       if (command) {
         const result = await memory.control(scope, command, live, recheck);
+        if(result==='ok') releases.delete(scope);
         if (result === 'ok' && ['resetProfile', 'forget', 'allow'].includes(command.action)) {
           for (const session of sessions.values()) if (session.scope === scope) {
             session.avoid = undefined;
@@ -428,7 +477,13 @@ export function createHarnessPrediction({ config, learning, getAgent, cwdOf, too
         return result;
       }
       const result = await memory.inspect(scope, live);
-      if (result && live() && await recheck()) return result;
+      if (result && live() && await recheck()) {
+        if (result.mode==='on' && config.proactiveHints && config.sharedHistory && dialogueMode()!=='private') {
+          const review=releaseReview(scope);
+          if (review) return {...result,review};
+        }
+        return result;
+      }
     };
     let expire;
     const expired = new Promise(resolve => { expire = () => resolve(undefined); });
@@ -522,6 +577,16 @@ export function createHarnessPrediction({ config, learning, getAgent, cwdOf, too
 
   // A display refresh must never search history, read a file or launch a plan.
   // Re-evaluate only the in-memory ranking, against the current tool registry.
+  function worker(phase, info, parent) {
+    const s = sessions.get(parent?.id);
+    if (!current(s) || !config.proactiveHints || s.agent?.deref() !== parent || getAgent(s.id) !== parent ||
+        !s.visualAllowed || s.features.blocked || s.outcome !== 'running' || dialogueMode() === 'private' ||
+        info?.parentSessionId !== s.id || !info.runId || typeof info.runId !== 'string' || info.runId.length > 256) return;
+    const workers = s.workers ??= new Map();
+    if (phase === 'start' && !workers.has(info.runId) && workers.size < 12) workers.set(info.runId,'running');
+    if (phase === 'end' && workers.get(info.runId) === 'running')
+      workers.set(info.runId, info.stopReason === 'completed' ? 'done' : info.stopReason === 'aborted' ? 'stopped' : 'failed');
+  }
   function visual(agent, turn) {
     return scoped(agent, s => {
       if (s.turn !== turn || !s.visualAllowed || s.agent?.deref() !== agent || dialogueMode() === 'private') return;
@@ -545,6 +610,9 @@ export function createHarnessPrediction({ config, learning, getAgent, cwdOf, too
       }
       if (!config.proactiveHints) return view;
       const q = orchestrate(p, s, learning(), available);
+      if (s.workers?.size) view.workers = Array.from(s.workers.values(), status =>
+        status === 'running' && !view.running ? 'unknown' : status);
+      if (s.brief) view.brief = { compact: s.brief.compact, fields: [...s.brief.fields] };
       view.plan = {
         phase: q.project.phase, date: q.date, unresolved: q.project.unresolved, tools: p.candidates, skills: p.skills,
         workflow: p.workflow?.steps ?? p.stages, team: p.team, routine: p.routine,
@@ -641,6 +709,7 @@ export function createHarnessPrediction({ config, learning, getAgent, cwdOf, too
     if (last?.name === name && last.ok === ok) last.count++;
     else state.steps = [...state.steps, { name, ok, count: 1 }].slice(-6);
     if (ok && state.success.length < 16 && state.success.at(-1) !== name) state.success.push(name);
+    if(ok) observeRelease(state,name,response.value,mutation);
     const signal = ok && state.scope && name === 'read' ? packageSignal(response.value, state.scope) : undefined;
     if (ok && canRemember() && state.scope) memory.observe(state, name, response.value, mutation, signal);
     if (ok && state.scope && name === 'read') {
@@ -698,9 +767,10 @@ export function createHarnessPrediction({ config, learning, getAgent, cwdOf, too
     }
   }
   function resetDialogue() {
+    releases.clear();
     invalidateHandoffs();
     for (const state of sessions.values()) {
-      state.dialogue = state.guided = state.marks = undefined;
+      state.dialogue = state.guided = state.marks = state.workers = state.brief = undefined;
       state.visualAllowed = false;
     }
   }
@@ -754,6 +824,7 @@ export function createHarnessPrediction({ config, learning, getAgent, cwdOf, too
     const message = Object.freeze({ role: 'user', id: randomUUID(), source: Object.freeze({ kind: 'speculative-context' }),
       content: Object.freeze([Object.freeze({ type: 'text', text })]) });
     state.injected = true;
+    state.brief = { compact: p.pressure?.mode === 'prepare', fields: Object.keys(JSON.parse(body)) };
     stats.contexts++;
     return { ...decision, messages: [...decision.messages, message] };
   }
@@ -775,7 +846,7 @@ export function createHarnessPrediction({ config, learning, getAgent, cwdOf, too
         getAgent(state.id) !== agent || dialogueMode() === 'private') return;
     return { handoff: handoff(state, agent), receipt: state.receipt && structuredClone(state.receipt) };
   }
-  return { api, visual, mark, observer, impact, handoffView, invalidateHandoffs, answer, edit, resetDialogue, workspaceMemory, completion, readFeedback, waitLimit, begin, finish, observe, preStep, revokeHistory, result, discardResults, clear, clearAll,
+  return { api, visual, worker, mark, observer, impact, handoffView, invalidateHandoffs, answer, edit, resetDialogue, workspaceMemory, completion, readFeedback, waitLimit, begin, finish, observe, preStep, revokeHistory, result, discardResults, clear, clearAll,
     hit(name) { if (name === source) stats.reused++; },
     clearPreferences: () => library.clear(),
     clearWorkspaceMemory: () => memory.clear(),

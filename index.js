@@ -443,6 +443,13 @@ export function apply(ctx, rawConfig) {
       future.finish(session?.id, event.data?.turn, event.data?.reason?.kind);
     }
   });
+  // Observe the host's lifecycle, including failures that never produced
+  // a tool result. No child content or provider identifiers leave the runtime.
+  for (const phase of ['start', 'end']) {
+    ctx.on('subagent/' + phase, (info, parent) => {
+      try { harnessPrediction.worker(phase, info, parent); } catch { /* Optional observer. */ }
+    });
+  }
   ctx.on('agent/status', (payload) => interactionLifecycle.onAgentStatus(payload));
   let predictionRuntime = null;
   let trajectoryPredictor = null;

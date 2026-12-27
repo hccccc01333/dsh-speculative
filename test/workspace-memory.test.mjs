@@ -327,3 +327,33 @@ test('an explicit local deadline also works for a non-code task', async () => {
   assert.equal(m.open[0].due, +new Date(2028, 2, 4));
   assert.match((await h.run.completion(h.agent('new'), '继续')).text, /翻译/);
 });
+
+test('3.2 release hints need matching foreground evidence, scoped consent and a recheck',async t=>{
+  const h=host({},{sharedHistory:true,proactiveHints:true});
+  t.after(()=>h.run.close());
+  h.start('核对版本');
+  assert.equal(await h.change('enable'),'ok');
+  const other=h.agent('other',b);
+  await h.change('enable',{},other);
+  const sha='1'.repeat(40);
+  const ci=branch=>h.read('research/ci-evidence.json',JSON.stringify({
+    headSha:sha,branch,conclusion:'success',jobs:[{conclusion:'success'}]}));
+  const gate=commit=>h.read('research/release-evidence.json',JSON.stringify({packageVersion:'3.2.0',
+    ready:true,decision:'GO',checks:[{id:'tested-candidate',ok:true,detail:'ci='+commit+' product='+commit}]}));
+  h.read('package.json','{"name":"sample","version":"3.2.0"}');
+  ci('acceptance/v3.2.0');
+  gate('2'.repeat(40));
+  assert.equal((await h.view()).review,undefined);
+  gate(sha);
+  assert.deepEqual((await h.view()).review,{branch:'acceptance/v3.2.0',version:'3.2.0',jobs:1});
+  assert.equal((await h.view(other)).review,undefined);
+  ci('main');
+  assert.equal((await h.view()).review,undefined);
+  ci('acceptance/v3.2.0');
+  h.read('research/release-evidence.json','{}',h.user,{truncated:true});
+  assert.equal((await h.view()).review,undefined);
+  gate(sha);
+  h.run.observe({agent:h.user,name:'edit',toolStep:{},arguments:{file_path:'package.json'}},{isError:false,value:{}});
+  assert.equal((await h.view()).review,undefined);
+  assert.doesNotMatch(JSON.stringify(h.data),/acceptance\/v3/);
+});
