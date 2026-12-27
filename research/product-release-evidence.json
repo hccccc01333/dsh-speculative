@@ -1,12 +1,12 @@
 {
   "schemaVersion": 2,
   "kind": "product-release-evidence",
-  "releaseVersion": "2.4.0",
-  "testedCommit": "f5b14ba300782f6cfe30fabec9ce15aacbdb79d1",
-  "runtimeTestedCommit": "e5b7e581667a5b8a51d8ae6d24897060e58c6772",
-  "lifecycleTestedCommit": "4ad0607b1e2e5b43f796a5204a39222e47334505",
-  "packageSha256": "b69f714f8f72029cd08ac31b647f80ce54499dc5c9db54879a3b7dd3f08a0888",
-  "scope": "Windows, Node 24.19.0 and DSH 0.3.0-rc.5. Isolated CLI and Web profiles, headless Edge, scripted local provider and synthetic projects. Hosted Windows and Ubuntu matrix on Node 22 and 24.",
+  "releaseVersion": "2.5.0",
+  "testedCommit": "bcc80c129d7abea82373377759b9b0296f238839",
+  "runtimeTestedCommit": "bcc80c129d7abea82373377759b9b0296f238839",
+  "lifecycleTestedCommit": "bcc80c129d7abea82373377759b9b0296f238839",
+  "packageSha256": "29ceb0efb276b927ba1e785e717a6442b246be7289ed9e6c4c123702a21c2b3d",
+  "scope": "Windows, Node 24.19.0, DSH 0.3.0-rc.5 CLI and Web, headless Edge, isolated profiles and synthetic projects. Hosted Node 22 and 24 on Windows and Ubuntu.",
   "checks": {
     "install": true,
     "enable": true,
@@ -22,31 +22,28 @@
     "uiVerified": true
   },
   "evidence": {
-    "install": "DSH plugin add installed the release tarball offline and the resolved profile included the plugin. All 141 installed files matched the release archive. Compared with the Web and CLI acceptance archive, only README.md, README.zh.md, CHANGELOG.md and docs/ROADMAP.md changed.",
-    "enable": "The installed DSH Web profile returned version 2.4.0, exposed the input dock and Future Canvas, and resumed operation after a disabled restart.",
-    "disable": "With enabled=false, stats, canvas and next-intents returned 404. Edge recorded one startup stats probe, no further polls or draft traffic during typing and ordinary chat, and no plugin view. Repeated after opening a canvas.",
-    "uninstall": "DSH plugin remove dropped the isolated linked dependency and bundle. Verified and detached the residual junction only. The plugin disappeared from the resolved profile and all 141 target files were intact. The linked build predates the Web-only fix. The manifest, server and lifecycle code are identical.",
-    "realDshCore": "Three CLI runs using the installed final package each completed ten native steps and nine tools (grep, read, six edits, read). The resulting scheduler tests passed in each workspace.",
-    "reuseCorrectness": "All nine formal results matched the disabled run after workspace path normalization. Both final files matched. The matching read reused one preparation ready 878 ms before the request.",
-    "intentChangeAdjust": "While the answer streamed, requesting options two and three prepared a merge preview. A punctuated correction switched to design. Withdrawing the draft before the next native step suppressed the signal. An out-of-range option produced no preview.",
-    "fileChangeInvalidation": "After preparation, the fixture appended a marker to the test file. The formal read returned the marker and the audit recorded no reuse.",
-    "autoFallback": "The changed file caused a fresh read. In shared modes an intentionally invalid read still reached the next native step. No automatic submission or cancellation of confirmed work was observed.",
-    "noExtraFees": "Only the loopback scripted provider was used. The CLI recorded ten native requests per run with and without the plugin. In Web tests the draft marker never appeared in provider requests. Opt-in collaboration added a fixed signal at the next step and guide mode added outline guidance. Private mode sent no draft requests and rejected a direct submission.",
-    "boundedMemory": "Installed-package stress checks exercised 10,000 iterations per scenario. Session counts stayed at 64, workspace samples at 64 and open tasks at 12. With event-loop yields, the dialogue heap was about 7.2–7.4 MB after GC at sampled checkpoints. Clear and close assertions passed.",
-    "uiVerified": "Real DSH Web in Edge showed suggestions during generation and after completion. With workspace memory explicitly enabled, a scheduled regression task survived restart. In a new chat the continuation included V2.4.0 and inserted into the draft without sending. At 420 px in dark mode the suggestion width matched its scroll width.",
+    "install": "Offline DSH plugin add installed the pnpm archive into isolated CLI and Web profiles. All 142 members matched the checkout, comparing the package manifest as JSON. Both Web installations matched byte for byte.",
+    "enable": "The DSH Web profile returned version 2.5.0, showed an edit-triggered review under the answer and in Future Canvas, and restored an opt-in scheduled task after a disabled restart.",
+    "disable": "With enabled=false, the browser made one availability probe, mounted no speculative views and did not continue polling. Normal conversation completed. Explicit stats, canvas and next-intents requests returned 404.",
+    "uninstall": "DSH plugin remove dropped the linked profile dependency and bundle. Verified and detached only the remaining junction. The resolved configuration no longer contained the plugin. All 142 files remained intact in the target package.",
+    "realDshCore": "Three DSH CLI runs completed ten native steps each, with grep, read, six edits and a final read. All nine calls per run succeeded. The resulting scheduler test passed in each workspace. DSH Web edited an isolated sample, proposed a review and recorded the formal read of its updated contents only after submission.",
+    "reuseCorrectness": "All nine formal tool results matched the disabled run after normalizing the workspace root. Both final files matched. The enabled run recorded one matching reuse, prepared 888 ms before the request. A handoff read is tracked as a tool result, not proof of overall task success.",
+    "intentChangeAdjust": "The Web team plan separated parallel frontend and backend work from later validation and review. Inserting the draft did not confirm it. Rewriting it produced a new task with no receipt or team execution. Withdrawing a shared draft before the next native step suppressed the editing signal.",
+    "fileChangeInvalidation": "After preparation the fixture appended a marker to a test file. The formal read returned the new marker without a stale hit. Regression tests also reject unrelated paths and invalidate a handoff check following another edit.",
+    "autoFallback": "The changed file triggered a native read. A missing sample in DSH Web led to a failure-diagnosis proposal even though the model finished normally. Initiating a new conversation after restart remained possible.",
+    "noExtraFees": "Only local scripted model endpoints were used. All three CLI runs made ten native requests each. No provider request contained the hidden draft marker. Collaboration and guide modes supplied fixed signals in later native steps. Private mode sent no new draft requests, rejected a direct draft submission and displayed no handoff.",
+    "boundedMemory": "In 10,000 handoff scenarios the installed runtime prepared 10,000 offers, accepted 8,000 unchanged submissions and excluded 2,000 rewrites. Matching reads, failed reads, unrelated files and interruptions each accounted for 2,000 receipts. Sessions capped at 64 and closed at zero. Sampled heap after GC was 7.5 to 7.8 MB. Separate 10,000-iteration canvas, guidance, history and dialogue checks passed.",
+    "uiVerified": "Headless Edge exercised the real DSH Web composer, answer tail, Future Canvas, workflow plan, confirmation, editing, failure and privacy states. A 420 px dark layout showed no horizontal handoff overflow. After restart, Continue in a new session in the same workspace offered the V2.5.0 regression plan and inserted it without sending.",
     "regression": [
-      "Local Node 24.19.0 passed 446/446 at default and four-worker concurrency. Local temporary fixtures were retained.",
-      "Windows and Ubuntu with Node 22 and 24 each passed 446/446. The four job logs contain the candidate SHA and no skips, cancellations or failures.",
-      "Regression coverage includes option numbering and boundaries, punctuated corrections, English false positives and disabled or disposed Web client activation.",
-      "The release documentation commit passed 446 tests locally and in each of the four hosted jobs. The runtime and package manifest match the accepted build."
+      "Local Node 24.19.0 passed 460/460 at default and four-worker concurrency. Temporary test fixtures were retained.",
+      "Windows and Ubuntu with Node 22 and 24 each passed 460/460. All four job logs contain the tested SHA and no failures, skips, cancellations or TODOs.",
+      "Reproduced a missed correlation between relative and absolute file paths. The fix resolves relative paths in the bound DSH workspace, including the original argument when a read fails. Same-named files in other directories did not match."
     ]
   },
   "knownLimits": [
-    "This verifies the installed DSH CLI and Web integration, not the desktop shell or production model quality. Preparation lead time is not end-to-end speedup. Stress runs are finite.",
-    "Opt-in labels and outlines can use extra context tokens. The tests did not use a billed provider.",
-    "Uninstall was exercised on a linked profile. DSH may retain an already open tab with its own unavailable-view notice while disabled."
+    "Scripted local providers do not measure production prediction quality, desktop-shell behavior or end-to-end latency savings. Stress checks cover finite runs.",
+    "Optional sharing can consume additional context tokens. Workflow and team handoffs are proposals and do not start tools or teams.",
+    "The linked-profile uninstall required manual detachment of a residual junction. DSH may preserve an already open canvas tab as an unavailable view when disabled."
   ],
-  "verifiedAt": "2026-12-27T05:45:55.770Z",
-  "lifecyclePackageSha256": "d6ab2a24e1c9ea5aadcd56bca9f22c7a99cef69654171b72e1f46baf9345975b",
-  "acceptancePackageSha256": "8da180a17fe2d830be9d8292e2d4b2a5343bd18ba5877cfc8c53d8b23af81ac9"
+  "verifiedAt": "2026-12-27T06:34:56.886Z"
 }
