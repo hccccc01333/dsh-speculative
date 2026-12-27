@@ -3,6 +3,8 @@ import { randomUUID } from 'node:crypto';
 import { sha256Text } from '../hash.js';
 import { prepareResults, requestedResult } from '../planning/next-results.js';
 import { orchestrate, correction, saveTransition, forecastCompletion } from './task-forecast.js';
+import { beginDialogue, dialogueView, dialogueReminder, observeAnswer, observeDraft } from './dialogue.js';
+import { createWorkspaceMemory, taskMetadata, withWorkspaceMemory } from './workspace-memory.js';
 import { createReadBudget } from './read-budget.js';
 import { changedPaths } from '../planning/test-references.js';
 import { createChangeImpact } from '../planning/change-impact.js';
@@ -26,7 +28,7 @@ function singleFile(value) {
 
 // The only effect allowed from a proposal is a bounded, guarded file read.
 // All other consumers see detached data, never a dispatch or permission token.
-export function createHarnessPrediction({ config, learning, getAgent, cwdOf, tools, schedule, drop, store, versionOf, validate, getService = () => undefined, audit = () => {} }) {
+export function createHarnessPrediction({ config, learning, getAgent, cwdOf, tools, schedule, drop, store, versionOf, validate, getDraft = () => undefined, getService = () => undefined, audit = () => {} }) {
   const sessions = new Map(), history = [], manifests = new Map();
   let closed = false;
   const validChoices = rows => Array.isArray(rows) && rows.length <= 64 && rows.every(row =>
@@ -39,6 +41,10 @@ export function createHarnessPrediction({ config, learning, getAgent, cwdOf, too
   const stats = { routePredictions: 0, routeMatches: 0, turns: 0, plans: 0, forecasts: 0, matches: 0, results: 0, prepared: 0, reused: 0, cancelled: 0, contexts: 0,
     searches: 0, references: 0, pressureSteps: 0, pruned: 0 };
   const enabled = () => !closed && config.idlePrepare && !['off', 'shadow'].includes(config.nextIntentMode);
+  const dialogueMode = () => enabled() && config.draftEnabled !== false ? config.dialogueMode ?? 'local' : 'private';
+  const canRemember = () => enabled() && learning();
+  const memory = createWorkspaceMemory({ storage: () => getService('storageDomain'), enabled: canRemember, audit,
+    related: (a,b) => config.sharedHistory && groups.some(group => group.has(a) && group.has(b)) });
   const impact = store && createChangeImpact({ config, enabled, learning, getAgent, cwdOf, tools, schedule,
     store, versionOf, validate, audit,
     admission: (id, bounds) => {
@@ -66,6 +72,7 @@ export function createHarnessPrediction({ config, learning, getAgent, cwdOf, too
     sessions.delete(id);
   }
   function clearAll() {
+    if (!closed) memory.invalidate();
     impact?.clearAll();
     for (const id of sessions.keys()) clear(id);
     history.length = 0;
@@ -196,7 +203,9 @@ export function createHarnessPrediction({ config, learning, getAgent, cwdOf, too
     const failed = old?.steps.at(-1)?.ok === false;
     const interrupted = resume && old?.scope && old.outcome !== 'completed' && (old.success.length || failed)
       ? { scope: old.scope, tools: old.success.slice(-4), failed } : undefined;
-    const state = { id, turn, budget: old?.budget ?? createReadBudget(config, learning), resume, interrupted, scope: undefined, previous: old?.scope ?? old?.previous, outcome: 'running',
+    const startedAt = Date.now();
+    const dialogue = prepare && Number.isInteger(turn) && dialogueMode() !== 'private' ? beginDialogue(text, old) : undefined;
+    const state = { id, turn, startedAt, dialogue, metadata: taskMetadata(text, startedAt), correction: correction(text), budget: old?.budget ?? createReadBudget(config, learning), resume, interrupted, scope: undefined, previous: old?.scope ?? old?.previous, outcome: 'running',
       modified: !!(resume && old?.modified),
       previousTask: learning() && old?.outcome === 'completed' && old.scope ? old.features.task ?? (old.resume ? old.previousTask : undefined) : undefined,
       transitions: learning() ? old?.transitions ?? [] : [],
@@ -221,6 +230,8 @@ export function createHarnessPrediction({ config, learning, getAgent, cwdOf, too
         return false;
       }
       state.scope = scope;
+      memory.bind(state, cwd);
+      memory.record(state);
       loadChoices(state);
       if (prepare && !state.search) prepareHistory(state, cwd, text);
       save(state);
@@ -232,7 +243,12 @@ export function createHarnessPrediction({ config, learning, getAgent, cwdOf, too
     if (!state || (state.turn != null && state.turn !== turn) || state.outcome !== 'running') return;
     impact?.finish(id, reason);
     state.outcome = reason;
+    if (state.dialogue) {
+      state.dialogue.stream = null;
+      if (reason !== 'completed') state.dialogue = undefined;
+    }
     state.endedAt = Date.now();
+    memory.record(state);
     // A new inbox claim can arrive in the same tick as turn/end. Carry only
     // the choice ID. Nothing is consumable until the workspace is rebound.
     if (reason === 'completed' && state.followUp && learning()) {
@@ -311,10 +327,46 @@ export function createHarnessPrediction({ config, learning, getAgent, cwdOf, too
       return fn(state);
     } catch { /* A missing host service is a normal miss. */ }
   }
+  async function workspaceMemory(agent, command, timeout = config.prefetchTimeoutMs, valid = () => true, expectedScope) {
+    if (!canRemember() || !agent?.id || getAgent(agent.id) !== agent) return;
+    const state = sessions.get(agent.id);
+    const signal = AbortSignal.timeout(timeout);
+    const live = () => canRemember() && !signal.aborted && valid() &&
+      state === sessions.get(agent.id) && getAgent(agent.id) === agent;
+    const operation = async () => {
+      const cwd = await cwdOf(agent, signal);
+      if (!cwd || !live()) return;
+      const scope = keyOf(cwd);
+      if ((state?.scope && state.scope !== scope) || (expectedScope && scope !== expectedScope)) return;
+      const recheck = async () => {
+        const latest = await Promise.race([cwdOf(agent, signal), expired]);
+        return latest && keyOf(latest) === scope && live();
+      };
+      if (command) {
+        const result = await memory.control(scope, command, live, recheck);
+        if (result === 'ok' && ['resetProfile', 'forget', 'allow'].includes(command.action)) {
+          for (const session of sessions.values()) if (session.scope === scope) {
+            session.avoid = undefined;
+            if (command.action !== 'allow') session.transitions = [];
+          }
+        }
+        return result;
+      }
+      const result = await memory.inspect(scope, live);
+      if (result && live() && await recheck()) return result;
+    };
+    let expire;
+    const expired = new Promise(resolve => { expire = () => resolve(undefined); });
+    signal.addEventListener('abort', expire, { once: true });
+    try { return await Promise.race([operation(), expired]); }
+    catch { return; }
+    finally { signal.removeEventListener('abort', expire); }
+  }
   async function verifiedPlan(agent, timeout) {
     const state = sessions.get(agent?.id);
     if (!state) return;
-    const [bound, evidence] = await Promise.all([
+    const [remembered, bound, evidence] = await Promise.all([
+      workspaceMemory(agent, null, timeout),
       scoped(agent, s => s === state, timeout),
       impact?.view(agent, timeout).catch(() => undefined),
     ]);
@@ -325,23 +377,40 @@ export function createHarnessPrediction({ config, learning, getAgent, cwdOf, too
       const value = plan(state, agent, available);
       if (!value) return;
       if (evidence) value.impact = evidence;
-      return orchestrate(value, state, learning(), available);
+      const dialogue = dialogueView(state, dialogueMode());
+      if (dialogue) value.dialogue = dialogue;
+      return orchestrate(value, state, learning(), available, remembered);
     } catch { return; }
   }
   async function completion(agent, text) {
     if (!/^(?:继续|继续，|接下来|Continue|Next)$/i.test(text)) return impact?.completion(agent, text);
     const state = sessions.get(agent?.id);
-    if (!current(state) || state.outcome !== 'completed' || !learning()) return;
-    const plan = await verifiedPlan(agent, 80);
+    if (!canRemember()) return;
+    if (state && (!current(state) || state.outcome === 'running')) return;
+    const plan = state?.outcome === 'completed' ? await verifiedPlan(agent, 80) : undefined;
+    if (state !== sessions.get(agent?.id)) return;
+    if (!plan?.next && !state?.features.blocked) {
+      const remembered = await workspaceMemory(agent, null, 80);
+      if (remembered?.mode !== 'on') return;
+      const resumed = withWorkspaceMemory({ project: { unresolved: [] } },
+        { resume: true, features: {}, events: 0, avoid: state?.avoid }, remembered);
+      const full = forecastCompletion(resumed, text);
+      if (full) return { text: full, revision: remembered.revision, expiresAt: Date.now() + 60000 };
+      return;
+    }
+    if (!plan || !current(state)) return;
     const full = forecastCompletion(plan, text);
     const expiresAt = Math.min(state.endedAt + 300000, ...(plan?.impact?.tests.map(test => test.expiresAt) ?? []));
     if (!full || !current(state) || !learning() || Date.now() >= expiresAt) return;
-    return { text: full, revision: state.revision + (plan.impact?.revision ?? ''), expiresAt };
+    return { text: full, revision: state.revision + (plan.impact?.revision ?? '') + (plan.memoryRevision ?? ''), expiresAt };
   }
   const api = Object.freeze({
     version: 1,
     setPreference,
+    memory: agent => workspaceMemory(agent),
+    controlMemory: async (agent, command) => command && await workspaceMemory(agent, command) || 'stale',
     plan: agent => verifiedPlan(agent),
+    dialogue: agent => scoped(agent, state => dialogueView(state, dialogueMode()), 80),
     controlImpact: async (agent, command) => {
       try { return !!await impact?.control(agent, command); } catch { return false; }
     },
@@ -413,8 +482,9 @@ export function createHarnessPrediction({ config, learning, getAgent, cwdOf, too
     if (last?.name === name && last.ok === ok) last.count++;
     else state.steps = [...state.steps, { name, ok, count: 1 }].slice(-6);
     if (ok && state.success.length < 16 && state.success.at(-1) !== name) state.success.push(name);
+    const signal = ok && state.scope && name === 'read' ? packageSignal(response.value, state.scope) : undefined;
+    if (ok && canRemember() && state.scope) memory.observe(state, name, response.value, mutation, signal);
     if (ok && state.scope && name === 'read') {
-      const signal = packageSignal(response.value, state.scope);
       if (signal !== undefined) state.manifest = signal;
       if (signal === null) manifests.delete(state.scope);
       if (signal && config.sharedHistory && learning() && groups.some(g => g.has(state.scope))) {
@@ -442,11 +512,49 @@ export function createHarnessPrediction({ config, learning, getAgent, cwdOf, too
     const file = ok && config.prefetchEnabled && singleFile(response.value);
     if (file && state.read?.file === file) return;
     cancel(state);
-    if (file) {
+    if (file && !(state.dialogue?.draft?.conflict && state.dialogue.draft.until > Date.now())) {
       void prepareRead(state, agent, file, bind);
     }
   }
-  async function preStep({ agent, turn, step, signal, modelSelection }, decision) {
+  function answer(agent, frame) {
+    const state = sessions.get(agent?.id);
+    if (current(state) && state.outcome === 'running' && getAgent(agent.id) === agent) {
+      observeAnswer(state.dialogue, state.turn, frame);
+    }
+  }
+  function edit(snapshot) {
+    const state = sessions.get(snapshot.sessionId);
+    if (!current(state) || !state.dialogue ||
+        (snapshot.dialogueTurn != null && snapshot.dialogueTurn !== state.turn)) return;
+    const signal = observeDraft(state.dialogue, snapshot, dialogueMode());
+    if (signal?.conflict) {
+      // Drop only unfinished preparatory work. The host owns the actual turn.
+      if (state.read && !state.read.ready) cancel(state);
+      return true;
+    }
+  }
+  function resetDialogue() {
+    for (const state of sessions.values()) state.dialogue = undefined;
+  }
+
+  async function preStep(event, original) {
+    const decision = await prepareStep(event, original);
+    const { agent, turn, step, signal } = event;
+    const state = sessions.get(agent?.id);
+    const draft = state?.dialogue?.draft;
+    if (!draft || !current(state) || turn !== state.turn || step < 2 || signal?.aborted ||
+        decision?.kind !== 'enter' || !Array.isArray(decision.messages) ||
+        !['collaborate', 'guide'].includes(dialogueMode())) return decision;
+    const message = await scoped(agent, live => {
+      const snapshot = getDraft(state.id);
+      if (live !== state || live.dialogue?.draft !== draft || signal?.aborted ||
+          snapshot?.dialogueMode !== dialogueMode()) return;
+      return dialogueReminder(state, dialogueMode(), snapshot, step);
+    }, 40);
+    if (!message || signal?.aborted || !current(state) || state.dialogue?.draft !== draft) return decision;
+    return { ...decision, messages: [...decision.messages, message] };
+  }
+  async function prepareStep({ agent, turn, step, signal, modelSelection }, decision) {
     const state = sessions.get(agent?.id);
     if (!current(state) || state.turn !== turn || state.outcome !== 'running' || signal?.aborted ||
         decision?.kind !== 'enter' || !Array.isArray(decision.messages) || getAgent(state.id) !== agent) return decision;
@@ -492,8 +600,13 @@ export function createHarnessPrediction({ config, learning, getAgent, cwdOf, too
     if (current(state) && job?.ticket && job.absolute === absolute) return job.ticket.decision.waitMs;
     return impact?.waitLimit(exec, absolute) ?? config.inFlightWaitMs;
   }
-  return { api, impact, completion, readFeedback, waitLimit, begin, finish, observe, preStep, revokeHistory, result, discardResults, clear, clearAll,
+  return { api, impact, answer, edit, resetDialogue, workspaceMemory, completion, readFeedback, waitLimit, begin, finish, observe, preStep, revokeHistory, result, discardResults, clear, clearAll,
     hit(name) { if (name === source) stats.reused++; },
     clearPreferences: () => library.clear(),
-    close() { closed = true; clearAll(); void library.close().catch(() => {}); } };
+    clearWorkspaceMemory: () => memory.clear(),
+    close() {
+      closed = true;
+      clearAll();
+      return Promise.allSettled([memory.close(), library.close()]);
+    } };
 }

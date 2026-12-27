@@ -130,6 +130,13 @@ test('status and dashboard components render aggregate stats with a stub React',
   const updated = renderSettings();
   assert.equal(guideButton(updated, 'Conservative').props['aria-pressed'], true);
   assert.equal(elements(updated, 'input').find(i => i.props.type === 'number').props.value, 1);
+  const modePicker = elements(controls, 'select')[0];
+  assert.equal(modePicker.props.value, 'local');
+  modePicker.props.onChange({ target: { value: 'guide' } });
+  const shared = renderSettings();
+  assert.equal(guideButton(shared, 'Save settings').props.disabled, true);
+  elements(shared, 'input').filter(i => i.props.role === 'switch')[1].props.onChange({ target: { checked: true } });
+  assert.equal(guideButton(renderSettings(), 'Save settings').props.disabled, false);
   const privacy = elements(controls, 'details').find(d => guideButton(d, 'Confirm clear'));
   assert.ok(privacy && !privacy.props?.open);
   assert.match(textOf(privacy), /saved workflows in every workspace/);
@@ -211,7 +218,7 @@ function composer(t, { enabled = true, placeholder = true } = {}) {
     const path = url.pathname.split('/').pop();
     const payload = options.body && JSON.parse(options.body);
     let result;
-    if (path === 'stats') result = { nextIntent: { proactiveHints: fixture.enabled } };
+    if (path === 'stats') result = { nextIntent: { proactiveHints: fixture.enabled, dialogueMode: fixture.dialogueMode ?? 'local' } };
     if (path === 'draft') {
       posts.push(payload);
       result = { ok: true, revision: payload.revision };
@@ -287,6 +294,25 @@ function composer(t, { enabled = true, placeholder = true } = {}) {
     t.after(read.close);
     read();
     return read;
+  };
+  fixture.renderDock = () => {
+    const widget = tree;
+    const componentHooks = [];
+    return () => {
+      hooks = componentHooks; cursor = 0;
+      try { return widget.type(widget.props); } finally { hooks = dockHooks; }
+    };
+  };
+  fixture.workspacePanel = async (longMemory, overrides = {}) => {
+    fixture.timeline = { longMemory, ...overrides };
+    const widget = (await fixture.panel(true)).children.find(n => n?.props?.data?.revision === longMemory.revision);
+    assert.ok(widget);
+    const componentHooks = [];
+    return () => {
+      hooks = componentHooks;
+      cursor = 0;
+      try { return widget.type(widget.props); } finally { hooks = dockHooks; }
+    };
   };
   fixture.memoryPanel = async values => {
     fixture.memory = { token: 'current', inbox: [], ...values };
@@ -1599,4 +1625,178 @@ test('2.2 short handoff prefixes remain unpublished when proactive hints are off
   await c.render();
   await c.type('继续');
   assert.equal(c.posts.at(-1).text, '');
+});
+
+test('workspace memory requires a second click to opt in and sends both revisions', async t => {
+  const c = composer(t);
+  await c.render();
+  const render = await c.workspacePanel({ mode: 'off', revision: 'off1' }, { goal: undefined, branches: [] });
+  const count = c.canvasRequests.length;
+  memoryButton(render, 'Enable workspace memory').onClick();
+  assert.equal(c.canvasRequests.length, count);
+  await memoryButton(render, 'Confirm').onClick();
+  assert.deepEqual(c.canvasRequests.at(-1).payload, { revision: 'v1',
+    longMemory: { revision: 'off1', confirm: true, action: 'enable' } });
+});
+
+test('workspace memory renders routines and links, and rechecks revision before drafting', async t => {
+  const c = composer(t, { enabled: false });
+  await c.render();
+  const m = { mode: 'on', revision: 'active1', workspace: 'abcd1234', samples: 3, style: 'auto',
+    profile: { preferred: 'brief', frequent: ['review'], routines: [{ from: 'review', to: 'tests', count: 2 }], weekly: [] },
+    open: [{ task: 'tests', id: 'task', version: 'V2.3', at: Date.now(), reason: 'interrupted' }],
+    graph: { nodes: 2, scripts: ['test'], links: [{ workspace: '87654321', direction: 'dependency' }],
+      edges: [{ from: 1, to: 2, kind: 'test' }] } };
+  const render = await c.workspacePanel(m);
+  assert.match(JSON.stringify(render()), /abcd1234 → 87654321/);
+  const draft = () => memoryButton(render, 'Draft next step').onClick();
+  c.timeline = { longMemory: { mode: 'off', revision: 'off2' } };
+  await draft();
+  assert.equal(c.insertions.length, 0);
+  c.timeline = { longMemory: m };
+  await draft();
+  assert.match(c.input.draft, /V2.3 Regression tests/);
+  assert.equal(c.insertions.length, 1);
+  assert.equal(c.events.length, 0);
+});
+
+const options24 = '**方案一 · 立即运行**\n\n成本低。\n\n**方案二 · 本地预读**\n\n依赖索引，风险是过期。\n\n**方案三 · 共享缓存**\n\n成本较高，需要隔离。';
+function preview24(c, running = true) {
+  const s = exchange(c, { request: '给出三个可行的方案', reason: running ? null : 'completed', answer: options24 });
+  if (running) s.partial = { blocks: [{ kind: 'reasoning', text: 'SECRET_REASONING' }, { kind: 'text', text: options24 }] };
+  c.data = { director: { revision: 'turn-one' } };
+  c.preview = { dialogue: { token: 'chosen', mode: 'local', expiresAt: Date.now() + 15000, turn: 1,
+    phase: running ? 'streaming' : 'complete', selected: [2, 3], draftRevision: 2, branches: [
+      { kind: 'merge', steps: ['common', 'conflicts', 'verify'], source: 'draft' },
+      { kind: 'risk', steps: ['assumptions', 'evidence', 'fallback'], source: 'answer' },
+    ] } };
+  return s;
+}
+
+test('2.4 streaming composer compares just the named options, supports switching and never auto-sends', async t => {
+  const c = composer(t);
+  preview24(c);
+  await c.render();
+  const draft = '第二个方案如果和第三个结合';
+  await c.type(draft);
+  const render = c.renderDock();
+  const preview = render();
+  assert.equal(preview.props['data-kind'], 'dialogue');
+  assert.match(JSON.stringify(preview), /本地预读.*共享缓存/);
+  assert.doesNotMatch(JSON.stringify(preview), /SECRET_REASONING|立即运行/);
+  assert.equal(elements(preview, 'td').length, 6);
+  assert.equal(c.insertions.length, 0);
+  guideButton(preview, 'Check risks').props.onClick();
+  await guideButton(render(), 'Use in draft').props.onClick();
+  assert.equal(c.insertions.length, 1);
+  assert.ok(c.input.draft.startsWith(draft));
+  assert.match(c.input.draft, /assumptions/);
+  assert.deepEqual(c.events, []);
+});
+
+test('2.4 completed dialogue belongs to the matching message and rejects stale drafts, cursor changes and revoked modes', async t => {
+  const c = composer(t);
+  preview24(c, false);
+  const read = c.tail();
+  const other = c.tail(11);
+  await c.render();
+  assert.equal(await c.type('第二个和第三个结合'), null);
+  assert.equal(other(), null);
+  const use = () => guideButton(read(), 'Use in draft').props.onClick();
+  c.caret = 0;
+  await use();
+  assert.equal(c.insertions.length, 0);
+  c.caret = undefined;
+  const old = c.preview.dialogue;
+  c.preview = { dialogue: { ...old, token: 'different' } };
+  await use();
+  assert.equal(c.insertions.length, 0);
+  c.preview = { dialogue: old };
+  c.delay = Promise.withResolvers();
+  const pending = use();
+  await c.type('改个方向', 10);
+  c.delay.resolve();
+  await pending;
+  assert.equal(c.insertions.length, 0);
+  assert.equal(read(), null);
+});
+
+test('2.4 private input never posts a draft, and live previews reject stale or sensitive output', async t => {
+  const c = composer(t);
+  c.dialogueMode = 'private';
+  preview24(c);
+  await c.render();
+  assert.equal(await c.type('第二个和第三个结合'), null);
+  assert.equal(c.posts.length, 0);
+});
+
+test('2.4 rolling stream shows no hidden blocks and has no draft action before explicit expansion', async t => {
+  const c = composer(t);
+  const s = preview24(c);
+  c.preview.dialogue = { ...c.preview.dialogue, token: undefined, selected: [], draftRevision: undefined,
+    branches: [c.preview.dialogue.branches[1]] };
+  await c.render();
+  const render = c.renderDock();
+  assert.equal(guideButton(render(), 'Use in draft'), undefined);
+  guideButton(render(), 'Check risks').props.onClick();
+  assert.ok(guideButton(render(), 'Use in draft'));
+  s.partial.blocks[1].text = 'password=abcdef';
+  assert.equal(await c.render(), null);
+  assert.equal(c.insertions.length, 0);
+});
+
+test('2.4 shared edits carry their turn and withdraw immediately on a new keystroke, before debounce', async t => {
+  const c = composer(t);
+  c.dialogueMode = 'guide';
+  preview24(c);
+  await c.render();
+  await c.type('先不要发布');
+  const sent = c.posts.at(-1);
+  assert.equal(sent.dialogueTurn, 1);
+  assert.equal(sent.dialogueMode, 'guide');
+  await c.type('先不要发布，我想', 5);
+  const withdrawn = c.posts.at(-1);
+  assert.equal(withdrawn.withdraw, true);
+  assert.equal(withdrawn.revision, sent.revision);
+  assert.equal(withdrawn.text, undefined);
+  await c.render(350);
+  assert.equal(c.posts.at(-1).text, '先不要发布，我想');
+});
+
+test('2.4 missing or out-of-order alternatives do not silently change the selected option numbers', async t => {
+  const c = composer(t);
+  const s = preview24(c);
+  s.partial.blocks[1].text = options24.replace('方案二', '方案五');
+  await c.render();
+  assert.equal(await c.type('第二个和第三个结合'), null);
+});
+
+test('2.4 selected branch and evidence table survive handoff from running dock to completed answer', async t => {
+  const c = composer(t);
+  preview24(c);
+  const read = c.tail();
+  await c.render();
+  await c.type('第二个方案如果和第三个结合');
+  const render = c.renderDock();
+  guideButton(render(), 'Check risks').props.onClick();
+  elements(render(), 'details')[0].props.onToggle({ currentTarget: { open: true } });
+  const at = c.chat.timeline.turns.get(1).start.time;
+  exchange(c, { request: '给出三个可行的方案', answer: options24, at });
+  c.preview.dialogue = { ...c.preview.dialogue, phase: 'complete' };
+  await c.render();
+  assert.equal(guideButton(read(), 'Check risks').props['aria-pressed'], true);
+  assert.equal(elements(read(), 'details')[0].props.open, true);
+  await guideButton(read(), 'Use in draft').props.onClick();
+  assert.match(c.input.draft, /assumptions/);
+});
+
+test('2.4 skipped list numbers or decimal labels cannot redirect a comparison to different options', async t => {
+  const c = composer(t);
+  for (const answer of ['1. Alpha\n3. Gamma\n4. Delta', '1.1 Alpha\n1.2 Beta\n1.3 Gamma', 'Option 1: Aaa\nOption 2: Bbb\nOption 30: Ccc']) {
+    const s = preview24(c);
+    c.preview.dialogue.draftRevision = c.input.draftRev + 1;
+    s.partial.blocks[1].text = answer;
+    await c.render();
+    assert.equal(await c.type('第二个和第三个结合'), null);
+  }
 });

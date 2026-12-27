@@ -133,6 +133,7 @@ export function readConfig(raw) {
     nextIntentMode: ['off', 'shadow', 'local', 'model'].includes(config.nextIntentMode) ? config.nextIntentMode : 'local',
     idlePrepare: config.idlePrepare !== false,
     proactiveHints: config.proactiveHints === true,
+    dialogueMode: ['private', 'collaborate', 'guide'].includes(config.dialogueMode) ? config.dialogueMode : 'local',
     harnessContext: config.harnessContext === true,
     sharedHistory: config.sharedHistory === true,
     historySearch: config.historySearch === true,
@@ -594,7 +595,7 @@ export function apply(ctx, rawConfig) {
   const dashboardSettingsPath = config.auditFile.length > 0
     ? path.join(path.dirname(path.resolve(pluginDir, config.auditFile)), 'dashboard-settings.json')
     : null;
-  let dashboardSettings = { mode: 'balanced', backgroundConcurrency: 2, allowNetworkPrediction: false, allowExtraModelPrediction: false, localLearning: true, proactiveHints: config.proactiveHints === true };
+  let dashboardSettings = { mode: 'balanced', backgroundConcurrency: 2, allowNetworkPrediction: false, allowExtraModelPrediction: false, localLearning: true, proactiveHints: config.proactiveHints === true, dialogueMode: config.dialogueMode };
   const sanitizeDashboardSettings = (value) => {
     const source = value && typeof value === 'object' && !Array.isArray(value) ? value : {};
     const mode = ['conservative', 'balanced', 'aggressive'].includes(source.mode) ? source.mode : 'balanced';
@@ -606,11 +607,12 @@ export function apply(ctx, rawConfig) {
       allowExtraModelPrediction: source.allowExtraModelPrediction === true,
       localLearning: source.localLearning !== false,
       proactiveHints: source.proactiveHints === true,
+      dialogueMode: ['local', 'private', 'collaborate', 'guide'].includes(source.dialogueMode) ? source.dialogueMode : 'private',
     };
   };
   // Resolve scope outside the inbox hook's critical path. A newer claim,
   // privacy clear or session disposal invalidates an unfinished lookup.
-  const guidanceEnabled = () => config.proactiveHints && !['off', 'shadow'].includes(config.nextIntentMode);
+  const guidanceEnabled = () => config.dialogueMode !== 'private' && config.proactiveHints && !['off', 'shadow'].includes(config.nextIntentMode);
   const director = (id, learnedType) => canvas.director(id, {
     learning: memoryEnabled(), balanced: dashboardSettings.mode === 'balanced',
     budget: config.idlePrepare ? config.maxPrefetch : 0,
@@ -654,7 +656,8 @@ export function apply(ctx, rawConfig) {
   if (dashboardSettingsPath) {
     dashboardSettingsLoaded = readFile(dashboardSettingsPath, 'utf8')
       .then((text) => {
-        dashboardSettings = sanitizeDashboardSettings(JSON.parse(text));
+        dashboardSettings = sanitizeDashboardSettings({ dialogueMode: config.dialogueMode, ...JSON.parse(text) });
+        config.dialogueMode = dashboardSettings.dialogueMode;
         dashboardSettingsPersisted = true;
         config.proactiveHints = dashboardSettings.proactiveHints;
         applyRuntimeMode(dashboardSettings.mode);
@@ -662,6 +665,7 @@ export function apply(ctx, rawConfig) {
       .catch(() => {});
   }
   ctx.on('agent/assistant-stream', ({ agent, frame }) => {
+    try { harnessPrediction.answer(agent, frame); } catch { /* Optional, never disrupt streaming. */ }
     if (!agent?.id || frame?.type !== 'end') return;
     const usage = usageFromFrame(frame);
     if (!usage) return;
@@ -771,6 +775,7 @@ export function apply(ctx, rawConfig) {
 
   const harnessPrediction = createHarnessPrediction({
     config, learning: memoryEnabled, tools: ctx.tools, getService, audit,
+    getDraft: id => drafts?.get(id),
     store, versionOf: fsVersion, validate: service.validateReference,
     getAgent: id => {
       const agent = agents.get(id);
@@ -809,15 +814,15 @@ export function apply(ctx, rawConfig) {
     store.dropAgent(sessionId);
   }
   ctx.effect(() => () => {
-    harnessPrediction.close();
+    const closing = Promise.allSettled([harnessPrediction.close(), workflows.close()]);
     future.clearAll();
-    void workflows.close().catch(() => {});
     clearGuidance();
     canvas.clearAll();
     intentEngine.clearAll();
     prefetcher?.cancelAll();
     sequencePrefetcher?.cancelAll();
     streamPrefetcher?.cancelAll();
+    return closing;
   });
   dropPrefetchedCache = (sessionId, failure) => {
     // The composer resets after submission. Only discard speculative draft
@@ -1449,6 +1454,7 @@ export function apply(ctx, rawConfig) {
           ? deriveHistoryCandidates(text, history.recent(sessionId, config.historyLimit))
           : [],
       onSnapshot: (snapshot, candidates) => {
+        const conflict = harnessPrediction.edit(snapshot);
         try {
           interactionRevisions.observe({
             sessionId: snapshot.sessionId,
@@ -1481,6 +1487,12 @@ export function apply(ctx, rawConfig) {
         }
         // A submission commits the prior revision. Do not replace its cache record with a second prefetch.
         if (['submitting', 'sending'].includes(snapshot.rawPhase)) return;
+        if (conflict) {
+          prefetcher?.cancelSession(snapshot.sessionId);
+          gitPrefetcher?.cancel(snapshot.sessionId);
+          idlePreparer?.clear(snapshot.sessionId);
+          return;
+        }
         if (predictionRuntime && snapshot.phase === 'plain' && snapshot.text.trim().length > 0) {
           predictionRuntime.predict({
             sessionId: snapshot.sessionId,
@@ -1667,6 +1679,12 @@ export function apply(ctx, rawConfig) {
               } catch {
                 payload = null;
               }
+              await dashboardSettingsLoaded;
+              if (config.dialogueMode === 'private') return Response.json({ ok: false, reason: 'private' });
+              if (payload?.withdraw === true) {
+                harnessPrediction.edit(payload);
+                return Response.json({ ok: true });
+              }
               const outcome = ingress(payload);
               return new Response(JSON.stringify(outcome.body), {
                 status: outcome.status,
@@ -1754,6 +1772,7 @@ export function apply(ctx, rawConfig) {
         mode: config.nextIntentMode,
         idlePrepare: config.idlePrepare,
         proactiveHints: guidanceEnabled(),
+        dialogueMode: config.draftEnabled ? config.dialogueMode : 'private',
         activity: canvas.stats(),
         learning: intentMemory.stats(),
         learnedPreferences: intentMemory.learnedPreferences(),
@@ -1799,7 +1818,8 @@ export function apply(ctx, rawConfig) {
             const prediction = sessionPredictions.query(sessionId);
             let workspace = '';
             const canvasWorkspace = canvas.workspace(sessionId);
-            if (prediction?.workspaceId || preparedReads.has(draft) || canvasWorkspace) {
+            const resuming = agent && memoryEnabled() && guidanceEnabled() && /^(?:继续|继续，|接下来|continue|next)$/i.test(liveDraft);
+            if (prediction?.workspaceId || preparedReads.has(draft) || canvasWorkspace || resuming) {
               try { workspace = await workingDirectory.ensure(agent, request.signal); } catch { return reply(empty); }
               if (!workspace) return reply(empty);
               const scope = sha256Text(path.resolve(workspace));
@@ -1845,6 +1865,23 @@ export function apply(ctx, rawConfig) {
             }
             if (canvasWorkspace !== canvas.workspace(sessionId) || !matchesDraft()) return reply(empty);
             const policy = director(sessionId);
+            if (guidanceEnabled() && agent && draft?.rawPhase === 'plain' && url.searchParams.has('draftRevision') &&
+                !policy?.manual && !policy?.quiet && !request.signal.aborted) {
+              const view = await harnessPrediction.api.dialogue(agent);
+              if (!matchesDraft() || request.signal.aborted || !guidanceEnabled() ||
+                  canvasWorkspace !== canvas.workspace(sessionId)) return reply(empty);
+              if (view && (view.draftRevision === undefined || view.draftRevision === draft.revision)) draftPreview.dialogue = view;
+            }
+            if (!policy && resuming && !canvasWorkspace && workspace && !draftPreview.guidance &&
+                draft?.rawPhase === 'plain' && url.searchParams.has('draftRevision')) {
+              const impact = await harnessPrediction.completion(agent, liveDraft);
+              if (!matchesDraft() || request.signal.aborted || !guidanceEnabled() || !memoryEnabled() ||
+                  canvas.workspace(sessionId) || director(sessionId)) return reply(empty);
+              if (impact) {
+                draftPreview.impact = impact;
+                return reply({ ...empty, draftPreview, director: { revision: impact.revision } });
+              }
+            }
             if (guidanceEnabled() && config.idlePrepare && policy && !policy.quiet && !policy.manual &&
                 workspace && url.searchParams.has('draftRevision') && draft?.rawPhase === 'plain' &&
                 !draftPreview.guidance && !request.signal.aborted) {
@@ -1930,7 +1967,25 @@ export function apply(ctx, rawConfig) {
               try { payload = await request.json(); } catch { payload = null; }
               if (payload && typeof payload === 'object' && !Array.isArray(payload)) {
                 const before = dashboardSettings;
+                if (['collaborate', 'guide'].includes(payload.dialogueMode) &&
+                    payload.dialogueMode !== before.dialogueMode && payload.confirmDialogue !== true) {
+                  return Response.json({ error: 'confirmation-required' }, { status: 400 });
+                }
                 dashboardSettings = sanitizeDashboardSettings({ ...dashboardSettings, ...payload });
+                if (before.dialogueMode !== dashboardSettings.dialogueMode) {
+                  config.dialogueMode = dashboardSettings.dialogueMode;
+                  clearGuidance();
+                  harnessPrediction.resetDialogue();
+                  drafts?.clearAll();
+                  draftPreviewMemory.clearAll();
+                  prefetcher?.cancelAll();
+                  for (const id of activeSessionIds) {
+                    gitPrefetcher?.cancel(id);
+                    intentMemory.cancelDraft(id);
+                    transactions.clearSession(id);
+                    planningRuntime.clearSession(id);
+                  }
+                }
                 if (before.proactiveHints !== dashboardSettings.proactiveHints ||
                     before.localLearning !== dashboardSettings.localLearning) clearGuidance();
                 if (before.localLearning !== dashboardSettings.localLearning) {
@@ -2003,7 +2058,7 @@ export function apply(ctx, rawConfig) {
             commandStore?.clear();
             searchReuse.clear();
             toolPreviews.clear();
-            try { await workflows.clear(); await harnessPrediction.clearPreferences(); } catch { return Response.json({ cleared: false }, { status: 503 }); }
+            try { await Promise.all([workflows.clear(), harnessPrediction.clearPreferences(), harnessPrediction.clearWorkspaceMemory()]); } catch { return Response.json({ cleared: false }, { status: 503 }); }
             return new Response(JSON.stringify({ cleared: true, learning: intentMemory.stats() }), {
               status: 200,
               headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
@@ -2046,11 +2101,28 @@ export function apply(ctx, rawConfig) {
           if (!id || id.length > 160) return reply({ result: 'invalid' }, 400);
           const empty = { sessionId: id, branches: [], replay: [], materials: [] };
           const revision = canvas.token(id);
-          if (!revision) return reply(empty);
           let payload;
           if (request.method === 'POST') {
             try { payload = await request.json(); } catch { return reply({ result: 'invalid' }, 400); }
-            if (!payload || payload.revision !== revision) return reply({ ...empty, result: 'stale' });
+            if (!payload || (revision && payload.revision !== revision)) return reply({ ...empty, result: 'stale' });
+          }
+          // A restored conversation has no in-process canvas until the first
+          // claim. Only the live agent's own memory may be managed here.
+          if (!revision) {
+            const agent = agents?.get?.(id);
+            const current = () => agent?.id === id && !request.signal?.aborted && memoryEnabled() &&
+              agents?.get?.(id) === agent && !canvas.token(id);
+            if (!current() || !config.idlePrepare) return reply(empty);
+            const stamp = value => sha256Text(id + ':memory:' + value);
+            let result;
+            if (payload) {
+              if (!payload.longMemory?.revision || payload.action || payload.memory || payload.text ||
+                  payload.revision !== stamp(payload.longMemory.revision)) return reply({ ...empty, result: 'stale' });
+              result = await harnessPrediction.workspaceMemory(agent, payload.longMemory, 1000, current) ?? 'stale';
+            }
+            const longMemory = await harnessPrediction.workspaceMemory(agent, null, 500, current);
+            if (!current() || !longMemory?.revision) return reply(empty);
+            return reply({ ...empty, longMemory, result, revision: stamp(longMemory.revision) });
           }
           const workspace = canvas.workspace(id);
           if (workspace) {
@@ -2064,7 +2136,16 @@ export function apply(ctx, rawConfig) {
           if (request.signal?.aborted || revision !== canvas.token(id) || workspace !== canvas.workspace(id)) {
             return reply({ ...empty, result: 'stale' });
           }
-          let memory, result;
+          let memory, longMemory, result;
+          if (payload?.longMemory && (payload.memory || payload.action || payload.text)) return reply({ ...empty, result: 'invalid' });
+          if (memoryEnabled() && workspace && config.idlePrepare) {
+            const current = () => memoryEnabled() && !request.signal?.aborted &&
+              revision === canvas.token(id) && workspace === canvas.workspace(id);
+            const agent = agents?.get?.(id);
+            if (payload?.longMemory) result = await harnessPrediction.workspaceMemory(agent, payload.longMemory, 1000, current, workspace);
+            longMemory = await harnessPrediction.workspaceMemory(agent, null, 500, current, workspace);
+            if (!current()) return reply({ ...empty, result: 'stale' });
+          }
           if (memoryEnabled() && future.scope(id)) {
             const scope = future.scope(id);
             try {
@@ -2093,12 +2174,12 @@ export function apply(ctx, rawConfig) {
             }
           }
           if (request.signal?.aborted || revision !== canvas.token(id)) return reply({ ...empty, result: 'stale' });
-          if (payload?.memory) result ??= 'stale';
+          if (payload?.memory || payload?.longMemory) result ??= 'stale';
           else if (payload) result = canvas.control(id, payload, intentEngine.plans(id),
             (taskId, intentId) => intentEngine.requestCancel(id, taskId, intentId),
             (taskId, intentId) => intentEngine.restoreShared(id, intentId, taskId));
           if (revision !== canvas.token(id)) harnessPrediction.discardResults(id);
-          return reply({ ...canvas.view(id, intentEngine.plans(id)), director: director(id, memory?.next?.id), memory, result });
+          return reply({ ...canvas.view(id, intentEngine.plans(id)), director: director(id, memory?.next?.id), memory, longMemory, result });
         },
       }),
       'dsh-speculative:canvas-route',

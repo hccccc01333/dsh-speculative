@@ -1,6 +1,15 @@
+import { actionLabel } from './future-memory.js';
+import { withWorkspaceMemory } from './workspace-memory.js';
+
 // Only fixed action and expression labels are learned. The editable completion
 // is derived afresh from the current task; previous messages are never replayed.
 const phrases = {
+  report: ['核对本期进展并准备报告', 'review progress for the report'],
+  workflow: ['核对工作流的下一步', 'check the next workflow step'],
+  team: ['核对团队分工', 'review team responsibilities'],
+  schedule: ['核对日程安排', 'review the schedule'],
+  plugins: ['检查插件状态', 'check plugin status'],
+  context: ['梳理上下文', 'review the context'],
   tests: ['检查相关测试并整理回归验收计划', 'review the relevant tests and prepare a regression plan'],
   review: ['审查改动范围和潜在风险', 'review the changes and risks'],
   release: ['核对发布条件和未完成的验收项', 'check release prerequisites and outstanding verification'],
@@ -61,7 +70,7 @@ function nextTask(state, plan, learning) {
   return { task: next, reason, observations: votes.get(next) ?? 0, style, policy: 'proposal-only' };
 }
 
-export function orchestrate(plan, state, learning, definitions) {
+export function orchestrate(plan, state, learning, definitions, memory) {
   const unresolved = plan.fallback ? ['inspect-failure'] : [];
   if (state.interrupted && !state.events) unresolved.push('review-interruption');
   if (state.modified || plan.impact?.tests.length) unresolved.push('verify-change');
@@ -75,6 +84,7 @@ export function orchestrate(plan, state, learning, definitions) {
     relatedTests: plan.impact?.tests.length ?? 0, unresolved,
   };
   plan.next = nextTask(state, plan, learning);
+  if (learning) withWorkspaceMemory(plan, state, memory);
   const registry = new Set(definitions.map(d => d?.name));
   for (const setting of plan.preferences) if (setting.choice === 'avoid') registry.delete(setting.tool);
   const routes = [];
@@ -112,6 +122,12 @@ export function orchestrate(plan, state, learning, definitions) {
   // A compact, ordered inventory for host consumers. No excerpts, paths,
   // arguments, credentials or snippets can enter the optional model brief.
   const context = [];
+  if (plan.dialogue?.handoff) {
+    const accepted = plan.dialogue.handoff;
+    context.push({ kind: 'confirmed-direction', task: accepted.kind });
+    plan.stages.push(...accepted.steps.filter(step => !plan.stages.includes(step)));
+  }
+  if (plan.resumeTask) context.push({ kind: 'unfinished', task: plan.resumeTask.task });
   if (plan.fallback) context.push({ kind: 'failure', tool: plan.fallback.failed });
   if (plan.impact?.tests.length) context.push({ kind: 'tests', count: plan.impact.tests.length });
   if (plan.recovery) context.push({ kind: 'recovery', tools: plan.recovery.tools.slice() });
@@ -126,11 +142,14 @@ export function orchestrate(plan, state, learning, definitions) {
 export function forecastCompletion(plan, text) {
   if (!plan?.next || !/^(?:继续|继续，|接下来|Continue|Next)$/i.test(text)) return;
   const english = /^[a-z]/i.test(text);
-  const phrase = phrases[plan.next.task]?.[english ? 1 : 0];
+  const suffix = plan.resumeTask?.version ? ' ' + plan.resumeTask.version : '';
+  const phrase = phrases[plan.next.task]?.[english ? 1 : 0] ?? actionLabel(plan.next.task, !english) ??
+    (plan.resumeTask ? (english ? 'review the unfinished task' : '核对上次未完成的任务') : undefined);
   if (!phrase) return;
   const style = plan.next.style;
   const ending = english ? style === 'brief' ? ' briefly.' : style === 'detailed' ? ' in detail.' : '.'
     : style === 'brief' ? '，简要说明。' : style === 'detailed' ? '，逐步说明。' : '。';
   const prefix = english ? (/^continue/i.test(text) ? ' to ' : ', ') : text === '接下来' ? '，' : '';
-  return text + prefix + phrase + ending;
+  const scope = !suffix ? '' : english ? ' for' + suffix : '（' + suffix.trim() + '）';
+  return text + prefix + phrase + scope + ending;
 }

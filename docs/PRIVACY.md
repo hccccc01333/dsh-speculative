@@ -2,6 +2,21 @@
 
 DSH Speculative prepares local read-only tool results. Optional history and context features use DSH services. It does not have its own network service, telemetry endpoint, ads, or bundled model provider.
 
+## Two-way prediction in 2.4.0
+
+- `dialogueMode` defaults to `local`. Ordinary drafts are processed by the local plugin. A transient window of up to 768 characters of public answer text helps identify directions. The browser matches visible options and excerpts locally. No reasoning deltas or tool arguments enter this forecast. Trusted local consumers can access the current agent's proposed categories, option numbers and steps.
+- `private` disables draft capture, rejects stale draft submissions at the local endpoint and clears active draft forecasts. Confirmed messages still reach DSH normally. For a persistent private default, set the plugin configuration explicitly when dashboard settings are memory-only.
+- Only explicitly selected `collaborate` and `guide` modes allow tentative labels from **unsent drafts** in later model requests within the same turn. These modes operate independently of the visible hints and Harness context switches. Guided mode also includes a fixed response outline. The plugin does not forward raw draft text through this mechanism. No extra model request is started. Normal input costs and retention by DSH or the configured provider may apply.
+- Draft signals expire after 15 seconds. A new edit withdraws the previous shared signal. Delivery already in progress cannot be undone. Use local or private mode when intent itself is sensitive. Pattern filters cannot identify every secret. Temporary previews do not edit the transcript or authorize execution.
+
+## Workspace memory in 2.3.0
+
+- Off by default. Enable separately per directory in Future Canvas. A trusted local DSH plugin can also present the confirmation through the prediction service. This uses the host's `speculative_workspace_memory` domain, separately from SQLite history, saved workflows and tool preferences. Profiles sharing DSH storage can access the same directory's record. A profile name alone is not an isolation boundary.
+- Up to 32 workspace records, keyed by directory digest. Each can contain 64 task transitions and style labels (90 days), 12 open tasks (30 days after the later of last activity and due date), 96 observed module edges (30 days) and one package summary (7 days, up to 64 workspace dependencies). Expiry runs on access. Explicit preferences and consent persist until changed or cleared.
+- The domain stores categories, version labels, timestamps, local due dates, random identifiers, pin state, fixed script labels and digests of paths and package names. Digests can be correlated or guessed. The domain excludes raw paths, chat text, file bodies, tool arguments and script commands.
+- Shared dependency links require both workspaces to opt in, explicit grouping and `sharedHistory`. Tasks stay in their original directory. Optional `harnessContext` may include the task category, version and reason in the configured provider's request. Accepted drafts become ordinary chat input when submitted.
+- Pause suspends recall and learning. Forget removes this workspace's record. Dashboard **Clear learned preferences** also clears the entire workspace memory domain. Disabling the plugin alone retains saved data.
+
 ## Harness prediction in 2.2.0
 
 - Adaptive prediction keeps the last 16 completed task transitions as category and style labels in the session. A correction can suppress a category until the user returns to it. The read budget uses up to eight local timing samples per source and up to eight native read times. No new persistent store is created. Project summaries use recognized script names and counts of workspace dependencies. Script bodies stay out of recommendations.

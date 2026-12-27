@@ -99,6 +99,14 @@ dsh plugin --profile my-profile remove '@local/dsh-speculative'
 
 卸载不会自动删除可选 `.state` 数据文件；需要时手动删除。更多问题看 [FAQ](docs/FAQ.md)。
 
+## 2.4.0 开发版 · 双向预测交互
+
+开启输入建议，在回答生成时输入「第二个方案如果和第三个结合」，查看并排方案、成本与风险依据，选择方向后追加可编辑草稿。改变意图时暂停冲突的预测准备。默认仅本地感知，实时协作和主动引导需要明确授权，私密输入可关闭草稿采集。[模式与使用边界](docs/HARNESS_PREDICTION.md#v24-双向预测交互)
+
+## 2.3.0 开发版 · 工作区记忆
+
+在「未来画布 → 工作区记忆」为当前目录单独开启长期记忆。安排「明天回归测试 V2.3」，重启后在同一目录输入「继续」，开启主动提示后可直接补全回归计划。可查看中断任务、习惯和项目依赖，纠正建议或忘记此工作区。默认关闭，不保存聊天原文，不自动发送。[使用说明](docs/HARNESS_PREDICTION.md#v23-工作区记忆)
+
 ## 2.2.0 · 预测决策与自适应学习
 
 同一会话里两次完成「开发 → 验收」后，下一次开发完成时输入「继续」，可获得回归计划的草稿补全。需要开启主动建议和本地学习。接受只会追加文字。已观察的项目脚本、测试引用、工具错误和可用技能会改变后续建议。
@@ -205,6 +213,7 @@ Dashboard 预设保存后立即作用于运行时：
 | `regionReuse` | `verified` | `off` 只走原生 · `shadow` 只记录 · `verified` 才返回验证范围 |
 | `idlePrepare` / `nextIntentMode` | `true` / `local` | 本地空闲准备；`off` 关闭，`shadow` 只统计，`model` 无预算时回退本地 |
 | `proactiveHints` | `false` | 输入区下一步建议 |
+| `dialogueMode` | `local` | 本地感知、私密输入 `private`、授权实时协作 `collaborate` 或主动引导 `guide` |
 | `historySearch` / `sharedHistory` | `false` / `false` | 按明确主题检索同目录可见对话 / 共享近期行为模式 |
 | `harnessContext` / `predictivePruning` | `false` / `false` | 追加有限预测信息 / 高压力时请求 DSH 裁剪过长的工具输出 |
 | `retainCompatibleJobs` | `true` | 同资源在途读取跨 revision 保留 |
@@ -219,19 +228,19 @@ Dashboard 预设保存后立即作用于运行时：
 - 插件只做只读操作，不写项目文件、不跑 shell、不自动发送消息。
 - 意图记忆默认只在会话内存，30 分钟过期，会话销毁或插件禁用即清。不保存模型隐藏推理、文件全文或完整工具结果。
 - 草稿文本在确认提交前只是临时状态；EvidencePool 只保存引用与有界结构元数据（标题/符号/schema），不保存原始正文。
-- Dashboard 的 **Clear learned preferences** 或 `POST /api/speculative/privacy/clear` 清空本地偏好、当前预测、收件箱及所有工作区已保存的流程。
+- Dashboard 的 **Clear learned preferences** 或 `POST /api/speculative/privacy/clear` 清空本地偏好、当前预测、收件箱、所有工作区长期记忆及已保存的流程。
 - 审计只写哈希目标；Diagnostics 导出递归脱敏敏感字段。
 - 新安装默认关闭审计。未配置 `auditFile` 时，Dashboard 设置只在内存中生效。旧配置如显式指定了日志文件，仍会写入新记录，历史日志可能包含明文路径。SQLite 预测历史还须显式打开 `persistentLearning=true`。
 - 没有捆绑外部模型 provider；A4 模型辅助默认不可用。
 
 完整说明见 [隐私说明](docs/PRIVACY.md)。
 
-## 2.2.0 验证结果
+## 2.4.0 验收范围
 
 - 使用 1.3.0 的用户请升级到 1.3.1 或更高版本并重启 DSH，以修复从 `node_modules` 加载失败的问题。
-- Windows 和 Ubuntu 上的 Node 22、24 均通过全部 **409 项测试**。[查看 CI 记录](research/ci-evidence.json)
+- 四组 CI 覆盖 Windows 和 Ubuntu 上的 Node 22、24。[查看 CI 记录](research/ci-evidence.json)
 - [发布检查](research/release-evidence.json)会核对候选提交、CI 和实机验收记录。
-- 在 DSH 0.3.0-rc.5 的隔离 Web 和无界面环境中，用本地模拟模型验证了安装、启停、联接卸载、中文草稿补全、用户更正、预读复用和文件变更后的自动回退。[查看验收范围](research/product-release-evidence.json)
+- 在 DSH 0.3.0-rc.5 的隔离 Web 和无界面环境中，使用本地模拟模型检查安装、启停、联接卸载、工作区记忆、双向预测、草稿隐私、预读复用和文件变更后的自动回退。[查看验收范围](research/product-release-evidence.json)
 
 ## 已知限制
 
@@ -240,14 +249,14 @@ Dashboard 预设保存后立即作用于运行时：
 - 范围层级目前采用固定大小/提示阈值，还没有根据历史命中率或资源压力自适应调层。
 - 多段复用只合并已经验证的缓存片段；缺口会先回退原生并缓存原生返回，还没有独立后台缺口补读。
 - 当前版本使用邻近补全。DSH 尚未提供已验证的普通文本行内灰字和 Tab 仲裁接口。
-- 个性化反馈限当前会话。明确保存的工作流可在同一工作区跨会话取用。
+- 默认仅学习本会话反馈。保存工作流和开启工作区长期记忆分别确认。
 - Dashboard 概览计数为累计/会话范围，不按自然日重置。
 - 画布指令和预测回放使用本地文字匹配，沙盘支持的假设类型有限。禁用插件时，DSH 可能保留已打开的画布标签并提示暂无可用的查看方式。
 - 300 场景 live 配对实验是可选性能研究，不作为发布门槛。
 
 ## 文档
 
-- [Future UI 产品设计](docs/FUTURE_UI.md) · [DSH 扩展点核查](docs/DSH_EXTENSIONS.md) · [V1.2.1 至 V2.2 实施路线](docs/ROADMAP.md)
+- [Future UI 产品设计](docs/FUTURE_UI.md) · [DSH 扩展点核查](docs/DSH_EXTENSIONS.md) · [V1.2.1 至 V2.4 实施路线](docs/ROADMAP.md)
 - [常见问题与故障排查](docs/FAQ.md)
 - [隐私说明](docs/PRIVACY.md)
 - [V1.2 发布审查](research/v1.2-release-review.md)

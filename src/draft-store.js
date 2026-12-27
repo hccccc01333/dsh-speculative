@@ -33,6 +33,8 @@ export class DraftStore {
       : phase === 'plain'
         ? 'plain'
         : null;
+    const dialogueTurn = Number.isSafeInteger(input.dialogueTurn) ? input.dialogueTurn : null;
+    const dialogueMode = ['collaborate', 'guide'].includes(input.dialogueMode) ? input.dialogueMode : 'local';
     const rawText = typeof input.text === 'string' ? input.text : '';
     const text = phase === 'plain' ? rawText.slice(0, this.maxChars) : '';
 
@@ -53,6 +55,7 @@ export class DraftStore {
       previous &&
       previous.instanceId === instanceId &&
       revision === previous.revision &&
+      dialogueTurn === previous.dialogueTurn && dialogueMode === previous.dialogueMode &&
       phase === previous.phase &&
       rawPhase === previous.rawPhase &&
       text === previous.text
@@ -67,6 +70,8 @@ export class DraftStore {
       revision,
       phase,
       rawPhase,
+      dialogueMode,
+      dialogueTurn,
       text,
       charCount: rawText.length,
       candidates: [],

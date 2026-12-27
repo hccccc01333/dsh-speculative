@@ -1557,3 +1557,124 @@ test('2.2 the single-match path learns real reads independently and respects the
   assert.equal(typeof (await budget()).paths[1].nativeMs, 'number');
   assert.doesNotMatch(JSON.stringify(after), /scheduler|demo|fixtures/);
 });
+
+test('workspace memory is scoped to the canvas, guarded by two revisions, and covered by privacy clear', async t => {
+  const h = harness(t, { proactiveHints: true });
+  const stores = {};
+  h.storage = { open: async spec => ({ global: { get: () => stores[spec.name] ?? {},
+    set: async value => { stores[spec.name] = spec.global.schema.parse(value); } }, close() {} }) };
+  claim(h, 1, '开发 V2.3');
+  await until(async () => (await h.fetch('canvas')).longMemory?.mode === 'off');
+  h.end(1);
+  const v = await h.fetch('canvas');
+  const enable = { revision: v.revision, longMemory: { action: 'enable', confirm: true, revision: v.longMemory.revision } };
+  assert.equal((await h.fetch('canvas', { ...enable, revision: 'old' })).result, 'stale');
+  assert.equal((await h.fetch('canvas', { ...enable, action: 'cancel' })).result, 'invalid');
+  assert.equal((await h.fetch('canvas', enable)).longMemory.mode, 'on');
+  assert.equal((await h.fetch('canvas', enable)).result, 'stale');
+  claim(h, 2, '明天回归测试 V2.3');
+  await until(async () => (await h.fetch('canvas')).goal === '明天回归测试 V2.3');
+  h.end(2);
+  await until(async () => (await h.fetch('canvas')).longMemory?.open.length === 1);
+  const draft = { sessionId: 's:1', instanceId: 'tab', phase: 'plain', revision: 1, text: '继续' };
+  await h.fetch('draft', draft);
+  const hints = () => h.fetch('next-intents', null, '&draftInstance=tab&draftRevision=1');
+  assert.match((await hints()).draftPreview.impact.text, /V2.3/);
+  h.emit('session/disposed', h.agent);
+  h.emit('session/created', h.agent);
+  await h.fetch('draft', draft);
+  const reopened = await hints();
+  assert.match(reopened.draftPreview.impact.text, /V2.3/);
+  assert.equal(reopened.director.revision, reopened.draftPreview.impact.revision);
+  const restored = await h.fetch('canvas');
+  assert.equal(restored.goal, undefined);
+  assert.equal(restored.longMemory.open[0].version, 'V2.3');
+  assert.equal((await h.fetch('canvas', enable)).result, 'stale');
+  const pause = { revision: restored.revision, longMemory: {
+    revision: restored.longMemory.revision, action: 'pause', confirm: true } };
+  assert.equal((await h.fetch('canvas', pause)).longMemory.mode, 'paused');
+  assert.equal((await h.fetch('canvas', pause)).result, 'stale');
+  assert.equal((await hints()).draftPreview?.impact, undefined);
+  assert.equal((await h.fetch('privacy/clear', {})).cleared, true);
+  assert.deepEqual(stores.speculative_workspace_memory, {});
+  assert.equal((await hints()).draftPreview?.impact, undefined);
+});
+
+const liveEdit = (h, text, revision = 1, dialogueMode = 'local') => h.fetch('draft', {
+  sessionId: h.agent.id, instanceId: 'live', phase: 'plain', rawPhase: 'plain', text, revision, dialogueMode, dialogueTurn: 1,
+});
+const livePreview = (h, revision = 1) => h.fetch('next-intents', null, '&draftInstance=live&draftRevision=' + revision);
+
+test('2.4 public text and an unsent draft share the scoped plan with the renderer, without a model message', async t => {
+  const h = harness(t, { proactiveHints: true });
+  claim(h, 1, '准备发布 V2.4');
+  await until(async () => !!(await h.prediction.dialogue(h.agent)));
+  const stream = frame => h.emit('agent/assistant-stream', { agent: h.agent, frame: { ...frame, attemptId: 'test' } });
+  stream({ type: 'start', turn: 1, revision: 1 });
+  stream({ type: 'chunk', revision: 2, chunk: { type: 'text-delta', text: '我推荐三个方案' } });
+  assert.equal((await h.prediction.plan(h.agent)).dialogue.direction, 'compare');
+  await liveEdit(h, '第二个方案如果和第三个结合');
+  const v = (await livePreview(h)).draftPreview.dialogue;
+  assert.equal(v.branches[0].kind, 'merge');
+  assert.deepEqual(v.selected, [2, 3]);
+  assert.deepEqual((await h.step(1, [], 2)).messages, []);
+  assert.equal(h.calls.length, 0);
+  await liveEdit(h, '先不要发布，我想重新设计界面', 2);
+  assert.equal((await livePreview(h, 2)).draftPreview.dialogue.conflict, true);
+  assert.equal((await livePreview(h)).draftPreview, undefined);
+  await liveEdit(h, '', 3);
+  assert.equal((await h.prediction.dialogue(h.agent)).conflict, false);
+  h.end(1);
+  claim(h, 2, '对比方案');
+  await until(async () => (await h.prediction.plan(h.agent))?.turn === 2);
+  const plan = await h.prediction.plan(h.agent);
+  assert.equal(plan.dialogue.handoff.kind, 'compare');
+  assert.ok(plan.stages.includes('dependencies'));
+  h.cwd = path.resolve('different');
+  assert.equal(await h.prediction.dialogue(h.agent), undefined);
+});
+
+for (const mode of ['collaborate', 'guide']) test('2.4 ' + mode + ' needs consent, a live draft and the correct native boundary', async t => {
+  const h = harness(t, { proactiveHints: true });
+  assert.equal((await h.fetch('settings', { dialogueMode: mode })).error, 'confirmation-required');
+  await h.fetch('settings', { dialogueMode: mode, confirmDialogue: true });
+  claim(h, 1, '准备发布 V2.4');
+  await until(async () => !!await h.prediction.dialogue(h.agent));
+  const draft = '先不要发布，我想重新设计内部项目 ALPHA99';
+  await liveEdit(h, draft, 1);
+  assert.deepEqual((await h.step(1, [], 2)).messages, []);
+  await liveEdit(h, draft, 2, mode);
+  assert.deepEqual((await h.step(1)).messages, []);
+  const original = [{ role: 'user', content: [] }];
+  const next = await h.step(1, original, 3);
+  assert.equal(original.length, 1);
+  assert.equal(next.messages.length, 2);
+  const hint = next.messages.at(-1);
+  assert.equal(hint.source.kind, 'speculative-dialogue');
+  assert.match(hint.content[0].text, /"interest":"design"/);
+  assert.equal(hint.content[0].text.includes('"outline"'), mode === 'guide');
+  assert.doesNotMatch(JSON.stringify(hint), /ALPHA99|内部项目|发布/);
+  assert.deepEqual((await h.step(1, [], 4)).messages, []);
+  await liveEdit(h, draft, 3, mode);
+  await h.fetch('draft', { sessionId: h.agent.id, instanceId: 'live', revision: 3, withdraw: true });
+  assert.deepEqual((await h.step(1, [], 5)).messages, []);
+  await liveEdit(h, draft, 4, mode);
+  h.cwd = path.resolve('different');
+  assert.deepEqual((await h.step(1, [], 6)).messages, []);
+  assert.equal(h.calls.length, 0);
+});
+
+test('2.4 private mode revokes stored signals and rejects capture across stale tabs', async t => {
+  const h = harness(t, { proactiveHints: true });
+  claim(h, 1, '准备发布 V2.4');
+  await liveEdit(h, '先不要发布，重新设计界面');
+  assert.equal((await h.prediction.dialogue(h.agent)).conflict, true);
+  await h.fetch('settings', { dialogueMode: 'private' });
+  const stats = await h.fetch('stats');
+  assert.equal(stats.draft.sessions, 0);
+  assert.equal(stats.nextIntent.proactiveHints, false);
+  assert.equal((await liveEdit(h, '开发项目', 2, 'guide')).reason, 'private');
+  assert.equal((await livePreview(h)).draftPreview, undefined);
+  assert.equal(await h.prediction.dialogue(h.agent), undefined);
+  assert.deepEqual((await h.step(1, [], 2)).messages, []);
+});

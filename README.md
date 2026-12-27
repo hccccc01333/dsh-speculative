@@ -99,6 +99,14 @@ dsh plugin --profile my-profile remove '@local/dsh-speculative'
 
 Uninstalling does not automatically delete optional `.state` data files; remove them manually if desired. See [FAQ](docs/FAQ.md) for troubleshooting.
 
+## 2.4.0 development · Two-way prediction
+
+Enable hints and try “combine the second and third options” while an answer is streaming. Compare visible excerpts, inspect missing evidence, then insert an editable follow-up. A change of intent pauses conflicting preparation. The default keeps draft signals local. Sharing and guiding require explicit opt-in. Private input disables draft capture. [Modes and limits](docs/PRIVACY.md)
+
+## 2.3.0 development · Workspace memory
+
+In **Future Canvas → Workspace memory**, opt in for the current directory. Ask to “test V2.3 tomorrow”. With proactive hints enabled, typing “Continue” in a new chat in that directory offers a draft even after restart. Review unfinished tasks, habits and project dependencies, correct suggestions or forget this workspace. Off by default. No chat text is stored in workspace memory and drafts are never sent automatically. [Privacy and limits](docs/PRIVACY.md)
+
 ## 2.2.0 · Adaptive prediction
 
 After two completed development-to-verification transitions in a session, typing “Continue” can offer an editable regression plan. Enable proactive hints and local learning to try this. Observed project scripts, imports, tool failures and available skills influence the next suggestion.
@@ -205,6 +213,7 @@ All optional. Full list and defaults live in `readConfig` in [`index.js`](index.
 | `regionReuse` | `verified` | `off` native only · `shadow` audit only · `verified` serve validated ranges |
 | `idlePrepare` / `nextIntentMode` | `true` / `local` | Local idle preparation; `off` disables, `shadow` counts only, `model` falls back local without budget |
 | `proactiveHints` | `false` | Completions and next-step hints |
+| `dialogueMode` | `local` | Local preview, `private`, or explicitly authorized `collaborate` / `guide` |
 | `historySearch` / `sharedHistory` | `false` / `false` | Search explicitly referenced topics in the same workspace / share recent tool patterns |
 | `harnessContext` / `predictivePruning` | `false` / `false` | Add bounded context / request host pruning of long tool outputs under pressure |
 | `retainCompatibleJobs` | `true` | Keep identical in-flight read work across revisions |
@@ -219,19 +228,19 @@ All optional. Full list and defaults live in `readConfig` in [`index.js`](index.
 - The plugin performs read-only operations only. It never writes project files, never runs shell commands and never sends messages on its own.
 - Intent memory stays in session memory by default, expires after 30 minutes and clears when the session is disposed or the plugin is disabled. It does not store hidden model reasoning, file contents or full tool results.
 - Draft text is temporary until confirmed submission. EvidencePool stores references plus bounded structural metadata (headings/symbols/schema), never raw file contents.
-- Dashboard → **Clear learned preferences** or `POST /api/speculative/privacy/clear` clears local preferences, predictions, inboxes and explicitly saved workflows.
+- Dashboard → **Clear learned preferences** or `POST /api/speculative/privacy/clear` clears local preferences, predictions, inboxes, workspace memory and explicitly saved workflows.
 - Audit entries carry hashed targets only; diagnostics export recursively redacts sensitive fields.
 - New installations default to audit logging off. Dashboard settings stay in memory without `auditFile`. Existing configurations that specify a log file continue logging. Older records may contain plain paths. SQLite prediction history also requires explicit `persistentLearning=true`.
 - No external model provider is bundled; A4 model-assisted prediction is unavailable by default.
 
 Read the full [Privacy Notice](docs/PRIVACY.md).
 
-## Verification for 2.2.0
+## Verification scope for 2.4.0
 
 - Upgrading from 1.3.0? Install 1.3.1 or later and restart DSH. This fixes loading from `node_modules`.
-- All **409 tests** passed on Windows and Ubuntu with Node 22 and 24. [CI results](research/ci-evidence.json)
+- The four CI jobs cover Windows and Ubuntu with Node 22 and 24. [CI results](research/ci-evidence.json)
 - The [release report](research/release-evidence.json) checks the tested commit against the CI and product evidence.
-- We tested installation, disabling, re-enabling, linked-profile removal, Chinese draft completion, corrections, verified reuse and fallback in DSH 0.3.0-rc.5 Web and headless profiles with a scripted local model. [Acceptance scope](research/product-release-evidence.json)
+- Acceptance checks cover installation, disabling, re-enabling, linked-profile removal, workspace memory, two-way prediction, private drafts, verified reuse and fallback in DSH 0.3.0-rc.5 Web and headless profiles with a scripted local model. [Acceptance scope](research/product-release-evidence.json)
 
 ## Known limits
 
@@ -240,14 +249,14 @@ Read the full [Privacy Notice](docs/PRIVACY.md).
 - Range tiers use fixed size/hint thresholds today; they are not yet adapted from historical hit rate or resource pressure.
 - Multi-segment reuse only joins verified cached pieces. A missing gap falls back to native, whose result is then cached; there is no separate background gap-fetch before fallback.
 - Completions use an adjacent action. Native inline decoration and Tab arbitration remain unverified in DSH.
-- Personalized feedback is session-local. Only explicitly saved workflow steps carry over to another session in the same workspace.
+- Personalization is session-local by default. Saved workflows and long-term workspace memory require separate confirmation.
 - Dashboard overview counters are cumulative/session-scoped, not reset by calendar day.
 - Canvas commands and replay use local text matching. Scenario previews cover a limited set of assumptions. If you disable the plugin with a canvas tab open, DSH may keep the tab and show an unavailable-view notice.
 - A 300-scenario live paired study is optional performance research and is not a release blocker.
 
 ## Documentation
 
-- [Future UI product design](docs/FUTURE_UI.md) · [DSH extension points](docs/DSH_EXTENSIONS.md) · [V1.2.1–V2.2 roadmap](docs/ROADMAP.md) (Chinese)
+- [Future UI product design](docs/FUTURE_UI.md) · [DSH extension points](docs/DSH_EXTENSIONS.md) · [V1.2.1–V2.4 roadmap](docs/ROADMAP.md) (Chinese)
 - [FAQ and troubleshooting](docs/FAQ.md)
 - [Privacy Notice](docs/PRIVACY.md)
 - [Release review V1.2](research/v1.2-release-review.md)

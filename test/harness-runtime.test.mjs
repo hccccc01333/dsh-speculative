@@ -588,3 +588,35 @@ test('2.2 interrupted or unrelated projects do not train the handoff even with s
   h.disable();
   assert.equal((await h.plan(agent)).next, undefined);
 });
+
+test('2.4 a conflicting edit pauses a speculative read without interrupting the turn, erasure allows fresh work', async () => {
+  const agent = { id: 'live', cwd: a };
+  const jobs = [];
+  const runtime = createHarnessPrediction({
+    config: { maxDraftSessions: 4, idlePrepare: true, nextIntentMode: 'local', maxPrefetch: 2,
+      prefetchTimeoutMs: 1000, prefetchEnabled: true },
+    getAgent: () => agent, learning: () => true, tools: { getAll: () => [{ name: 'read' }] },
+    cwdOf: async () => agent.cwd, drop() {},
+    schedule(snapshot) {
+      jobs.push(snapshot);
+      return new Promise(resolve => snapshot.signal.addEventListener('abort', () => resolve(undefined)));
+    },
+  });
+  runtime.begin('live', 1, '准备发布').bind(a);
+  async function glob(file) {
+    runtime.observe({ agent, name: 'glob', toolStep: {} }, { isError: false, value: { root: '.', paths: [file] } });
+    await new Promise(resolve => setImmediate(resolve));
+  }
+  await glob('app.js');
+  assert.equal(jobs.length, 1);
+  const draft = { sessionId: 'live', phase: 'plain', rawPhase: 'plain', text: '先不要发布' };
+  assert.equal(runtime.edit(draft), true);
+  assert.equal(jobs[0].signal.aborted, true);
+  await glob('next.js');
+  assert.equal(jobs.length, 1);
+  assert.equal((await runtime.api.plan(agent)).turn, 1);
+  runtime.edit({ ...draft, text: '' });
+  await glob('next.js');
+  assert.equal(jobs.length, 2);
+  await runtime.close();
+});

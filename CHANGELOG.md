@@ -1,5 +1,21 @@
 # Changelog
 
+## 2.4.0 — Two-way prediction (unreleased)
+
+- Preserve the new direction in punctuated corrections. Reject ambiguous, out-of-range or misnumbered option references.
+
+- Prepare follow-up outlines from public answer text and update them when the user edits a draft. Recheck matching directions on the next confirmed task.
+- Display live previews in the conversation, compare selected options and append an editable follow-up after validation.
+- Add local, private, shared-intent and guided modes. Share only fixed labels and optional outlines with explicit consent at subsequent native steps.
+- Guard stale attempts, revisions, withdrawn drafts and workspace changes. Pause conflicting speculative work without cancelling confirmed actions.
+
+## 2.3.0 — Workspace memory (unreleased)
+
+- Opt in per workspace to resume planned, failed and interrupted work across restarts.
+- Learn task sequences, preferred response style and weekly patterns locally. Prioritize pinned and time-sensitive tasks.
+- Use observed imports, tests and explicitly grouped package relationships as proposal signals.
+- Manage tasks, preferences and relationships in Future Canvas. Recheck the directory and memory revision before applying changes or filling a draft.
+
 ## 2.2.0 — Adaptive prediction (2026-12-27)
 
 - Fix short Chinese completions such as `继续` and `检查` when proactive hints are enabled.

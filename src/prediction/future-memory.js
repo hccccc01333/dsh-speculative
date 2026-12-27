@@ -22,7 +22,7 @@ const actions = [
 const sensitive = /https?:\/\/|password|token\s*[:=]|secret\s*[:=]|api[_-]?key|密钥|密码|口令|[\x60]{3}|-----BEGIN|[\w.-]+@[\w.-]+\.\w+|(?:\d[ -]?){13}/i;
 const makeFlow = /^(?:以后都(?:按照|按|用)这个流程来?|以后都这样做|生成工作流|保存这个流程|use this workflow from now on)[。!！]?$/i;
 const ttl = 30 * 60 * 1000;
-const label = (id, zh) => actions.find(row => row[0] === id)?.[zh ? 2 : 3];
+export const actionLabel = (id, zh) => actions.find(row => row[0] === id)?.[zh ? 2 : 3];
 
 export function classifyAction(text) {
   if (/不要|不必|不用|无需|禁止|先别|取消|别再|do not|don't|instead of/i.test(text)) return;
@@ -151,7 +151,7 @@ export class FutureMemory {
     }
     s.next = transitions(s.trace);
     const repeat = repeated(s.trace);
-    s.pattern = repeat && { count: repeat.count, steps: repeat.steps.map(a => label(a, s.zh)) };
+    s.pattern = repeat && { count: repeat.count, steps: repeat.steps.map(a => actionLabel(a, s.zh)) };
   }
   #keep(s, kind, text, tools = []) {
     s.inbox = s.inbox.filter(row => row.text !== text);
@@ -168,9 +168,9 @@ export class FutureMemory {
   view(id, scope) {
     const s = this.#live(id);
     if (!s || s.scope !== scope || this.#pending.has(id)) return;
-    const next = s.next && { ...s.next, text: label(s.next.id, s.zh) };
+    const next = s.next && { ...s.next, text: actionLabel(s.next.id, s.zh) };
     const recent = s.trace.slice(-6);
-    const steps = recent.slice(recent.lastIndexOf(null) + 1).map(a => label(a, s.zh));
+    const steps = recent.slice(recent.lastIndexOf(null) + 1).map(a => actionLabel(a, s.zh));
     return { token: s.token, next, inbox: s.inbox, pattern: s.pattern, workflow: s.workflow,
       recent: steps.length >= 2 ? steps : undefined, requested: s.requested };
   }

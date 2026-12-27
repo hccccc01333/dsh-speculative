@@ -43,6 +43,19 @@ export class WorkspaceLibrary {
     this.#pending = action.catch(() => {});
     return action;
   }
+  // Run scoped projections and updates in the same queue as
+  // clears. Concurrent sessions may finish in either order.
+  transact(operation) {
+    return this.#queue(async () => {
+      const db = await this.#open();
+      if (!db || this.#clearing) return;
+      const all = this.#spec.global.schema.parse(db.global.get());
+      const { next, result } = await operation(all);
+      if (this.#clearing) return;
+      if (next) await db.global.set(this.#spec.global.schema.parse(next));
+      return result;
+    });
+  }
   save(scope, steps, current, expected) {
     return this.#queue(async () => {
       if (!this.#valid(steps) || !/^[a-f0-9]{64}$/.test(scope)) return 'invalid';

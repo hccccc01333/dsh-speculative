@@ -298,17 +298,19 @@ window.__ModuleLoader__.load({
         }) }).catch(() => {});
     }
 
-    function useDraft(sessionId, draft, revision, phase, optedIn) {
+    function useDraft(sessionId, draft, revision, phase, optedIn, dialogueMode, dialogueTurn) {
       const burst = React.useRef(null);
       const [published, setPublished] = React.useState('');
       const active = phase === 'plain';
       const eligible = active && (draft.trim().length >= MIN_CHARS ||
         (optedIn && /^(继续|检查|审查|验证|回归)$/.test(draft)) ||
         /^(占比|差额|差值|合计|均值|待办|分工)$/.test(draft.trim()));
-      const signature = JSON.stringify({ sessionId, instanceId, instanceStartedAt, revision,
-        phase: active ? 'plain' : 'busy', rawPhase: phase, text: eligible ? draft : '' });
+      const signature = JSON.stringify({ sessionId, instanceId, instanceStartedAt, revision, dialogueMode, dialogueTurn,
+        phase: active ? 'plain' : 'busy', rawPhase: phase, text: eligible && dialogueMode && dialogueMode !== 'private' ? draft : '' });
       React.useEffect(() => {
-        if (!sessionId || !Number.isSafeInteger(revision) || phase === 'adjudicating') return;
+        if (dialogueMode === 'private') { burst.current = null; setPublished(''); }
+        if (!dialogueMode && eligible && burst.current?.id !== sessionId) burst.current = { id: sessionId, start: Date.now() };
+        if (!sessionId || !Number.isSafeInteger(revision) || !dialogueMode || dialogueMode === 'private' || phase === 'adjudicating') return;
         const controller = new AbortController();
         let delay = 0;
         if (eligible) {
@@ -326,12 +328,18 @@ window.__ModuleLoader__.load({
         };
         if (!active) { post(); return; }
         const timer = setTimeout(post, delay);
-        return () => { clearTimeout(timer); controller.abort(); };
+        return () => {
+          clearTimeout(timer); controller.abort();
+          if (eligible && ['collaborate', 'guide'].includes(dialogueMode)) {
+            void fetch(ROUTE, { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ sessionId, instanceId, revision, dialogueTurn, withdraw: true }) }).catch(() => {});
+          }
+        };
       }, [signature]);
       return published === signature;
     }
 
-    function usePrediction(sessionId, revision, enabled, refresh, cwd) {
+    function usePrediction(sessionId, revision, enabled, refresh, cwd, streaming) {
       const [response, setResponse] = React.useState(null);
       const [changes, changed] = React.useState(0);
       React.useEffect(() => {
@@ -358,12 +366,12 @@ window.__ModuleLoader__.load({
           const valid = data?.sessionId === sessionId && data.draftPreview?.instanceId === instanceId &&
             data.draftPreview?.revision === revision;
           setResponse(valid ? { ...data, cwd } : null);
-          if (valid && (data.draftPreview.state === 'preparing' || data.draftPreview.pending ||
-            data.plans?.some(p => p.status === 'preparing'))) timer = setTimeout(update, 350);
+          if (valid && (streaming || data.draftPreview.dialogue?.phase === 'streaming' || data.draftPreview.state === 'preparing' || data.draftPreview.pending ||
+            data.plans?.some(p => p.status === 'preparing'))) timer = setTimeout(update, streaming ? 850 : 350);
         };
         update();
         return () => { controller.abort(); clearTimeout(timer); };
-      }, [sessionId, revision, enabled, refresh, cwd, changes]);
+      }, [sessionId, revision, enabled, refresh, cwd, changes, streaming]);
       return enabled && response?.cwd === cwd && response?.sessionId === sessionId && response.draftPreview?.revision === revision ? response : null;
     }
 
@@ -525,7 +533,7 @@ window.__ModuleLoader__.load({
     }
 
     // Read only the latest public exchange. Reasoning, raw tool arguments and
-    // partial text never become suggestion material or leave the renderer.
+    // hidden blocks are never included. Only public prose can enter a preview.
     function latestExchange(chat, sessionId, cwd) {
       const order = chat?.timeline?.turnOrder;
       if (!Array.isArray(order) || !order.length) return null;
@@ -551,6 +559,12 @@ window.__ModuleLoader__.load({
       if (records.some(n => n.interrupted || ['steering', 'model-retry', 'turn-error', 'turn-max-tokens', 'command'].includes(n.kind))) return skip;
       const messages = records.filter(n => n.kind === 'assistant' && n.turn === turn);
       if (boundary.status === 'open') {
+        const visible = stream.partial?.blocks?.slice?.(-24);
+        if (!stream.runningCalls?.length && Array.isArray(visible) && !visible.some(b => b.kind === 'tool-call')) {
+          const prose = visible.filter(b => b.kind === 'text' && typeof b.text === 'string')
+            .map(b => b.text.slice(0, 3000)).join('').slice(0, 3000).trim();
+          if (prose && !privateText(prose)) return { key, phase: 'responding', turn, answer: prose };
+        }
         if (messages.length || stream.runningCalls?.length ||
             stream.partial?.blocks?.some(b => b.kind === 'tool-call' || (b.kind === 'text' && b.text?.trim()))) return { key, phase: 'responding' };
         return { key, phase: 'waiting', request, start: boundary.start.time };
@@ -674,6 +688,143 @@ window.__ModuleLoader__.load({
       }
       const items = [...new Set(headings.length >= 2 ? headings : bullets)];
       return items.length >= 2 && items.length <= 5 ? items : [];
+    }
+
+    // Turn-local labels and excerpts stay in the renderer. Only visible text
+    // is eligible. Incomplete lists never supply made-up option names.
+    function dialogueOptions(answer) {
+      const rows = [];
+      for (const line of answer.split('\n')) {
+        const number = /^(\d+)([.、)])(\d?)/.exec(line);
+        if (number && (number[1] !== String(rows.length + 1) || (number[2] === '.' && number[3]))) return [];
+        const hit = /^(?:#{1,4}\s+|\*\*|(?:[1-5][.、)]\s*)|(?=方案\s*[一二三四五六七八九十\d]|Option \d))(.+?)(?:\*\*)?$/i.exec(line);
+        if (hit) {
+          const raw = hit[1].replace(/\*\*/g, '').trim();
+          const parts = raw.split(/[。；]|\s+—\s+/);
+          const title = parts.shift();
+          if (!title || title.length > 70 || /[<>\[\]{}\x60|\\]/.test(raw)) return [];
+          rows.push({ title, detail: parts.join(' · ').slice(0, 136) });
+        } else if (line.trim() && rows.length && !/[<>\[\]\x60]/.test(line)) {
+          const row = rows.at(-1);
+          row.detail = [row.detail, line.trim()].filter(Boolean).join(' · ').slice(0, 200);
+        }
+      }
+      const numbered = rows.filter(row => {
+        const match = /^(?:方案\s*|Option\s+)([一二三四五六七八九十百零两\d]+)/i.exec(row.title);
+        if (!match) return false;
+        row.number = match[1];
+        return true;
+      });
+      const options = numbered.length ? numbered : rows;
+      if (numbered.some((row, i) => row.number !== '一二三四五'[i] && row.number !== String(i + 1))) return [];
+      return options.length >= 2 && options.length <= 5 ? options : [];
+    }
+
+    const dialogueCSS = uiBase + `
+      .dsh-dialogue {font-size:14px;line-height:1.5;padding-block:10px;container-type:inline-size;min-width:0}
+      .dsh-dialogue .strand {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+      .dsh-dialogue .strand small {color:var(--sub);font-size:12px}
+      .dsh-dialogue .strand>svg {color:var(--ink)}
+      .dsh-dialogue .close {margin-inline-start:auto;color:var(--sub)}
+      .dsh-dialogue .paths {padding-block:5px;gap:3px}
+      .dsh-dialogue .paths button {font-size:13px}
+      .dsh-dialogue .paths button[aria-pressed=true] {font-weight:600}
+      .dsh-dialogue .pieces {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(178px,100%),1fr));gap:12px;margin-block:8px}
+      .dsh-dialogue .piece {border-inline-start:2px solid var(--ink);padding-inline-start:11px;min-width:0}
+      .dsh-dialogue .piece span {display:block;color:var(--sub);font-size:13px;margin-top:3px}
+      .dsh-dialogue details {margin:5px 0 9px;font-size:13px}
+      .dsh-dialogue details summary {color:var(--ink);padding:5px 0}
+      .dsh-dialogue table {table-layout:fixed;border-collapse:collapse;width:100%;font-size:13px}
+      .dsh-dialogue th,.dsh-dialogue td {padding:5px 6px;text-align:start;vertical-align:top;border-bottom:1px solid var(--line)}
+      .dsh-dialogue td:empty:after {content:"—";color:var(--sub)}
+      .dsh-dialogue th:first-child {width:22%}
+      .dsh-dialogue .proposal {background:var(--soft);padding:10px 13px;border-radius:10px}
+      .dsh-dialogue .proposal p {margin:5px 0 9px;font-weight:500}
+      .dsh-dialogue .steps {display:flex;align-items:center;gap:7px;flex-wrap:wrap;font-size:13px;color:var(--ink)}
+      .dsh-dialogue .steps i {height:1px;flex:1 1 15px;max-width:38px;background:currentColor;opacity:.3}
+      .dsh-dialogue .strand .primary {margin-inline-start:auto;font-size:13px}
+      .dsh-dialogue .warning {color:var(--text);font-size:13px;margin:4px 0}
+      @container(max-width:405px){.dsh-dialogue .pieces{grid-template-columns:1fr}.dsh-dialogue .strand .primary{margin:0}}
+    `;
+
+    function DialoguePreview({ view, rows, draft, apply, dismiss, streaming, selection }) {
+      const [chosen, choose] = React.useState(selection.kind);
+      const [opened, open] = React.useState(selection.open);
+      const expanded = !!draft || !!chosen;
+      const [busy, setBusy] = React.useState(false);
+      const [failed, setFailed] = React.useState(false);
+      const branch = view.branches.find(b => b.kind === chosen) ?? view.branches[0];
+      const actions = {
+        redirect: ['调整方向', 'Reconsider', '先保留已有成果，重新确认目标和约束。', 'Keep useful work and clarify the new goal and constraints.'],
+        tests: ['验证方案', 'Verify', '先列出最小回归用例、预期结果和验收条件。', 'List minimal regression cases, expected results and acceptance criteria.'],
+        design: ['设计推演', 'Explore design', '从用户路径出发，对照现有约束，给出可验证的交互原型。', 'Trace the user journey and propose a prototype that fits the constraints.'],
+        risk: ['检查风险', 'Check risks', '逐项列出假设、验证依据和失败时的回退方式。', 'List assumptions, supporting evidence and a fallback for each risk.'],
+        implement: ['实施路径', 'Implementation', '列出涉及的模块、修改顺序和对应测试，先给计划。', 'Outline the modules, changes and tests before implementing.'],
+        explain: ['举例解释', 'Explain', '用一个具体例子解释原理，再指出适用边界。', 'Explain with a concrete example and identify its limits.'],
+        release: ['发布检查', 'Release checks', '只核对发布条件和未完成项，等待确认。', 'Review release readiness and outstanding checks. Wait for confirmation.'],
+        compare: ['方案对比', 'Compare', '按成本、依赖和风险比较方案，标出缺失的依据。', 'Compare cost, dependencies and risk. Flag missing evidence.'],
+        merge: ['合并推演', 'Combine', '提取共用部分，列出冲突和取舍，再给出合并方案与验证步骤。', 'Identify shared parts, resolve trade-offs and propose a combined plan with checks.'],
+      };
+      const steps = {
+        scope: ['范围','Scope'], regression: ['回归用例','Cases'], verify: ['验收','Verify'],
+        constraints: ['约束','Constraints'], alternatives: ['备选路径','Alternatives'], prototype: ['原型','Prototype'],
+        assumptions: ['假设','Assumptions'], evidence: ['依据','Evidence'], fallback: ['回退','Fallback'],
+        changes: ['改动','Changes'], concept: ['概念','Concept'], example: ['示例','Example'], limits: ['边界','Limits'],
+        cost: ['成本','Cost'], dependencies: ['依赖','Dependencies'], risk: ['风险','Risk'],
+        common: ['共用部分','Shared parts'], conflicts: ['冲突','Conflicts'], approval: ['确认','Confirm'], retain: ['已有成果','Keep'],
+      };
+      const label = kind => tr(...actions[kind].slice(0, 2));
+      const indices = view.selected.length ? view.selected : rows.map((_, i) => i + 1).slice(0, 3);
+      const options = ['compare', 'merge', 'risk'].includes(branch.kind) ? indices.map(n => rows[n - 1]).filter(Boolean) : [];
+      const dimensions = [
+        ['cost', /成本|费用|资源|等待|开销|延迟|耗时|cost|latency|wait|resource/i],
+        ['dependencies', /依赖|需要|必须|前提|依靠|depend|requir|prerequisite/i],
+        ['risk', /风险|失效|失败|隔离|可能|冲突|risk|stale|fail|conflict/i],
+      ];
+      const facts = dimensions.map(([type, pattern]) => [type, options.map(o =>
+        o.detail.split(/[。，；·,;]|\. /).map(x => x.trim()).find(s => pattern.test(s)))]);
+      const description = tr(...actions[branch.kind].slice(2));
+      const prefix = draft ? (/(?:[。！？.!?，,：:]|我想|我希望)$/.test(draft.trim()) ? '' : tr('，', '. ')) : '';
+      const phrase = prefix + description;
+      const button = (props, ...children) => h('button', { type: 'button', onMouseDown: e => e.preventDefault(), ...props }, ...children);
+      const write = async () => {
+        if (busy) return;
+        setBusy(true);
+        const ok = await apply(phrase);
+        setFailed(!ok); setBusy(false);
+      };
+      return h('section', { className: 'dsh-future dsh-dialogue', 'data-kind': 'dialogue', 'aria-label': tr('对话推演', 'Dialogue preview') },
+        h('style', null, dialogueCSS),
+        h('div', { className: 'strand' }, cue('branch', 18),
+          h('strong', null, view.conflict ? tr('可能要换个方向', 'Possible change of direction')
+            : streaming ? tr('回答中的下一步', 'While the answer develops') : tr('沿着这个问题', 'Explore this question')),
+          h('small', null, view.mode === 'local' ? tr('本地预览', 'Local preview') :
+            view.mode === 'guide' ? tr('主动引导', 'Guided') : tr('实时协作', 'Shared intent')),
+          button({ className: 'close', onClick: dismiss, 'aria-label': tr('关闭推演', 'Dismiss preview') }, cue('close'))),
+        view.conflict && h('div', { className: 'warning' }, tr('已暂停冲突的预测准备。正在执行的任务仍由你控制。', 'Conflicting preparation paused. Running work remains under your control.')),
+        h('div', { className: 'strand paths' }, ...view.branches.map(b => button({ key: b.kind,
+          'aria-pressed': branch === b, onClick: () => { selection.kind = b.kind; choose(b.kind); setFailed(false); } }, label(b.kind)))),
+        expanded && options.length > 0 && h('div', { className: 'pieces' }, ...options.map(o => h('div', { className: 'piece', key: rows.indexOf(o) },
+          h('strong', null, o.title), o.detail && h('span', null, o.detail)))),
+        expanded && options.length > 1 && h('details', { open: opened, onToggle: e => {
+          selection.open = e.currentTarget.open; open(selection.open);
+        } },
+          h('summary', null, tr('核对成本、依赖与风险', 'Check costs, dependencies and risks')),
+          h('table', null,
+            h('thead', null, h('tr', null, h('th', null, tr('依据', 'Evidence')),
+              ...options.map(o => h('th', { key: rows.indexOf(o) }, o.title)))),
+            h('tbody', null, ...facts.map(([type, evidence]) =>
+              h('tr', { key: type }, h('th', { scope: 'row' }, tr(...steps[type])),
+                ...evidence.map((value, i) => h('td', { key: i }, value)))))),
+          h('small', null, tr('摘自当前回复，横线表示未找到对应说明。', 'From this answer. A dash means no matching statement was found.'))),
+        expanded && h('div', { className: 'proposal' },
+          h('div', { className: 'steps' }, ...branch.steps.flatMap((step, i) => [
+            i ? h('i', { key: i, 'aria-hidden': true }) : null, h('span', { key: step }, tr(...steps[step]))])),
+          h('p', null, description),
+          h('div', { className: 'strand' },
+            h('small', { role: 'status' }, failed ? tr('内容已变化，请重新检查草稿。', 'Content changed. Check the draft.')
+              : tr('只填入草稿，由你发送', 'Review before sending')),
+            button({ className: 'primary', disabled: busy, onClick: write }, tr('采用这个方向', 'Use in draft'), cue('insert', 15)))));
     }
 
     const continuationCSS = uiBase + `
@@ -1120,6 +1271,13 @@ window.__ModuleLoader__.load({
       .dsh-future .warn {color:inherit;border-left:2px solid #bd8131;padding-left:7px}
       .dsh-future .memory .memo {border-inline-start:2px solid var(--ink);padding:4px 10px;white-space:pre-wrap}
       .dsh-future .memory ol {padding-left:22px;margin:6px 0}
+      .dsh-future .workspace-memory .task-trail {list-style:none;border-inline-start:1px solid var(--line);margin:15px 6px;padding:0 0 0 15px}
+      .dsh-future .task-trail li {position:relative;margin-bottom:17px}
+      .dsh-future .task-trail li:before {content:"";position:absolute;inset-inline-start:-19px;top:8px;width:7px;height:7px;border-radius:50%;background:var(--sub)}
+      .dsh-future .task-trail li:first-child:before {background:var(--ink);box-shadow:0 0 0 4px var(--wash)}
+      .dsh-future .task-trail strong {display:block;font-size:16px;padding-block:2px}
+      .dsh-future .workspace-memory .relations {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,175px),1fr));max-height:240px;overflow:auto;font-variant-numeric:tabular-nums;line-height:2;color:var(--ink)}
+      .dsh-future .workspace-memory .row button[aria-pressed=true] {box-shadow:inset 0 0 0 1px var(--ink);color:var(--ink)}
       .dsh-future .memory textarea,.dsh-future .memory pre {display:block;width:100%;font:inherit;line-height:1.55;padding:11px;border:1px solid var(--line);border-radius:9px;color:inherit;background:var(--hover);white-space:pre-wrap;overflow-wrap:anywhere;resize:vertical;margin:8px 0}
       .dsh-future .memory .row button,.dsh-future .tools form button {font-size:13px;background:var(--hover)}
       .dsh-future .memory .row button:first-child,.dsh-future .tools form button {color:var(--ink);background:var(--soft)}
@@ -1323,6 +1481,94 @@ window.__ModuleLoader__.load({
       ].join('\n');
     }
 
+    function WorkspaceMemoryPanel({ data: m, busy, send, insert }) {
+      const [pending, confirm] = React.useState(null);
+      const active = m.mode === 'on', paused = m.mode === 'paused';
+      const labels = {
+        'inspect-tests': ['验证结果', 'Verify results'], 'inspect-related-files': ['检查代码', 'Inspect code'],
+        'key-points': ['提炼重点', 'Key points'], implementation: ['功能开发', 'Implementation'], tests: ['回归测试', 'Regression tests'],
+        review: ['代码审查', 'Code review'], release: ['发布检查', 'Release checks'], report: ['工作报告', 'Report'],
+        workflow: ['工作流', 'Workflow'], team: ['团队分工', 'Team'], plugins: ['插件', 'Plugins'],
+        schedule: ['日程', 'Schedule'], context: ['整理上下文', 'Context'], 'propose-fix': ['分析故障', 'Diagnosis'],
+        summarize: ['总结', 'Summary'], explain: ['解释', 'Explanation'], table: ['表格', 'Table'],
+        analyze: ['分析', 'Analysis'], compare: ['对比', 'Comparison'], translate: ['翻译', 'Translation'],
+        visualize: ['可视化', 'Visualization'], examples: ['示例', 'Examples'], exercise: ['练习', 'Exercise'],
+        'continue-writing': ['续写', 'Writing'], 'revise-draft': ['修订', 'Revision'], read: ['阅读', 'Reading'],
+      };
+      const label = task => tr(...labels[task]);
+      const title = item => [item.version, label(item.task)].filter(Boolean).join(' ');
+      const button = (text, onClick, props) => h('button', { type: 'button', disabled: busy, onClick, ...props }, text);
+      const change = (text, action, args = {}, ask = false) => button(text, () => {
+        if (ask) return confirm({ text, command: { action, ...args }, revision: m.revision });
+        confirm(null);
+        return send({ action, ...args });
+      });
+      const status = active ? tr(m.open.length + ' 项待办', m.open.length + ' open') : paused ? tr('已暂停', 'Paused')
+        : m.mode === 'off' ? tr('未开启', 'Off') : tr('不可用', 'Unavailable');
+      const row = (...children) => h('div', { className: 'row' }, ...children);
+      function task(item) {
+        const reason = item.reason === 'planned' ? tr('已计划', 'Planned') : item.reason === 'failed'
+          ? tr('上次操作失败', 'Last step failed') : tr('上次中断', 'Interrupted');
+        const date = item.due ? tr('日期 ', 'Due ') + new Date(item.due).toLocaleDateString()
+          : new Date(item.at).toLocaleDateString();
+        const draft = tr('继续' + title(item) + '，先核对当前进度和未完成项。',
+          'Continue ' + title(item) + '. Check progress and outstanding work first.');
+        return h('li', { key: item.id },
+          h('small', null, [item.pinned && tr('已置顶', 'Pinned'), reason, date].filter(Boolean).join(' · ')),
+          h('strong', null, title(item)),
+          row(button(tr('填入草稿', 'Draft next step'), () => insert(draft)),
+            change(item.pinned ? tr('取消置顶', 'Unpin') : tr('置顶', 'Pin'), 'pin', { id: item.id }),
+            change(tr('标记完成', 'Mark done'), 'done', { id: item.id }),
+            change(tr('不再建议此类', 'Avoid this task type'), 'avoid', { task: item.task })));
+      }
+      const styles = { auto: tr('自动', 'Auto'), brief: tr('简洁', 'Brief'), detailed: tr('详细', 'Detailed') };
+      const { graph, profile } = m;
+      const top = active && m.open.find(t => t.task !== m.avoid);
+      return h('details', { className: 'workspace-memory memory tools' },
+        h('summary', null, cue('branch'), tr('工作区记忆', 'Workspace memory'),
+          h('small', null, top ? title(top) : status)),
+        m.mode === 'unavailable' ? h('p', null, tr('暂时无法读取本地存储。', 'Local storage unavailable.'))
+          : h(React.Fragment, null,
+            m.writeFailed && h('p', { role: 'alert' }, tr('上次保存失败，记录可能不完整。', 'Last save failed. Some history may be missing.')),
+            !active && h('p', null, paused
+              ? tr('保留已有记忆，暂停记录和预测。', 'Saved history is retained. Learning and recall are paused.')
+              : tr('仅在此工作区跨会话保存任务类别、版本、日期、表达偏好和依赖关系摘要。不保存聊天原文。可随时暂停或清除。',
+                'Save task types, versions, dates, preferences and hashed dependencies across sessions in this workspace. No chat text is saved. Pause or forget anytime.')),
+            row(active ? change(tr('暂停记忆', 'Pause memory'), 'pause') : paused
+              ? change(tr('恢复记忆', 'Resume memory'), 'resume') : change(tr('开启工作区记忆', 'Enable workspace memory'), 'enable', {}, true),
+              (active || paused) && change(tr('忘记此工作区', 'Forget workspace'), 'forget', {}, true)),
+            active && h(React.Fragment, null,
+              h('small', null, m.workspace + ' · ' + status + ' · ' + tr('最近完成 ' + m.samples + ' 项', m.samples + ' completed')),
+              m.avoid && row(h('span', null, tr('已忽略 ', 'Ignoring ') + label(m.avoid)), change(tr('恢复建议', 'Allow again'), 'allow')),
+              m.open.length ? h('ol', { className: 'task-trail' }, m.open.map(task))
+                : h('p', null, tr('中断、失败和计划中的任务会出现在这里。', 'Interrupted, failed and planned tasks will appear here.')),
+              h('details', null, h('summary', null, tr('习惯与偏好', 'Habits & preferences'),
+                h('small', null, styles[m.style === 'auto' ? profile.preferred : m.style])),
+                row(...Object.entries(styles).map(([style, text]) =>
+                  button(text, () => send({ action: 'style', style }), { key: style, 'aria-pressed': m.style === style }))),
+                profile.frequent.length > 0 && h('p', null, tr('常做任务 · ', 'Frequent · ') + profile.frequent.map(label).join(' / ')),
+                ...profile.routines.map(r => row(h('span', null, label(r.from) + ' → ' + label(r.to) + ' × ' + r.count),
+                  change(tr('不再建议此类', 'Avoid this task type'), 'avoid', { task: r.to }))),
+                ...profile.weekly.map(r => row(h('span', null, tr('往周同一时段 · ', 'This time in previous weeks · ') + label(r.task) + ' × ' + r.count),
+                  change(tr('不再建议此类', 'Avoid this task type'), 'avoid', { task: r.task }))),
+                h('small', null, tr('最近 90 天，越近期的行为权重越高。', 'Last 90 days, weighted toward recent activity.')),
+                row(change(tr('重置偏好与习惯', 'Reset preferences and habits'), 'resetProfile', {}, true))),
+              h('details', null, h('summary', null, tr('项目与工作区关系', 'Project & workspace links'),
+                h('small', null, tr(graph.nodes + ' 个模块', graph.nodes + ' modules'))),
+                h('small', null, tr('编号代表本视图中的模块。箭头指向依赖项。', 'Numbers identify modules in this view. Arrows point to dependencies.')),
+                graph.scripts.length > 0 && h('p', null, graph.scripts.join(' · ')),
+                h('div', { className: 'relations' },
+                  ...graph.links.map(l => h('div', { key: l.workspace }, l.direction === 'dependent'
+                    ? l.workspace + ' → ' + m.workspace : m.workspace + ' → ' + l.workspace)),
+                  ...graph.edges.map(e => h('div', { key: e.from + '-' + e.to },
+                    (e.kind === 'test' ? tr('测试 ', 'Test ') : tr('模块 ', 'Module ')) + e.from + ' → ' + tr('模块 ', 'Module ') + e.to))),
+                row(change(tr('清除关系', 'Clear links'), 'resetGraph', {}, true)))),
+            pending?.revision === m.revision && pending && row(
+              h('strong', { role: 'status' }, pending.text + '?'),
+              button(tr('确认', 'Confirm'), () => { confirm(null); return send(pending.command); }),
+              button(tr('取消', 'Cancel'), () => confirm(null)))));
+    }
+
     function MemoryPanel({ memory: m, busy, send, verify, insert, requested }) {
       const available = m.pattern?.steps || m.recent;
       const started = (requested || m.requested) && available;
@@ -1475,9 +1721,10 @@ window.__ModuleLoader__.load({
                 live.showPriority(result.director.revision);
               }
               for (const refresh of refreshHints) refresh(sessionId);
-              setExpanded('');
-              if (payload?.memory) setFlowRequest(0);
-              select([]); setText('');
+              if (!payload?.longMemory) {
+                setExpanded(''); select([]); setText('');
+                if (payload?.memory) setFlowRequest(0);
+              }
               const change = payload?.memory?.action;
               announce(change === 'save' ? tr('已保存到当前工作区', 'Saved for this workspace')
                 : change === 'keep' ? tr('已放入「未来记忆」中的收件箱。', 'Added to the inbox in Future Memory.')
@@ -1490,7 +1737,7 @@ window.__ModuleLoader__.load({
                 limit: ['本轮方向或锁定数量已达上限。', 'Branch or pin limit reached.'],
                 invalid: ['试试「保留」「取消」「合并」或「如果…」。', 'Try keep, cancel, merge or what if.'],
               };
-              const problem = payload?.memory && ({
+              const problem = (payload?.memory || payload?.longMemory) && ({
                 invalid: ['请检查步骤长度、敏感内容或方向。', 'Check step length, sensitive content or direction.'],
                 stale: ['记忆已更新，请重新检查。', 'Memory changed. Check again.'],
                 limit: ['已达到工作区保存上限。', 'Workspace storage limit reached.'],
@@ -1516,11 +1763,12 @@ window.__ModuleLoader__.load({
 
       const root = (...children) => h('section', { className: 'dsh-future', 'aria-label': canvasTitle() },
         h('style', null, canvasStyles), ...children);
-      if (!data?.goal) return root(h('div', { className: 'empty' }, cue('branch', 28), h('strong', null, tr('从一个问题开始', 'Start with a question')),
+      const emptyCanvas = () => h('div', { className: 'empty' }, cue('branch', 28), h('strong', null, tr('从一个问题开始', 'Start with a question')),
         h('small', { role: 'status' }, notice || (data
           ? tr('发送一条具体目标，画布会在本会话中展示后续方向。', 'Send a specific goal to see directions for this session.')
-          : tr('正在读取当前目标…', 'Loading the goal…')))));
-      const lab = labFor(data.goal);
+          : tr('正在读取当前目标…', 'Loading the goal…'))));
+      if (!data?.goal && !data?.longMemory) return root(emptyCanvas());
+      const lab = data.goal && labFor(data.goal);
       const branches = data.branches;
       const ids = selection.filter(id => branches.some(b => b.id === id && !b.archived));
       const action = (name, targets = ids) => request.current?.({ revision: data.revision, action: name, ids: targets });
@@ -1539,7 +1787,7 @@ window.__ModuleLoader__.load({
         }
         return callback();
       });
-      const insert = (branch, fromMemory) => {
+      const insert = (branch, fromMemory, memoryRevision) => {
         const slot = editors.get(sessionId)?.current;
         const blocked = () => announce(tr('请等待会话空闲并清空输入框，再填入。', 'Wait for an idle session and an empty composer.'));
         if (!slot?.canvasIdle || slot.cwd !== cwd || slot.composing.current) return blocked();
@@ -1565,8 +1813,17 @@ window.__ModuleLoader__.load({
           } catch { /* A native input transition can invalidate the captured range. */ }
           blocked();
         };
+        if (memoryRevision) return request.current?.(null, fresh =>
+          fresh.revision === data.revision && fresh.longMemory?.mode === 'on' && fresh.longMemory.revision === memoryRevision
+            ? applyDraft(fresh) : announce(tr('记忆已更新，请重新检查。', 'Memory changed. Check again.')));
         return branch ? request.current?.(null, applyDraft) : verifyMemory(applyDraft);
       };
+      const workspacePanel = data.longMemory && !data.folded && h(WorkspaceMemoryPanel, {
+        data: data.longMemory, busy, insert: prompt => insert(null, prompt, data.longMemory.revision),
+        send: change => request.current?.({ revision: data.revision,
+          longMemory: { ...change, revision: data.longMemory.revision, confirm: true } }),
+      });
+      if (!data.goal) return root(workspacePanel, emptyCanvas());
       const paths = data.folded ? live.slice(0, 1) : live;
       const learned = memory?.next && paths.find(b => b.id === data.director?.learnedBranch);
       const lead = paths.find(b => b.id === data.priority) || (!magnet && learned) || paths[0];
@@ -1652,6 +1909,7 @@ window.__ModuleLoader__.load({
         h('small', { className: 'note', role: 'status' }, notice),
         data.director?.quiet && h('p', { className: 'meta' }, tr('最近关闭了几次提示，输入区暂缓推荐。', 'Suggestions paused after recent dismissals.')),
         lab && !data.folded && h(InteractiveLab, { spec: lab, key: data.turn }),
+        workspacePanel,
         memory && !data.folded && h(MemoryPanel, { key: memory.token + ':' + flowRequest, memory, busy, send: sendMemory,
           requested: !!flowRequest, insert: prompt => insert(null, prompt), verify: verifyMemory }),
         !data.folded && h('details', { className: 'tools' },
@@ -1708,6 +1966,9 @@ window.__ModuleLoader__.load({
       const [override, setOverride] = React.useState(null);
       const stats = useStatsPoll();
       const [hidden, setHidden] = React.useState(null);
+      // The host moves the preview from the dock to the answer tail. Keep
+      // the user's choices across roots for this one draft and turn only.
+      const dialogueSelection = React.useRef(null);
       const [copied, setCopied] = React.useState(null);
       const [requestedPriority, setRequestedPriority] = React.useState(null);
       const [stable, setStable] = React.useState(null);
@@ -1736,8 +1997,15 @@ window.__ModuleLoader__.load({
       }, []);
       React.useEffect(() => { if (stats) setOverride(null); }, [stats]);
       const ordinary = plainInput(state) && !composing && !pending;
-      const optedIn = (override ?? stats?.nextIntent?.proactiveHints) === true && !['off', 'shadow'].includes(stats?.nextIntent?.mode);
-      const published = useDraft(sessionId, ordinary ? text : '', revision, state?.phase, optedIn);
+      const dialogueMode = override?.dialogueMode ?? (stats ? stats.nextIntent?.dialogueMode ?? 'local' : null);
+      const optedIn = dialogueMode !== 'private' && (override?.enabled ?? stats?.nextIntent?.proactiveHints) === true &&
+        !['off', 'shadow'].includes(stats?.nextIntent?.mode);
+      const dialogueTurn = props.useChat?.(s => {
+        if (!['guide', 'collaborate'].includes(dialogueMode)) return;
+        const turn = s?.timeline?.turnOrder?.at(-1);
+        if (Number.isSafeInteger(turn)) return turn;
+      });
+      const published = useDraft(sessionId, ordinary ? text : '', revision, state?.phase, optedIn, dialogueMode, dialogueTurn);
       React.useEffect(() => { setRewrite(null); }, [sessionId, cwd, revision, optedIn]);
       const safeEditor = !!sessionId && ordinary && !session?.removed &&
         !session?.promptError && !session?.lastAgentError && !session?.pendingSubmissions?.length &&
@@ -1750,7 +2018,7 @@ window.__ModuleLoader__.load({
         const boundary = s?.timeline?.turns?.get(turn);
         if (boundary?.status === 'closed' && boundary.end?.data?.reason?.kind === 'completed') return turn;
       });
-      const chat = props.useChat?.(s => optedIn && !text ? s : null);
+      const chat = props.useChat?.(s => optedIn ? s : null);
       const exchange = latestExchange(chat, sessionId, cwd);
       const turnKey = exchange?.key;
       const feedback = exchange?.phase === 'complete' && /访谈|用户反馈|customer feedback|user feedback|interview/i.test(exchange.request);
@@ -1778,10 +2046,11 @@ window.__ModuleLoader__.load({
         const timeout = setTimeout(() => setQuietTurn(turnKey), 350);
         return () => clearTimeout(timeout);
       }, [turnKey, waiting]);
-      const data = usePrediction(sessionId, revision, enabled && published, stats, cwd);
+      const streaming = !!(available && session?.running && exchange?.phase === 'responding');
+      const data = usePrediction(sessionId, revision, (enabled || streaming) && published, stats, cwd, streaming);
 
       React.useEffect(() => {
-        if (!enabled || !text) { previous.current = null; setDelta(''); setStable(null); return; }
+        if (!available || !text) { previous.current = null; setDelta(''); setStable(null); return; }
         const timer = setTimeout(() => {
           const intent = interpret(text);
           const diff = difference(previous.current?.sessionId === sessionId && previous.current.cwd === cwd ? previous.current.intent : null, intent);
@@ -1790,7 +2059,7 @@ window.__ModuleLoader__.load({
           setStable({ sessionId, cwd, revision, text });
         }, 165);
         return () => clearTimeout(timer);
-      }, [enabled, sessionId, cwd, revision, text]);
+      }, [available, sessionId, cwd, revision, text]);
       React.useEffect(() => {
         if (!delta) return;
         const timer = setTimeout(() => setDelta(''), 4000);
@@ -1812,7 +2081,7 @@ window.__ModuleLoader__.load({
       }, [sessionId, revision, state?.phase, text]);
 
       const settled = !text || (stable?.sessionId === sessionId && stable.cwd === cwd && stable.revision === revision && stable.text === text);
-      const address = enabled && !text && exchange?.phase === 'complete'
+      const address = enabled && exchange?.phase === 'complete'
         ? tailAddress(sessionId, exchange.turn, exchange.seq) : null;
       const [target, route] = React.useState(null);
       React.useEffect(() => connectTail(address, 'dock', route), [address]);
@@ -1861,6 +2130,18 @@ window.__ModuleLoader__.load({
         } else choice = null;
         if (choice?.until && choice.until <= Date.now()) choice = null;
       }
+      const dialogue = data?.draftPreview?.dialogue;
+      if (available && settled && dialogue && dialogue.mode === dialogueMode && exchange?.turn === dialogue.turn &&
+          !data.director?.manual && !data.director?.quiet && !data.director?.canvasOnly && exchange.answer &&
+          !privateText(text) && !/\x60{3}|~~~/.test(exchange.answer) &&
+          dialogue.branches?.length && ((text && dialogue.token && dialogue.draftRevision === revision && dialogue.expiresAt > Date.now()) ||
+            (!text && streaming && dialogue.branches[0]?.source === 'answer' && !retired.has(turnKey)))) {
+        const rows = dialogueOptions(exchange.answer);
+        if (dialogue.selected.every(n => rows[n - 1]) && !choice?.impact && choice?.kind !== 'prepared') {
+          choice = { kind: 'dialogue', label: JSON.stringify([dialogue.token, dialogue.direction, dialogue.branches, rows]),
+            rows, until: dialogue.expiresAt };
+        }
+      }
       if (data?.director?.quiet && !['question', 'change', 'divergence', 'correction', 'status'].includes(choice?.kind)) {
         choice = choice?.state ? { kind: 'status', label: '', state: choice.state } : null;
       }
@@ -1875,7 +2156,7 @@ window.__ModuleLoader__.load({
       let content = null;
       React.useEffect(() => {
         if (inline) target.render(content ? { address, content } : null);
-      }, [target, address, key, visible, inputActions, exchange?.answer, data, hint?.until, copied]);
+      }, [target, address, key, visible, inputActions, exchange?.answer, data, hint?.until, copied, streaming]);
       const placeholder = usePlaceholder(sessionId, next && !inline && !hint.directed && !hint.state && hint.label.length <= 48 ? hint.label : '');
       current.current = visible ? { key, text, revision, sessionId, inputActions, conversationKey: turnKey } : null;
       React.useEffect(() => {
@@ -1911,6 +2192,35 @@ window.__ModuleLoader__.load({
       };
       const progress = hint.state === 'ready' ? tr('材料已就绪', 'Prepared') :
         hint.state === 'preparing' ? tr('正在准备', 'Preparing') : '';
+      if (hint.kind === 'dialogue') {
+        const identity = JSON.stringify([sessionId, cwd, turnKey, revision, dialogue.token]);
+        if (identity !== dialogueSelection.current?.identity) {
+          dialogueSelection.current = { identity, kind: '', open: false };
+        }
+        const apply = async phrase => {
+          const valid = () => current.current?.key === key && current.current.inputActions === inputActions &&
+            current.current.text === text && !composingNow.current && (!hint.until || Date.now() < hint.until);
+          if (!valid() || text.length + phrase.length > MAX_TEXT) return false;
+          try {
+            const query = new URLSearchParams({ sessionId, draftInstance: instanceId, draftRevision: String(revision) });
+            const response = await fetch('/api/speculative/next-intents?' + query, { credentials: 'same-origin' });
+            const fresh = response.ok && await response.json();
+            const preview = fresh?.draftPreview;
+            if (!valid() || fresh?.sessionId !== sessionId || preview?.instanceId !== instanceId ||
+                preview?.revision !== revision || fresh.director?.manual || fresh.director?.quiet ||
+                fresh.director?.revision !== data.director?.revision ||
+                !preview.dialogue || JSON.stringify({ ...preview.dialogue, phase: null }) !==
+                  JSON.stringify({ ...dialogue, phase: null })) return false;
+            const span = capture(inputActions, text, revision);
+            if (!span || inputActions.insertText(phrase, span) !== true) return false;
+            hide();
+            return true;
+          } catch { return false; }
+        };
+        content = h(DialoguePreview, { key, selection: dialogueSelection.current, view: dialogue, draft: text, rows: hint.rows, streaming, apply,
+          dismiss: () => { if (current.current?.key === key) hide(); } });
+        return inline ? null : content;
+      }
       if (hint.kind === 'prepared') {
         const item = hint.result;
         const title = {
@@ -2256,6 +2566,9 @@ window.__ModuleLoader__.load({
       const extraModel = saved.allowExtraModelPrediction === true;
       const [localLearning, setLocalLearning] = React.useState(saved.localLearning !== false);
       const [proactiveHints, setProactiveHints] = React.useState(saved.proactiveHints === true);
+      const [dialogueMode, setDialogueMode] = React.useState(saved.dialogueMode ?? 'local');
+      const [consent, setConsent] = React.useState(false);
+      const requiresConsent = ['collaborate', 'guide'].includes(dialogueMode) && dialogueMode !== saved.dialogueMode;
       const [status, setStatus] = React.useState('');
       const [saving, setSaving] = React.useState(false);
       const current = props && typeof props.settings === 'object' && props.settings !== null ? props.settings : {};
@@ -2265,7 +2578,7 @@ window.__ModuleLoader__.load({
         allowNetworkPrediction: network,
         allowExtraModelPrediction: extraModel,
         localLearning,
-        proactiveHints,
+        proactiveHints, dialogueMode,
         currentHostSettings: current,
       };
       const json = JSON.stringify(config, null, 2);
@@ -2281,7 +2594,7 @@ window.__ModuleLoader__.load({
         }
       };
       const save = () => {
-        if (saving) return;
+        if (saving || (requiresConsent && !consent)) return;
         setSaving(true);
         setStatus(tr('正在保存…', 'Saving…'));
         try {
@@ -2294,13 +2607,13 @@ window.__ModuleLoader__.load({
               allowNetworkPrediction: network,
               allowExtraModelPrediction: extraModel,
               localLearning,
-              proactiveHints,
+              proactiveHints, dialogueMode, confirmDialogue: consent,
             }),
           }).then((response) => {
             if (!response.ok) throw new Error('Settings unavailable');
             return response.json();
           }).then(result => {
-            for (const notify of controls) notify(result.settings.proactiveHints === true);
+            for (const notify of controls) notify({ enabled: result.settings.proactiveHints === true, dialogueMode: result.settings.dialogueMode });
             setStatus(result.persisted ? tr('设置已保存', 'Settings saved') : tr('已保存，本次运行有效', 'Saved in memory'));
           })
             .catch(() => setStatus(tr('保存失败，请重试', 'Save unavailable'))).finally(() => setSaving(false));
@@ -2315,7 +2628,7 @@ window.__ModuleLoader__.load({
             .then((response) => response.json())
             .then(result => {
               for (const refresh of refreshHints) refresh();
-              setStatus(result.cleared ? tr('已清除学习记录', 'Learned preferences cleared') : tr('工作流清除失败，请重试', 'Could not clear workflows. Retry.'));
+              setStatus(result.cleared ? tr('已清除学习记录', 'Learned preferences cleared') : tr('部分本地记录清除失败，请重试', 'Some records could not be cleared. Retry.'));
             })
             .catch(() => setStatus(tr('清除失败，请重试', 'Clear unavailable')));
         } catch {
@@ -2362,8 +2675,21 @@ window.__ModuleLoader__.load({
         toggle(tr('输入补全与下一步建议', 'Completions and next-step hints'),
           tr('停笔时核对遗漏，读完回复后提供追问。点击只填入草稿。', 'Check a draft or suggest a follow-up after a reply. Nothing is sent automatically.'),
           proactiveHints, setProactiveHints),
+        h('div', { className: 'spec-row' }, h('span', null, h('strong', null, tr('双向预测交互', 'Two-way prediction')),
+          h('small', null, tr('输入建议控制预览显示。切换模式后从下一轮开始推演。', 'Hints control visibility. New mode applies to previews from the next turn.'))),
+          h('select', { 'aria-label': tr('双向预测交互', 'Two-way prediction'), value: dialogueMode,
+            style: { font: 'inherit', color: 'inherit', background: 'var(--hover)', border: '1px solid var(--line)', borderRadius: 8, padding: 7 },
+            onChange: e => { setDialogueMode(e.target.value); setConsent(false); } },
+            h('option', { value: 'local' }, tr('本地感知', 'Local only')),
+            h('option', { value: 'collaborate' }, tr('实时协作', 'Shared intent')),
+            h('option', { value: 'guide' }, tr('主动引导', 'Guided')),
+            h('option', { value: 'private' }, tr('私密输入', 'Private input')))),
+        h('small', null, dialogueMode === 'private' ? tr('关闭草稿采集和输入预测。', 'Disable draft capture and prediction.')
+          : dialogueMode === 'local' ? tr('在本地推演，不向模型传递草稿意图。', 'Keep draft intent local.')
+          : tr('后续模型请求可包含未发送草稿的意图类别。主动引导还可调整回答提纲。不会传递原文或增加请求次数，可能产生输入费用。', 'Later model steps can receive intent labels for unsent drafts. Guided mode also suggests an outline. No draft text or extra requests. Input costs may apply.')),
+        requiresConsent && toggle(tr('允许传递意图', 'Share intent'), tr('已发送的类别无法撤回。', 'Sent labels cannot be recalled.'), consent, setConsent),
         toggle(tr('从建议反馈中学习', 'Learn from suggestions'),
-          tr('根据本会话中完成的步骤和关闭的提示调整推荐，启用未来记忆。', 'Enable Future Memory and adapt to completed steps and dismissals in this session.'),
+          tr('按本会话反馈调整推荐。在未来画布中可单独开启工作区长期记忆。', 'Adapt to feedback in this session. Enable long-term workspace memory separately in Future Canvas.'),
           localLearning, setLocalLearning),
         h('div', { className: 'spec-row' },
           h('span', null, h('strong', null, tr('准备模式', 'Preparation mode')), h('small', null, modeNote[mode])),
@@ -2376,10 +2702,10 @@ window.__ModuleLoader__.load({
               onChange: e => setConcurrency(Math.max(1, Math.min(8, Number(e.target.value) || 1))) })),
           h('button', { type: 'button', onClick: copy }, tr('复制 JSON', 'Copy JSON')), h('pre', null, json)),
         h('div', { className: 'minor' },
-          h('button', { type: 'button', className: 'save', onClick: save, disabled: saving }, tr('保存设置', 'Save settings')),
+          h('button', { type: 'button', className: 'save', onClick: save, disabled: saving || (requiresConsent && !consent) }, tr('保存设置', 'Save settings')),
           h('small', { role: 'status' }, status)),
         h('details', null, h('summary', null, tr('清除学习记录', 'Clear learned preferences')),
-          h('small', null, tr('将清除预测回放、缓存和所有工作区中已保存的流程。原生对话和已下载的 Skill 不受影响。', 'Clears replay, caches and saved workflows in every workspace. Chats and downloaded Skills stay intact.')),
+          h('small', null, tr('将清除预测回放、缓存、所有工作区的长期记忆、偏好和保存的流程。原生对话和已下载的 Skill 不受影响。', 'Clears replay, caches, long-term memory, preferences and saved workflows in every workspace. Chats and downloaded Skills stay intact.')),
           h('div', { className: 'minor' }, h('button', { type: 'button', onClick: clearLearning }, tr('确认清除', 'Confirm clear')))));
     }
 

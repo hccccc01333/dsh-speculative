@@ -76,6 +76,7 @@ export function contextBrief(plan) {
     possibleTools: (plan.fallback?.alternatives ?? plan.candidates.map(c => c.name)).slice(0, compact ? 1 : 3) };
   if (plan.next) data.nextTask = plan.next.task;
   if (!compact) {
+    if (plan.resumeTask) data.resume = { task: plan.resumeTask.task, version: plan.resumeTask.version, reason: plan.resumeTask.reason };
     if (plan.routes?.length) data.recommended = plan.routes[0].capability;
     if (plan.project?.unresolved.length) data.checks = plan.project.unresolved;
     data.project = plan.projects;

@@ -10,7 +10,7 @@ const digestName = name => typeof name === 'string' && name.length <= 160 && nam
 export function packageSignal(value, scope) {
   if (typeof value?.path !== 'string' || !path.isAbsolute(value.path) ||
       path.basename(value.path) !== 'package.json' || sha256Text(path.dirname(value.path)) !== scope) return;
-  if (value.offset !== 1 || !Array.isArray(value.lines) || value.totalLines !== value.lines.length ||
+  if (value.truncated || value.offset !== 1 || !Array.isArray(value.lines) || value.totalLines !== value.lines.length ||
       !value.totalLines || value.totalLines > 512) return null;
   let text = '';
   for (const [i, line] of value.lines.entries()) {
