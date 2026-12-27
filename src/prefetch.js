@@ -57,6 +57,7 @@ export function createPrefetcher({
   onStored = null,
   onFailure = null,
   retainCompatibleJobs = false,
+  onRetain = null,
   smallFileBytes = 96 * 1024,
   maxFileBytes = 4 * 1024 * 1024,
   maxRelated = 1,
@@ -168,6 +169,7 @@ export function createPrefetcher({
       const retained = active.get(jobKey);
       if (retained) {
         retained.snapshot = snapshot;
+        try { onRetain?.(snapshot); } catch { /* optional view */ }
         return;
       }
       for (const activeKey of [...active.keys()]) {
@@ -431,7 +433,7 @@ export function createPrefetcher({
     return resultRef;
   }
 
-  async function waitFor(sessionId, absolutePath, rawPath = null, waitMs = 25) {
+  async function waitFor(sessionId, absolutePath, rawPath = null, waitMs = 25, observe) {
     if (!Number.isFinite(waitMs) || waitMs <= 0) return false;
     const norm = (value) => {
       if (typeof value !== 'string' || value.length === 0) return null;
@@ -451,7 +453,9 @@ export function createPrefetcher({
     const timeout = new Promise((resolve) => { timer = setTimeout(() => resolve([false]), waitMs); });
     try {
       const results = await Promise.race([waiter, timeout]);
-      return Array.isArray(results) && results.some(Boolean);
+      const shared = Array.isArray(results) && results.some(Boolean);
+      try { observe?.(shared); } catch { /* the foreground read always proceeds */ }
+      return shared;
     } finally {
       clearTimeout(timer);
     }

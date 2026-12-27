@@ -98,6 +98,11 @@ test('prepared documents expose bounded structural metadata without storing raw 
   assert.equal(evidence.length, 1);
   assert.equal(evidence[0].metadata.kind, 'document-index');
   assert.equal(engine.stats().metadata, 1);
+  const [record] = engine.visualEvidence('docs');
+  assert.equal(record.size, 2);
+  assert.equal(record.lines, 3);
+  assert.doesNotMatch(JSON.stringify(record), /Guide|Install|secret|guide.md/);
+  assert.deepEqual(engine.visualEvidence('unknown'), []);
 });
 
 test('cancelTask cancels only an active preparation task and later evidence cannot revive it', () => {

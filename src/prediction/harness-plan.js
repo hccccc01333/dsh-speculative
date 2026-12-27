@@ -18,6 +18,9 @@ const topics = [
 ];
 const term = /[a-z][a-z0-9]{2,}|[\p{Script=Han}]{2,}/giu;
 const ignored = new Set(['and','the','this','for','with','please','use','session','chat','previous','other','帮我','一下','请帮','需要','检查','一个','使用','进行','项目']);
+// Common description fragments should not outrank a task-specific skill name.
+const generic = new Set(['风险', '团队', '工作', '流程', '并行', '分工', '读取', '给出', '工具', '内容',
+  '任务', '用户', '分析', '处理', '结果', '文件', 'the', 'task', 'file', 'work', 'team']);
 function terms(text) {
   const out = new Set();
   for (const word of text.toLowerCase().match(term) ?? []) {
@@ -149,7 +152,7 @@ export function assemblePlan(state, definitions, samples, now = Date.now(), pref
   }
   const skills = registry.has('skill') ? state.catalog.map(e => {
     const named = terms(e.name).filter(w => words.includes(w)).length;
-    const overlap = e.words.filter(w => words.includes(w)).length;
+    const overlap = e.words.filter(w => words.includes(w) && !generic.has(w)).length;
     // A single generic word in an unrelated skill description is weak evidence.
     const exact = words.includes(e.name.toLowerCase());
     const score = (exact ? 10 : 0) + named * 3 + (overlap >= 2 ? overlap : 0);

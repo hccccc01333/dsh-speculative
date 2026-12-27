@@ -58,7 +58,7 @@ function reader(filePath, text) {
   return next;
 }
 
-function service(regionReuse = 'verified') {
+function service(regionReuse = 'verified', onServe) {
   const store = new ReuseStore({ maxEntries: 32, ttlMs: 60000 });
   const audit = [];
   const instance = createReuseService({
@@ -66,7 +66,7 @@ function service(regionReuse = 'verified') {
     maxFileBytes: 1024 * 1024,
     maxValueChars: 1024 * 1024,
     audit: (event) => audit.push(event),
-    regionReuse
+    regionReuse, onServe
   });
   return { instance, store, audit };
 }
@@ -308,7 +308,8 @@ test('verified multi-segment reuse joins cached ranges, fills gaps only after na
   const filePath = path.join(dir, 'join.txt');
   const text = 'one\ntwo\nthree\nfour\nfive\nsix';
   await writeFile(filePath, text);
-  const { instance, audit } = service('verified');
+  const served = [];
+  const { instance, audit } = service('verified', (_, kind, source, segments) => served.push({ kind, segments }));
   const next = reader(filePath, text);
   await instance.handle(exec(filePath, { offset: 1, limit: 2 }), next.withArgs({ offset: 1, limit: 2 }));
   await instance.handle(exec(filePath, { offset: 4, limit: 2 }), next.withArgs({ offset: 4, limit: 2 }));
@@ -322,5 +323,7 @@ test('verified multi-segment reuse joins cached ranges, fills gaps only after na
   assert.equal(next.calls(), 3, 'complete multi-segment coverage must not call native again');
   assert.equal(joined.value.lines.map((l) => l.text).join(','), 'one,two,three,four,five');
   assert.equal(joined.value.totalLines, 6);
-  assert.ok(audit.some((e) => e.event === 'hit' && e.verifiedBy === 'multi-segment'));
+  const event = audit.find(e => e.event === 'hit' && e.verifiedBy === 'multi-segment');
+  assert.ok(event.segments >= 2);
+  assert.deepEqual(served, [{ kind: 'range', segments: event.segments }]);
 });

@@ -48,7 +48,7 @@ export function createHarnessPrediction({ config, learning, getAgent, cwdOf, too
   const memory = createWorkspaceMemory({ storage: () => getService('storageDomain'), enabled: canRemember, audit,
     related: (a,b) => config.sharedHistory && groups.some(group => group.has(a) && group.has(b)) });
   const impact = store && createChangeImpact({ config, enabled, learning, getAgent, cwdOf, tools, schedule,
-    store, versionOf, validate, audit,
+    store, versionOf, validate, audit, observer,
     admission: (id, bounds) => {
       const state = sessions.get(id);
       if (!current(state)) return;
@@ -179,6 +179,7 @@ export function createHarnessPrediction({ config, learning, getAgent, cwdOf, too
       state.pruneAttempted = true;
       const result = pruner.pruneSession(session);
       if (Array.isArray(result?.pruned)) {
+        state.pruned = result.pruned.length;
         stats.pruned += result.pruned.length;
         audit({ event: 'context-prune', outcome: pressure.mode, count: result.pruned.length });
       }
@@ -260,7 +261,7 @@ export function createHarnessPrediction({ config, learning, getAgent, cwdOf, too
     const agent = getAgent(id);
     const pendingOffer = eligible && old?.offer && turn === old.turn + 1 &&
       Object.values(old.offer.packet.draft).includes(text) && validOffer(old.offer, agent) ? old.offer : undefined;
-    const state = { id, turn, startedAt, dialogue, eligible, pendingOffer, changedFiles: new Set(),
+    const state = { id, turn, startedAt, dialogue, eligible, visualAllowed: eligible && dialogueMode() !== 'private', pendingOffer, changedFiles: new Set(),
       agent: agent && typeof agent === 'object' ? new WeakRef(agent) : undefined,
       metadata: taskMetadata(text, startedAt), correction: correction(text), budget: old?.budget ?? createReadBudget(config, learning), resume, interrupted, scope: undefined, previous: old?.scope ?? old?.previous, outcome: 'running',
       modified: !!(resume && old?.modified),
@@ -346,7 +347,7 @@ export function createHarnessPrediction({ config, learning, getAgent, cwdOf, too
     if (batch.results.has(key)) return { key, automatic: !text, value: batch.results.get(key),
       turn: state.turn, readyAt: batch.readyAt, expiresAt: batch.expiresAt };
   }
-  function plan(state, agent, available = tools.getAll?.(agent) ?? []) {
+  function plan(state, agent, available = tools.getAll?.(agent) ?? [], count = true) {
     if (!current(state) || !state.scope || state.features.blocked ||
         !['running', 'completed'].includes(state.outcome)) return;
     const related = scope => groups.some(g => g.has(scope) && g.has(state.scope));
@@ -381,7 +382,7 @@ export function createHarnessPrediction({ config, learning, getAgent, cwdOf, too
       value.priorActions = [...new Set(hits.map(h => h.action).filter(Boolean))];
     }
     value.budget = state.budget.snapshot(state.pressure?.mode);
-    stats.plans++;
+    if (count) stats.plans++;
     return value;
   }
   async function scoped(agent, fn, timeout = config.prefetchTimeoutMs) {
@@ -495,6 +496,66 @@ export function createHarnessPrediction({ config, learning, getAgent, cwdOf, too
     if (!full || !current(state) || !learning() || Date.now() >= expiresAt) return;
     return { text: full, revision: state.revision + (plan.impact?.revision ?? '') + (plan.memoryRevision ?? ''), expiresAt };
   }
+  // Bounded turn history. Never retain arguments, paths, prompts or tool output.
+  function observer(id) {
+    const owner = sessions.get(id)?.revision;
+    return (event, details) => { if (owner) mark(id, event, details, owner); };
+  }
+  function mark(id, event, details = {}, owner) {
+    const s = sessions.get(id);
+    if (!current(s) || !s.visualAllowed || s.features.blocked || dialogueMode() === 'private' ||
+        (owner && owner !== s.revision) || !s.scope) return;
+    try {
+      if (!s.agent || s.agent.deref() !== getAgent(id)) return;
+    } catch { return; }
+    const row = { event };
+    for (const k of ['start', 'lines', 'segments']) {
+      if (Number.isSafeInteger(details[k]) && details[k] >= 0) row[k] = details[k];
+    }
+    if (['draft', 'sequence', 'stream', 'change-impact', 'search', 'idle'].includes(details.source)) row.source = details.source;
+    s.marks ??= [];
+    const last = s.marks.at(-1);
+    if (last && last.event === event && !row.start && !last.start && last.source === row.source) last.count++;
+    else s.marks.push({ ...row, count: 1 });
+    if (s.marks.length > 12) s.marks.shift();
+  }
+
+  // A display refresh must never search history, read a file or launch a plan.
+  // Re-evaluate only the in-memory ranking, against the current tool registry.
+  function visual(agent, turn) {
+    return scoped(agent, s => {
+      if (s.turn !== turn || !s.visualAllowed || s.agent?.deref() !== agent || dialogueMode() === 'private') return;
+      const available = tools.getAll?.(agent) ?? [];
+      const p = plan(s, agent, available, false);
+      if (!p) return;
+      const { used, capacity, mode } = p.pressure ?? {};
+      const b = p.budget;
+      const view = {
+        turn, running: s.outcome === 'running', marks: s.marks?.map(m => ({ ...m })) ?? [],
+        recent: p.recent.filter(t => validName(t.name)), changed: s.changedFiles.size,
+        injected: !!s.injected, guided: s.guided === dialogueMode() ? s.guided : undefined,
+        pressure: capacity ? { used, capacity, mode } : undefined, pruned: s.pruned,
+        budget: { active: b.active, launched: b.launched, skipped: b.skipped,
+          limits: b.paths.filter(x => x.last).map(x => x.last) },
+      };
+      if (s.receipt) {
+        const { status, matched, expected, invalidated, failed } = s.receipt;
+        view.receipt = { status: invalidated ? 'invalidated' : failed ? 'failed' : status,
+          matched: matched.filter(validName), expected: expected.filter(validName) };
+      }
+      if (!config.proactiveHints) return view;
+      const q = orchestrate(p, s, learning(), available);
+      view.plan = {
+        phase: q.project.phase, date: q.date, unresolved: q.project.unresolved, tools: p.candidates, skills: p.skills,
+        workflow: p.workflow?.steps ?? p.stages, team: p.team, routine: p.routine,
+        plugin: p.plugin && { checks: p.plugin.checks, inspect: p.plugin.inspect, installer: !!p.plugin.installer },
+        recovery: p.recovery?.tools, references: p.references, workspace: p.workspace,
+        preferences: p.preferences.slice(0, 6), context: q.context.map(item => item.kind),
+        alternatives: p.fallback?.alternatives, correction: s.correction,
+      };
+      return view;
+    }, 100);
+  }
   const api = Object.freeze({
     version: 1,
     setPreference,
@@ -517,6 +578,7 @@ export function createHarnessPrediction({ config, learning, getAgent, cwdOf, too
   async function prepareRead(state, agent, file, bind) {
     const job = { controller: new AbortController(), file };
     state.read = job;
+    mark(state.id, 'unique');
     const signal = AbortSignal.any([job.controller.signal, AbortSignal.timeout(config.prefetchTimeoutMs)]);
     try {
       const workspace = path.resolve(await cwdOf(agent, signal));
@@ -533,12 +595,14 @@ export function createHarnessPrediction({ config, learning, getAgent, cwdOf, too
         [{ id: 'file.read', capability: 'file.read', arguments: { path: file, offset: 1, limit: job.ticket.decision.lines }, confidence: 0.85, source }]);
       if (ref && !signal.aborted && current(state) && state.read === job) {
         job.ready = true;
+        mark(state.id, 'unique-ready');
         stats.prepared++;
       }
     } catch { /* Never turn speculation into a foreground failure. */ }
     finally {
       job.ticket?.done();
       if (!job.ready) {
+        if (current(state) && state.read === job) mark(state.id, 'unique-miss');
         job.ticket?.outcome(false);
         if (state.read === job) state.read = undefined;
       }
@@ -635,7 +699,10 @@ export function createHarnessPrediction({ config, learning, getAgent, cwdOf, too
   }
   function resetDialogue() {
     invalidateHandoffs();
-    for (const state of sessions.values()) state.dialogue = undefined;
+    for (const state of sessions.values()) {
+      state.dialogue = state.guided = state.marks = undefined;
+      state.visualAllowed = false;
+    }
   }
 
   async function preStep(event, original) {
@@ -653,6 +720,7 @@ export function createHarnessPrediction({ config, learning, getAgent, cwdOf, too
       return dialogueReminder(state, dialogueMode(), snapshot, step);
     }, 40);
     if (!message || signal?.aborted || !current(state) || state.dialogue?.draft !== draft) return decision;
+    state.guided = dialogueMode();
     return { ...decision, messages: [...decision.messages, message] };
   }
   async function prepareStep({ agent, turn, step, signal, modelSelection }, decision) {
@@ -707,7 +775,7 @@ export function createHarnessPrediction({ config, learning, getAgent, cwdOf, too
         getAgent(state.id) !== agent || dialogueMode() === 'private') return;
     return { handoff: handoff(state, agent), receipt: state.receipt && structuredClone(state.receipt) };
   }
-  return { api, impact, handoffView, invalidateHandoffs, answer, edit, resetDialogue, workspaceMemory, completion, readFeedback, waitLimit, begin, finish, observe, preStep, revokeHistory, result, discardResults, clear, clearAll,
+  return { api, visual, mark, observer, impact, handoffView, invalidateHandoffs, answer, edit, resetDialogue, workspaceMemory, completion, readFeedback, waitLimit, begin, finish, observe, preStep, revokeHistory, result, discardResults, clear, clearAll,
     hit(name) { if (name === source) stats.reused++; },
     clearPreferences: () => library.clear(),
     clearWorkspaceMemory: () => memory.clear(),

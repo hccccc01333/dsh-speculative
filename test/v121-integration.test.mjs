@@ -1729,3 +1729,47 @@ test('2.5 permissions revoke even a visible offer and idle preparation works wit
   await until(async () => (await h.prediction.plan(h.agent))?.turn === 2);
   assert.equal((await h.prediction.plan(h.agent)).receipt, undefined);
 });
+
+test('3.1 shows only the matching visual turn on a validated empty composer, with no raw arguments', async t => {
+  const h = harness(t, { proactiveHints: true });
+  h.available = ['skill', 'read', 'workflow', 'subagent'];
+  claim(h, 1, '请审查风险，读取 sample.txt，给出前端、后端与测试团队的并行分工工作流');
+  await h.step(1, [{ source: { kind:'skill-catalog', entries: [
+    {name:'writing', description:'工作流程中判断风险和团队分工'},
+    {name:'review', description:'审查前端和后端代码'},
+  ] } }]);
+  h.tool('read', {path:'hidden.js', lines:[{number:1,text:'PRIVATE_CONTENT'}]});
+  h.end(1);
+  const draft = { sessionId:'s:1', instanceId:'tab', revision:2, phase:'plain', text:'' };
+  await h.fetch('draft', draft);
+  const view = async (turn = 1, rev = 2, tab = 'tab') =>
+    (await h.fetch('next-intents', null, '&visualTurn='+turn+'&draftRevision='+rev+'&draftInstance='+tab)).draftPreview?.visual;
+  const v = await view();
+  assert.deepEqual(v.plan.skills,['review']);
+  assert.deepEqual(v.plan.team.parallel,['frontend','backend']);
+  assert.deepEqual(v.plan.team.after,['validation','review']);
+  assert.equal(v.running,false);
+  assert.equal(v.recent.at(-1).name,'read');
+  assert.doesNotMatch(JSON.stringify(v), /hidden|PRIVATE_CONTENT|sample.txt|审查前端|分工工作流/);
+  assert.equal(await view(2), undefined);
+  assert.equal(await view(1,1), undefined);
+  assert.equal(await view(1,2,'other'), undefined);
+  await h.fetch('draft', { ...draft, revision:3, text:'review code' });
+  assert.equal(await view(1,3), undefined);
+  h.cwd = path.resolve('other');
+  await h.fetch('draft', { ...draft, revision:4 });
+  assert.equal(await view(1,4), undefined);
+});
+
+test('3.1 off, private, shadow and blocked turns do not reveal session visuals', async t => {
+  for (const settings of [{proactiveHints:false}, {dialogueMode:'private'}, {nextIntentMode:'shadow'}, {blocked:true}]) {
+    await t.test(JSON.stringify(settings), async child => {
+      const h = harness(child, {proactiveHints:true, ...settings});
+      claim(h, 1, settings.blocked ? 'password = do-not-display' : '团队分工');
+      await h.step(1);
+      await h.fetch('draft', {sessionId:'s:1',instanceId:'tab',revision:1,phase:'plain',text:''});
+      const data = await h.fetch('next-intents',null,'&visualTurn=1&draftRevision=1&draftInstance=tab');
+      assert.equal(data.draftPreview?.visual, undefined);
+    });
+  }
+});

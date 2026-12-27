@@ -19,7 +19,7 @@ const decline = /不要|不用|取消|停止|换个|先别|无需|禁止|do not|
 // One physical read may have multiple branch owners. Temporary state is
 // keyed by the actual agent and workspace, never by a client-supplied path.
 export function createChangeImpact({ config, enabled, learning, getAgent, cwdOf, tools, schedule,
-  versionOf, validate, store, audit, admission }) {
+  versionOf, validate, store, audit, admission, observer }) {
   const sessions = new Map(), requests = new WeakMap();
   const counts = { changes: 0, predictions: 0, scheduled: 0, started: 0, shared: 0, ready: 0,
     cancelled: 0, invalidated: 0, failed: 0, unused: 0, requested: 0, late: 0, reused: 0,
@@ -29,6 +29,7 @@ export function createChangeImpact({ config, enabled, learning, getAgent, cwdOf,
   function release(s, job, reason) {
     if (s.jobs.get(job.file) !== job) return;
     s.jobs.delete(job.file);
+    if (reason === 'invalidated' || reason === 'expired') job.mark?.('impact-lost');
     if (!job.readyAt) counts[reason === 'failed' ? 'failed' : 'cancelled']++;
     else if (!job.requestedAt) counts.unused++;
     if (reason === 'invalidated') counts.invalidated++;
@@ -136,6 +137,7 @@ export function createChangeImpact({ config, enabled, learning, getAgent, cwdOf,
       if (!line || !current(s, job) || signal.aborted || store.get(ref) !== entry) return;
       job.line = line.number;
       job.readyAt = Date.now();
+      job.mark?.('impact-ready');
       counts.ready++;
       counts.preparationMs += Math.max(0, job.readyAt - job.predictedAt);
       audit({ event: SOURCE, outcome: 'ready', ms: job.readyAt - job.predictedAt, branches: job.branches.size });
@@ -183,7 +185,7 @@ export function createChangeImpact({ config, enabled, learning, getAgent, cwdOf,
       if (!ticket) break;
       if (s.jobs.size >= config.maxPrefetch) release(s, s.jobs.values().next().value, 'cancelled');
       const predictedAt = Date.now();
-      const job = { ...item, ticket, origin, version, epoch, stamp: before.key, schema, originSchema,
+      const job = { ...item, mark: observer?.(s.id), ticket, origin, version, epoch, stamp: before.key, schema, originSchema,
         predictedAt, expiresAt: predictedAt + TTL, branches: new Set(Object.keys(options)),
         controller: new AbortController(), taskId: 'impact:' + randomUUID() };
       s.jobs.set(file, job);
@@ -193,6 +195,7 @@ export function createChangeImpact({ config, enabled, learning, getAgent, cwdOf,
       counts.predictions++;
       counts.scheduled++;
       counts.shared++;
+      job.mark?.('impact-plan', { start: item.number });
       job.timer = setTimeout(() => release(s, job, 'expired'), TTL);
       job.timer.unref?.();
       audit({ event: SOURCE, outcome: 'predicted', via: item.via, owners: 2, reason: ticket.decision.reason, lines: ticket.decision.lines });

@@ -501,6 +501,24 @@ export class IntentPreparationEngine {
   }
   clearAll() { for (const id of this.#sessions.keys()) this.clearSession(id); }
 
+  // Count each still-live record once, including those shared by several plans.
+  visualEvidence(id: string) {
+    this.#sweep();
+    const g = this.#sessions.get(id);
+    const out = [];
+    if (g) for (const t of g.tasks.values()) {
+      const e = t.evidenceId && this.#pool.get(t.evidenceId);
+      if (!e || t.status !== 'ready' || !this.#live(e) ||
+          !g.plans.some(p => p.expiresAt > this.#now() && p.tasks.includes(t))) continue;
+      const meta = e.metadata;
+      const size = meta?.symbolCount ?? meta?.headingCount ?? meta?.fieldCount ??
+        (Array.isArray(meta?.sections) ? meta.sections.length : undefined);
+      out.push({ kind: meta?.kind, size, lines: e.range?.lines, owners: t.relatedIntentIds.length });
+      if (out.length === 8) break;
+    }
+    return out;
+  }
+
   readyReferences(id: string): number[] {
     const g = this.#sessions.get(id);
     if (!g) return [];

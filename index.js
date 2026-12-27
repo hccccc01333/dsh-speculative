@@ -198,6 +198,7 @@ export function apply(ctx, rawConfig) {
   const lastConfirmedDraft = new Map();
   // Weak ownership keeps draft progress bounded by the draft store.
   const preparedReads = new WeakMap();
+  const retainedDrafts = new WeakSet();
   ctx.effect(() => () => planningRuntime.close());
   const transactions = new TransactionManager({ maxTransactions: config.maxDraftSessions * 2 });
   const searchReuse = createSearchReuseCache({ ttlMs: 3000, maxEntries: 64 });
@@ -452,17 +453,21 @@ export function apply(ctx, rawConfig) {
     if (exec?.name !== 'read' || exec.host !== undefined || speculation.getStore()) return next();
     const id = exec.agent?.id;
     const activity = canvas.activity(id);
+    const mark = harnessPrediction.observer(id);
+    let range;
     try { harnessPrediction.impact?.formal(exec); } catch { /* optional timing */ }
     const started = performance.now();
     let ok = false;
     try {
       const result = await next();
       ok = result?.isError === false;
+      if (ok && Array.isArray(result.value?.lines)) range = { start: result.value.offset, lines: result.value.lines.length };
       return result;
     } finally {
       const hit = serving.get(exec);
       serving.delete(exec);
       try {
+        mark(ok ? hit?.kind ?? 'native' : 'failed', { ...range, segments: hit?.segments, source: hit?.source });
         if (ok && hit) harnessPrediction.readFeedback(exec, hit, performance.now() - started);
         harnessPrediction.impact?.settle(exec, hit, ok);
       } catch { /* telemetry only */ }
@@ -760,7 +765,7 @@ export function apply(ctx, rawConfig) {
     fsIdentity,
     validateTask: (entry, exec) => harnessPrediction.impact?.validateTask(entry, exec),
     onNative: (exec, ms) => harnessPrediction.readFeedback(exec, null, ms),
-    onServe: (exec, kind, source) => serving.set(exec, { kind, source }),
+    onServe: (exec, kind, source, segments) => serving.set(exec, { kind, source, segments }),
     onRead: (agentId, filePath) => {
       history.record(agentId, filePath);
     },
@@ -906,6 +911,7 @@ export function apply(ctx, rawConfig) {
     const hit = preview ?? (toolName === 'grep' ? searchReuse.lookup(exec.agent.id, args, version) : null);
     if (!hit) return next();
     noteFormalService(exec, 'exact');
+    harnessPrediction.mark(exec.agent.id, toolName.startsWith('git.') ? 'git-hit' : 'search-hit');
     audit({ event: preview ? 'stream-preview-hit' : 'search-hit', tool: toolName, target: sha256Text(preview ? JSON.stringify(args) : args.pattern).slice(0, 12) });
     return hit;
   });
@@ -976,6 +982,7 @@ export function apply(ctx, rawConfig) {
         try { fresh = (await gitHead(planned.workdir, exec.signal)) === meta.head; } catch { fresh = false; }
         if (!fresh || !item.value || typeof item.value !== 'object') continue;
         committedHits.git += 1;
+        harnessPrediction.mark(exec.agent.id, 'git-hit');
         noteFormalService(exec, 'exact');
         audit({ event: 'committed-git-hit', target: sha256Text(planned.workdir).slice(0, 12) });
         return { isError: false, value: item.value };
@@ -997,7 +1004,11 @@ export function apply(ctx, rawConfig) {
     try {
       const absolute = await resolvePath(exec.agent, exec.signal, args.file_path);
       const waitMs = harnessPrediction.waitLimit(exec, absolute);
-      if (waitMs > 0) await prefetcher.waitFor(exec.agent.id, absolute, args.file_path, waitMs);
+      if (waitMs > 0) {
+        const mark = harnessPrediction.observer(exec.agent.id);
+        await prefetcher.waitFor(exec.agent.id, absolute, args.file_path, waitMs,
+          shared => mark(shared ? 'shared' : 'foreground'));
+      }
     } catch {
       // Waiting for in-flight work is opportunistic; native path remains available.
     }
@@ -1017,7 +1028,10 @@ export function apply(ctx, rawConfig) {
       audit,
       workingDirectory,
       maxValueChars: config.maxValueChars,
-      onHit: (source, sessionId, savedMs, callId, service) => trackHit(source, sessionId, savedMs, callId, service ?? 'exact'),
+      onHit: (source, sessionId, savedMs, callId, service) => {
+        harnessPrediction.mark(sessionId, 'git-hit');
+        trackHit(source, sessionId, savedMs, callId, service ?? 'exact');
+      },
       onStore: (source, sessionId) => feedback.noteStore(source, sessionId),
       onStale: (sessionId) => handleFailure('file-modified', sessionId)
     });
@@ -1066,6 +1080,7 @@ export function apply(ctx, rawConfig) {
       tools: ctx.tools,
       adapter: readToolAdapter,
       onStored: stagePrefetchedResult,
+      onRetain: snapshot => retainedDrafts.add(snapshot),
       retainCompatibleJobs: config.retainCompatibleJobs !== false,
       smallFileBytes: 96 * 1024,
       maxFileBytes: config.maxFileBytes,
@@ -1272,6 +1287,7 @@ export function apply(ctx, rawConfig) {
         if (prediction.token.kind !== 'read' || typeof prediction.token.path !== 'string') return;
         if (prediction.token.path === token.path) return;
 
+        harnessPrediction.mark(sessionId, 'sequence');
         sequenceRevision += 1;
         sequencePrefetcher.schedule(
           { sessionId, revision: sequenceRevision, instanceId: 'sequence' },
@@ -1337,6 +1353,7 @@ export function apply(ctx, rawConfig) {
               }
             ]
           );
+          harnessPrediction.mark(agent.id, 'stream');
           audit({ event: 'stream', tool: 'read', to: sha256Text(path).slice(0, 12) });
         };
         const scheduleToolPreview = (index, toolName, args) => {
@@ -1865,6 +1882,7 @@ export function apply(ctx, rawConfig) {
               }
             }
             Object.assign(draftPreview, { instanceId: draft?.instanceId, revision: draft?.revision, state, pending: !!prefetcher?.pendingFor(draft) });
+            if (retainedDrafts.has(draft) && draftPreview.pending) draftPreview.retained = true;
             const revisionParam = url.searchParams.get('revision');
             await revalidatePlans(sessionId, request.signal);
             if (!matchesDraft() || prediction?.createdAt !== sessionPredictions.query(sessionId)?.createdAt) return reply(empty);
@@ -1879,6 +1897,15 @@ export function apply(ctx, rawConfig) {
             }
             if (canvasWorkspace !== canvas.workspace(sessionId) || !matchesDraft()) return reply(empty);
             const policy = director(sessionId);
+            const visualTurn = url.searchParams.get('visualTurn');
+            if (agent && /^\d{1,12}$/.test(visualTurn) && guidanceEnabled() && !policy?.quiet &&
+                !policy?.manual && !policy?.canvasOnly && draft?.rawPhase === 'plain' && !liveDraft &&
+                url.searchParams.has('draftRevision') && !request.signal.aborted) {
+              const visual = await harnessPrediction.visual(agent, Number(visualTurn));
+              if (request.signal.aborted || !matchesDraft() || agents.get(sessionId) !== agent || !guidanceEnabled() ||
+                  canvasWorkspace !== canvas.workspace(sessionId) || director(sessionId)?.revision !== policy?.revision) return reply(empty);
+              if (visual) draftPreview.visual = visual;
+            }
             if (guidanceEnabled() && agent && draft?.rawPhase === 'plain' && url.searchParams.has('draftRevision') &&
                 !policy?.manual && !policy?.quiet && !request.signal.aborted) {
               const view = await harnessPrediction.api.dialogue(agent);
@@ -1911,6 +1938,13 @@ export function apply(ctx, rawConfig) {
                     canvasWorkspace !== canvas.workspace(sessionId) || director(sessionId)?.revision !== policy.revision) return reply(empty);
                 if (impact) draftPreview.impact = impact;
               }
+            }
+            if (workspace && matchesDraft() && guidanceEnabled() && !policy?.quiet && draft?.rawPhase === 'plain' &&
+                url.searchParams.has('draftRevision') && canvasWorkspace === canvas.workspace(sessionId)) {
+              const records = intentEngine.visualEvidence(sessionId);
+              if (records.length) draftPreview.evidence = records;
+              const activity = canvas.activity(sessionId);
+              if (activity?.idleReads) draftPreview.idleReads = activity.idleReads;
             }
             const entry = sessionPredictions.query(sessionId, { instanceId: instanceId ?? null, turnId: url.searchParams.get('turnId') ?? null, revision: revisionParam !== null && revisionParam !== '' && Number.isInteger(Number(revisionParam)) ? Number(revisionParam) : null });
             if (!entry) return new Response(JSON.stringify({ ...empty, draftPreview, director: policy }), { status: 200, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });

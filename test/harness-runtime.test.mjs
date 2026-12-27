@@ -835,3 +835,29 @@ test('2.5 correlates relative and absolute tool paths under the bound workspace,
     assert.doesNotMatch(JSON.stringify(receipt), /module\.js|project-a/);
   }
 });
+
+test('3.1 bounded visuals discard late completions, sensitive inputs and old workspaces', async () => {
+  const h = setup({proactiveHints:true});
+  const {runtime} = h;
+  const agent = h.start('me');
+  const late = runtime.observer('me');
+  for (let n=1;n<=30;n++) late('range',{start:n,lines:2,segments:2,path:'PRIVATE_PATH',source:'PRIVATE_NAME'});
+  const before = runtime.api.stats();
+  const view = await runtime.visual(agent,1);
+  assert.equal(view.marks.length,12);
+  assert.equal(view.marks[0].start,19);
+  assert.deepEqual(runtime.api.stats(),before);
+  assert.doesNotMatch(JSON.stringify(view),/PRIVATE|不可外传/);
+  runtime.begin('me',2,'审查').bind(a);
+  late('exact');
+  assert.deepEqual((await runtime.visual(agent,2)).marks,[]);
+  assert.equal(await runtime.visual(agent,1),undefined);
+  runtime.mark('me','stream');
+  runtime.mark('me','stream');
+  assert.deepEqual((await runtime.visual(agent,2)).marks,[{event:'stream',count:2}]);
+  agent.cwd = b;
+  assert.equal(await runtime.visual(agent,2),undefined);
+  agent.cwd = a;
+  assert.equal(await runtime.visual(agent,2),undefined);
+  await runtime.close();
+});

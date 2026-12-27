@@ -99,6 +99,10 @@ dsh plugin --profile my-profile remove '@local/dsh-speculative'
 
 Uninstalling does not automatically delete optional `.state` data files; remove them manually if desired. See [FAQ](docs/FAQ.md) for troubleshooting.
 
+## 3.1.0 release candidate · Visual feedback
+
+Enable context and next-step suggestions in DSH Web and start a new turn. Proposed workflows and parallel roles appear during the reply. Expand **Turn details** below the answer for verified read ranges, failures, context use and outstanding checks. Private input hides these details. See the [surface guide and host limits](docs/VISUAL_FEEDBACK.md) in Chinese.
+
 ## 3.0.0 · Inline predictions
 
 In DSH Web, type “Summarize the” and pause. Press **→** when the phrase shortcut appears, **Tab** to accept the remaining text, or **Esc** to dismiss. Accepting edits the draft. You control sending.

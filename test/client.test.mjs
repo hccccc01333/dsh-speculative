@@ -1050,6 +1050,7 @@ test('monthly mortgage calculator handles zero interest, invalid inputs and rese
   assert.deepEqual(elements(tree, 'input').map(i => i.props.value), ['1000000', '3.1', '30']);
   elements(tree, 'input')[1].props.onChange({ target: { value: '0' } });
   assert.match(JSON.stringify(lab()), /2,777\.78/);
+  assert.ok(elements(lab(),'i').some(i=>i.props.style?.width==='100%'));
   for (const value of ['', '-1', 'NaN', '3.2', '101']) {
     elements(lab(), 'input')[2].props.onChange({ target: { value } });
     assert.ok(elements(lab(), 'input')[2].props['aria-invalid']);
@@ -2127,4 +2128,144 @@ test('3.0 partial continuation does not survive a draft edit or a workspace swit
   await c.type('unrelated');
   assert.equal(await c.render(200), null);
   assert.equal(c.insertions.length, 1);
+});
+
+function traceFixture(marks = []) {
+  return { turn: 1, running: false, marks, recent: [{name:'read',ok:true,count:1}], changed:0,
+    injected:true, guided:'guide', pressure:{used:8000, capacity:10000, mode:'prepare'}, pruned:3,
+    budget:{launched:3,active:1,skipped:2,limits:['unused','limited']},
+    plan:{phase:'verification',date:'2026-12-27',context:['route'], skills:['test-planner'],
+      tools:[{name:'read', reasons:['weekday']}], preferences:[{tool:'read',choice:'prefer'}], workflow:['partition','assign'],
+      team:{capability:'subagent',parallel:['frontend','backend'],after:['validation']},
+      routine:{observations:3,tools:['glob','read']},workspace:{dependencies:1,dependents:0},recovery:['glob'],references:2,
+      plugin:{checks:['installed','permissions','compatibility'],inspect:true}},
+  };
+}
+
+test('3.1 turn tail maps real evidence, limits and forecasts to separate rows without actions', async t => {
+  const c = motionComposer(t);
+  const events = ['stream','sequence','unique','unique-ready','shared','git-hit','search-hit','impact-plan','impact-ready','native','range'];
+  const v = traceFixture(events.map(event=>({event,count:1})));
+  Object.assign(v.marks.at(-1),{start:4,lines:6,segments:3});
+  c.preview = { visual:v, idleReads:1, evidence:[{kind:'symbol-index',size:3,lines:30,owners:2}] };
+  exchange(c);
+  const tail = c.tail();
+  await c.render(800);
+  const widget = tail().children.find(x=>x?.props?.draft?.visual);
+  const render = () => widget.type(widget.props);
+  const tree = render();
+  const ids = elements(tree,'div').map(x=>x.props['data-fx']);
+  for (const id of [9,10,11,12,13,14,15,16,17,18,19,20,21,23,24,25,26,27,28,29,32,49,50,51,52,53,54,57,59,60])
+    assert.ok(ids.includes(id), 'missing surface '+id);
+  assert.equal(elements(tree,'button').length,0);
+  assert.equal(elements(tree,'path').length,4);
+  assert.ok(elements(tree,'b').some(x=>x.children.join('').includes('L4–9 · 3 segments')));
+  assert.ok(elements(tree,'i').some(x=>x.props.style?.width==='80%'));
+  assert.match(elements(tree,'style')[0].children.join(''), /prefers-reduced-motion:no-preference/);
+  assert.deepEqual(c.insertions,[]);
+  v.turn++;
+  assert.equal(render(),null);
+});
+
+test('3.1 failure and invalidated handoffs never render a completed check or a fake reuse', async t => {
+  const c = motionComposer(t);
+  const v = traceFixture([{event:'impact-lost',count:1}]);
+  v.receipt = { status:'invalidated', expected:['read','glob'], matched:['read'] };
+  v.recent = [{name:'read',count:1,ok:false}];
+  c.preview = {visual:v};
+  exchange(c);
+  const tail = c.tail();
+  await c.render(800);
+  const widget = tail().children.find(x=>x?.props?.draft?.visual);
+  const tree = widget.type(widget.props);
+  const rows = elements(tree,'div').filter(d=>d.props['data-fx']);
+  for (const id of [16,30,31]) assert.ok(rows.some(r=>r.props['data-fx']===id && r.props['data-tone']==='lost'));
+  assert.ok(!rows.some(r=>r.props['data-tone']==='used'));
+  assert.ok(elements(tree,'span').some(n=>n.children.includes('○ read')));
+  await c.type('新的问题');
+  assert.equal(tail(),null);
+});
+
+test('3.1 numeric columns keep a common zero, skip identifiers and withdraw on mixed units',async t=>{
+  const {read,update,c}=await workspace(t,'Make a table','| Ref | Score |\n| --- | --- |\n| 001 | -2 |\n| 002 | 6 |','table');
+  const bars=()=>elements(read(),'span').filter(s=>s.props.className==='numeric');
+  assert.deepEqual(bars().map(s=>s.props['data-sign']),['negative','positive']);
+  assert.deepEqual(bars().map(s=>s.children[0].props.style.width),['25%','75%']);
+  update('input',3,'20%');
+  assert.equal(bars().length,0);
+  update('input',5,'80%');
+  assert.deepEqual(bars().map(s=>s.children[0].props.style.width),['25%','100%']);
+  assert.equal(c.input.draft,'');
+});
+
+test('3.1 text revisions reveal only the edited region and preserve the original answer',async t=>{
+  const {read,update,c}=await workspace(t,'Rewrite this text','One small change','edit');
+  const marker=()=>elements(read(),'span').find(s=>s.props.className==='numeric');
+  assert.equal(marker(),undefined);
+  update('textarea',0,'One large change');
+  assert.equal(marker().children[0].props.style.width,'31.25%');
+  update('textarea',0,'One small change');
+  assert.equal(marker(),undefined);
+  assert.equal(c.input.draft,'');
+});
+
+test('3.1 the live dock follows DSH chat geometry and an empty dock leaves no composer gap', t => {
+  const previous = globalThis.document;
+  globalThis.document = { createElement() {} };
+  t.after(() => {
+    if (previous === undefined) delete globalThis.document;
+    else globalThis.document = previous;
+  });
+  const react = {
+    createElement: (type, props, ...children) => ({type, props, children}),
+    useLayoutEffect() {}, useRef: current => ({current}), useState: initial => [initial, () => {}],
+  };
+  let dock;
+  captured.factory(() => react).apply({slots:{
+    inject(name, install) { if (name === 'conversation.input.dock') install(); },
+    register(options, component) { dock = component; },
+  }});
+  const root = dock({sessionId:'chat'});
+  const [style, column] = root.children;
+  const css = style.children.join('').replace(/\s+/g,'');
+  // Embedded chat widths are percentages of the padded container.
+  assert.equal(root.props.className, 'dsh-prediction-dock');
+  assert.equal(column.props.className, 'dsh-prediction-column');
+  assert.equal(column.children[0].props.sessionId, 'chat');
+  assert.ok(css.includes('padding-inline:calc(var(--dsh-composer-side-clearance,16px)+16px)'));
+  assert.ok(css.includes('max-width:var(--dsh-chat-content-width,100%)'));
+  assert.ok(css.includes('margin-inline:auto'));
+  assert.ok(css.includes(':not(:has(>.dsh-prediction-column>:not(style,[hidden]))){display:none}'));
+});
+
+test('3.1 host-owned Escape retires the visible ghost without claiming the key or recording a rejection', async t => {
+  const c = motionComposer(t);
+  await c.render();
+  await c.type('先看');
+  const node = c.surface.node;
+  node.addEventListener('keydown', e => e.preventDefault(), {once:true});
+  const cleanup = c.mountMotion();
+  let passed = false;
+  node.addEventListener('keydown', () => { passed = true; });
+  c.key('Escape');
+  assert.equal(passed,true);
+  assert.equal(await c.render(800),null);
+  assert.equal(c.events.length,0);
+  assert.equal(c.input.draft,'先看');
+  assert.deepEqual(c.insertions,[]);
+  cleanup();
+});
+
+test('3.1 Escape can hide a stale preview without taking over native navigation', async t => {
+  const c = motionComposer(t);
+  await c.render();
+  await c.type('先看');
+  const cleanup = c.mountMotion();
+  c.domPos = 1;
+  assert.equal(c.key('Tab'), false);
+  assert.equal(c.key('Escape'), false);
+  c.domPos = 2;
+  assert.equal(await c.render(800),null);
+  assert.deepEqual(c.insertions,[]);
+  cleanup();
 });

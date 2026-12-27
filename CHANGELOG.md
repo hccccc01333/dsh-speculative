@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.1.0 — Visual feedback (release candidate)
+
+- Follow scoped proposals from the live composer to the answer tail. Display tool outcomes, verified line ranges, shared work, context pressure, team proposals and handoff verification.
+- Animate changes to local tables, calculations, comparisons, edit ranges, workflow steps and memory controls. Respect reduced motion.
+- Keep a bounded per-turn record and refresh it with the existing request. Omit raw arguments, document contents and historical excerpts.
+- Filter generic skill description matches. Add regression coverage for stale scopes, privacy, read attribution and editable visualizations.
+
 ## 3.0.0 — Inline predictions (2026-12-27)
 
 - Show local completions at the native DSH Web caret and opt-in predictions after a reply. Accept a phrase with Right, the full suggestion with Tab or a tap, and dismiss with Escape.

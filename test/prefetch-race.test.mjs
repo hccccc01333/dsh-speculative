@@ -44,7 +44,9 @@ test('a compatible draft takes ownership while a retained read is being recorded
   const resume = Promise.withResolvers();
   const staged = [];
   const file = path.resolve('test/fixtures/demo.txt');
+  const retained = [];
   const prefetcher = createPrefetcher({
+    onRetain: draft => retained.push(draft.revision),
     retainCompatibleJobs: true,
     maxRelated: 0,
     getAgent: id => ({ id }),
@@ -70,6 +72,7 @@ test('a compatible draft takes ownership while a retained read is being recorded
   await pending;
   assert.equal(prefetcher.stats().scheduled, 1);
   assert.deepEqual(staged, [[9, 42]]);
+  assert.deepEqual(retained, [9]);
 });
 
 test('prefetch writes carry pre-read provider-version and stat guards', async (t) => {

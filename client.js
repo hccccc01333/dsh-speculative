@@ -339,7 +339,7 @@ window.__ModuleLoader__.load({
       return published === signature;
     }
 
-    function usePrediction(sessionId, revision, enabled, refresh, cwd, streaming) {
+    function usePrediction(sessionId, revision, enabled, refresh, cwd, streaming, visualTurn) {
       const [response, setResponse] = React.useState(null);
       const [changes, changed] = React.useState(0);
       React.useEffect(() => {
@@ -356,6 +356,7 @@ window.__ModuleLoader__.load({
         const controller = new AbortController();
         let timer;
         const query = new URLSearchParams({ sessionId, draftInstance: instanceId, draftRevision: String(revision) });
+        if (Number.isSafeInteger(visualTurn)) query.set('visualTurn', String(visualTurn));
         const update = async () => {
           let data;
           try {
@@ -371,7 +372,7 @@ window.__ModuleLoader__.load({
         };
         update();
         return () => { controller.abort(); clearTimeout(timer); };
-      }, [sessionId, revision, enabled, refresh, cwd, changes, streaming]);
+      }, [sessionId, revision, enabled, refresh, cwd, changes, streaming, visualTurn]);
       return enabled && response?.cwd === cwd && response?.sessionId === sessionId && response.draftPreview?.revision === revision ? response : null;
     }
 
@@ -421,6 +422,79 @@ window.__ModuleLoader__.load({
     }
     const cue = (icon, size) => h(Cue, { icon, size });
     const uiBase = `
+      /* Motion always belongs to the object that changed. No moving targets. */
+      .dsh-measure{display:flex;gap:2px;height:6px;margin:8px 0;color:var(--ink)}
+      .dsh-measure i{background:currentColor;border-radius:2px}
+      .dsh-measure.difference{border-inline:2px solid;background:linear-gradient(currentColor,currentColor) center/100% 1px no-repeat}
+      .dsh-continue .text-edit{min-width:0}
+      .dsh-continue .text-edit textarea{width:100%}
+      .dsh-strand{overflow-wrap:anywhere}
+      .dsh-trace .entry[data-tone=ready] .dsh-strand span{border-bottom-style:solid}
+      .dsh-trace .entry[data-fx="26"] .dsh-strand span{border:0;border-inline-start:4px solid var(--ink);padding-inline:8px;background:var(--soft)}
+      .dsh-trace .entry[data-fx="59"] b{border-inline-start:2px solid var(--sub);padding-inline-start:6px}
+      .dsh-trace .entry[data-fx="13"] b::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;border:2px double;margin-inline-end:6px}
+      .dsh-trace .entry[data-fx="30"] .dsh-strand span{border:none}
+      @media(prefers-reduced-motion:no-preference){
+        .dsh-measure,.dsh-dialogue .steps i,.dsh-trace .entry[data-fx="18"] b,.dsh-work .chain li::after,.dsh-trace .entry[data-fx="15"] b{animation:dsh-fold .24s ease-out both}
+        .dsh-run footer strong,.dsh-trace .entry[data-fx="13"] b::before,.dsh-work tbody tr,.dsh-future .memory ol li,.dsh-work .chain li .badge{animation:dsh-join .18s ease-out}
+        .dsh-work tbody tr:first-child{animation:none}
+        .dsh-work tbody tr:nth-child(n+3){animation-delay:55ms}
+      }
+      @keyframes dsh-join{from{opacity:.15;transform:translateX(-5px) scaleX(.84)}}
+      @keyframes dsh-unfold{from{opacity:.25;transform:translateY(3px)}}
+      @keyframes dsh-withdraw{from{opacity:0;transform:scaleX(2.4)}}
+      @keyframes dsh-weave{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
+      @keyframes dsh-ink{from{box-shadow:inset 0 -2px var(--ink);background:var(--wash)}}
+      @keyframes dsh-fold{from{clip-path:inset(0 46%);opacity:.25}}
+      @keyframes dsh-fill{from{transform:scaleX(0)}}
+      .dsh-future .material-line:before{content:"";height:2px;background:var(--ink);display:block;width:2em;margin-block-end:3px}
+      .dsh-trace .route{display:flex;align-items:center;gap:8px;flex-wrap:wrap;line-height:1.45;padding-block:5px;min-width:0}
+      .dsh-trace .route svg{color:var(--ink);flex:none;max-width:8vw}
+      .dsh-trace .route .roles{display:grid;gap:2px;max-width:48%;color:var(--ink)}
+      .dsh-trace .route .roles span{padding-inline:6px;border-inline-start:2px solid var(--ink);background:var(--soft)}
+      .dsh-trace .route .roles span:only-child{color:var(--text)}
+      .dsh-trace .route .end{max-width:48%;border-block-end:1px dashed var(--ink)}
+      .dsh-trace .route[data-tone=used] .end{color:var(--ink);border-bottom-style:solid}
+      .dsh-trace .route[data-tone=lost] .end{text-decoration:line-through}
+      .dsh-continue .numeric{display:block;position:relative;height:4px;background:var(--soft);margin:3px 4px;border-radius:2px;overflow:hidden}
+      .dsh-continue .numeric i{display:block;height:100%;background:var(--ink)}
+      .dsh-continue .numeric[data-sign=negative] i{background:light-dark(#ac5b1f,#ffb782)}
+      .dsh-continue .part:has(:checked){background:var(--soft)}
+      .dsh-settings .capacity{display:flex;gap:3px;max-width:132px;margin-block-start:8px}
+      .dsh-settings .capacity i{height:4px;flex:1;background:var(--wash);border-radius:3px}
+      .dsh-settings .capacity i.live{background:var(--ink)}
+      .dsh-future .ledger{display:flex;gap:5px 10px;flex-wrap:wrap;padding-block:4px}
+      .dsh-future .ledger small{border-inline-start:2px solid var(--ink);padding-inline-start:6px}
+      .dsh-future .path[data-state=preparing] .branch{border-inline-start:2px dashed var(--ink);padding-inline-start:8px}
+      .dsh-future .path[data-state=ready] .branch{border-inline-start:2px solid var(--ink);padding-inline-start:8px}
+      .dsh-future .path:is([data-state=expired],[data-state=failed]) .info{color:light-dark(#974417,#ffb780)}
+      .dsh-future .memory summary::after{content:"";flex:none;width:7px;height:7px;border:1px solid var(--sub);border-radius:50%}
+      .dsh-future .memory[data-mode=on] summary::after{background:var(--ink);border-color:var(--ink)}
+      .dsh-future .memory[data-mode=paused] summary::after{border-radius:0;border-width:0 2px;width:3px}
+      .dsh-future .replay{margin-inline-start:3px;border-inline-start:1px solid var(--line);padding-inline-start:12px}
+      .dsh-future .replay>strong:before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--ink);margin-inline: -16px 9px}
+      .dsh-future .memo{border-inline-start:2px solid var(--ink);padding-inline-start:9px}
+      .dsh-continue .loan-ratio{height:7px;background:var(--wash);overflow:hidden;border-radius:3px;margin-block:7px}
+      .dsh-continue .loan-ratio i{height:100%;display:block;background:var(--ink)}
+      .dsh-lab[data-lab=motion] .lab-track{overflow:visible}
+      .dsh-lab[data-lab=motion] .lab-track div{position:relative}
+      .dsh-lab[data-lab=motion] .lab-track div:after{content:"";position:absolute;inset-inline-end:-4px;top:50%;transform:translateY(-50%);background:var(--ink);width:9px;height:9px;border-radius:50%}
+      @media(prefers-reduced-motion:no-preference){
+        .dsh-dialogue .pieces:has(.piece+.piece) .piece{border-image:linear-gradient(var(--ink),transparent) 1}
+        .dsh-guide .guide-reason{border-inline-start:1px dashed var(--ink);padding-inline-start:8px}
+        .dsh-predict[data-kind=echo] .body{background:linear-gradient(var(--ink),var(--ink)) left bottom/100% 1px no-repeat}
+        .dsh-work[data-work=edit] .text-edit{animation:dsh-unfold .18s ease-out}
+        .dsh-future .workspace-memory[open] .item,.dsh-future .memory[open] .memo,.dsh-future .material-line{animation:dsh-unfold .18s ease-out}
+        .dsh-work .chain li:focus-within .badge,.dsh-continue .options input:checked{animation:dsh-join .18s ease-out}
+        .dsh-trace .route svg path,.dsh-future svg[data-map] line:not([stroke-dasharray]){stroke-dasharray:1;animation:dsh-weave .32s ease-out both}
+        .dsh-trace .route .end,.dsh-trace .route .roles,.dsh-predict[data-kind=echo] .body,.dsh-dialogue .piece,.dsh-continue .plan,.dsh-work .chain li,.dsh-future .memo,.dsh-future .ledger small,.dsh-future .replay,.dsh-future .path.lead .kicker,.dsh-future .memory pre,.dsh-guide .guide-preview{animation:dsh-unfold .2s ease-out both}
+        .dsh-continue .plan+.plan,.dsh-dialogue .piece+.piece{animation-delay:55ms}
+        .dsh-predict:is([data-kind=change],[data-kind=correction],[data-kind=divergence]) .body,.dsh-future .path .info [data-impact],.dsh-work .part:has(:checked),.dsh-work .total,.dsh-lab .lab-result,.dsh-continue .options label:has(:checked),.dsh-future .path .pick[aria-pressed=true],.dsh-continue[data-kind=prepared] .prompt,.dsh-settings .choices button[aria-pressed=true]{animation:dsh-ink .32s ease-out}
+        .dsh-work[data-merged=true] textarea,.dsh-work .join,.dsh-continue[data-kind=handoff] header,.dsh-future .memory .warn,.dsh-future .memory summary:after{animation:dsh-fold .21s ease-out}
+        .dsh-work .numeric i,.dsh-continue .loan-ratio i,.dsh-settings .capacity .live,.dsh-future .material-line:before,.dsh-lab .lab-track>div{animation:dsh-fill .24s ease-out;transform-origin:left;transition:width .21s ease-out,margin-inline-start .21s ease-out}
+        .dsh-work[data-work=edit] textarea:focus,.dsh-work td input:focus,.dsh-continue .options label,.dsh-future .path .pick{transition:background-color .16s ease-out}
+      }
+
       :is(.dsh-future,.dsh-predict,.dsh-settings,.dsh-continue) {
         --ink:light-dark(#305dca,#a9c4ff); --on-ink:light-dark(#fff,#132856);
         --line:var(--dsw-alias-border-l1,color-mix(in srgb,currentColor 14%,transparent));
@@ -445,12 +519,12 @@ window.__ModuleLoader__.load({
     const hintCSS = uiBase + `
       .dsh-predict {
         display:flex;align-items:center;flex-wrap:wrap;gap:3px 6px;container-type:inline-size;
-        width:100%;max-width:720px;margin:0 auto 4px;padding:5px 7px;font-size:13px;line-height:1.5;
+        width:100%;margin:0 auto 4px;padding:5px 7px;font-size:13px;line-height:1.5;
         color:var(--sub);border-radius:14px;background:var(--soft)
       }
       .dsh-predict {width:calc(100% - 32px)}
       .dsh-predict .line {display:grid;place-items:center;width:25px;height:26px;color:var(--ink);flex:none}
-      .dsh-predict .preparing svg {animation:dsh-breathe 1.4s ease-in-out infinite alternate}
+      .dsh-predict .preparing svg {animation:dsh-breathe .36s ease-in-out 2 alternate}
       @keyframes dsh-breathe {from{opacity:.42}to{opacity:1}}
       @media(prefers-reduced-motion:reduce){.dsh-predict .preparing svg {animation:none}}
       .dsh-predict [role=status] {font-size:12px;color:var(--ink)}
@@ -529,7 +603,7 @@ window.__ModuleLoader__.load({
             props.dismiss?.();
           } catch { /* Leave the native Quote action available. */ }
         },
-      }, trace ? tr('查找原话', 'Find evidence') : tr('举例解释', 'Explain with an example'));
+      }, h('style',null,'@media(prefers-reduced-motion:no-preference){.dsh-explain{animation:dsh-explained .24s ease-out}@keyframes dsh-explained{from{box-shadow:inset 0 -2px currentColor}}}'), trace ? tr('查找原话', 'Find evidence') : tr('举例解释', 'Explain with an example'));
     }
 
     // Read only the latest public exchange. Reasoning, raw tool arguments and
@@ -566,8 +640,8 @@ window.__ModuleLoader__.load({
           if (prose && !privateText(prose)) return { key, phase: 'responding', turn, answer: prose };
         }
         if (messages.length || stream.runningCalls?.length ||
-            stream.partial?.blocks?.some(b => b.kind === 'tool-call' || (b.kind === 'text' && b.text?.trim()))) return { key, phase: 'responding' };
-        return { key, phase: 'waiting', request, start: boundary.start.time };
+            stream.partial?.blocks?.some(b => b.kind === 'tool-call' || (b.kind === 'text' && b.text?.trim()))) return { key, phase: 'responding', turn };
+        return { key, phase: 'waiting', turn, request, start: boundary.start.time };
       }
       const last = messages.at(-1);
       if (boundary.status !== 'closed' || boundary.end?.data?.reason?.kind !== 'completed' ||
@@ -1025,6 +1099,20 @@ window.__ModuleLoader__.load({
       }
     `;
 
+    function numericBars(rows) {
+      // Keep textual identifiers, mixed units and incomplete columns unscaled.
+      return rows[0].map((_, j) => {
+        const cells = rows.slice(1).map(r => r[j].trim());
+        if (cells.length < 2 || !cells.every(v => /^[-+]?(?:0|[1-9]\d{0,11})(?:\.\d{1,6})?%?$/.test(v) &&
+            v.endsWith('%') === cells[0].endsWith('%'))) return;
+        const values = cells.map(parseFloat);
+        const min = Math.min(...values, 0), span = Math.max(...values, 0) - min;
+        if (!span) return;
+        return values.map(n => ({ sign: n < 0 ? 'negative' : 'positive', width: Math.abs(n)*100/span+'%',
+          marginInlineStart: (Math.min(0,n)-min)*100/span+'%' }));
+      });
+    }
+
     function Workspace({ spec, dismiss, insert }) {
       const [open, expand] = React.useState(false);
       const [state, edit] = React.useState(spec);
@@ -1045,7 +1133,7 @@ window.__ModuleLoader__.load({
         button(open ? tr('收起', 'Collapse') : tr('展开', 'Open'), () => expand(!open), false,
           { 'aria-expanded': open, ...(open ? {} : primary) }),
         button(cue('close'), dismiss, false, { className: 'dismiss', 'aria-label': tr('关闭工作区', 'Dismiss workspace') }));
-      const root = body => h('section', { className: 'dsh-continue dsh-work', 'data-work': kind, 'aria-label': title,
+      const root = body => h('section', { className: 'dsh-continue dsh-work', 'data-work': kind, 'data-merged': merged !== null, 'aria-label': title,
         onKeyDown: e => e.stopPropagation() }, h('style', null, workspaceCSS), h('div', { className: 'desk' }, header, body));
       if (!open) return root(null);
 
@@ -1082,13 +1170,13 @@ window.__ModuleLoader__.load({
           remember({ base: lastMerge.base, edited: merged });
           review(null); notify('');
         });
-        body = field(merged !== null ? tr('合并草稿', 'Merged draft') : title, value, v => {
+        body = h('div', {className:'text-edit'}, field(merged !== null ? tr('合并草稿', 'Merged draft') : title, value, v => {
           if (merged === null) change({ text: v });
           else { review(v); notify(''); }
-        }, true, { rows: 6, maxLength: MAX_TEXT });
+        }, true, { rows: 6, maxLength: MAX_TEXT }), changesInText(merged === null ? spec.text : lastMerge?.base ?? '', value));
         note = tr('本地草稿 · ' + value.length + ' 字符', value.length + ' characters');
       } else if (kind === 'table') {
-        const rows = state.rows, cols = rows[0].length;
+        const rows = state.rows, cols = rows[0].length, bars = numericBars(rows);
         const line = row => '| ' + row.map(s => s.replaceAll('|', '\\|')).join(' | ') + ' |';
         value = [line(rows[0]), line(spec.alignment), ...rows.slice(1).map(line)].join('\n');
         body = h('div', null, h('div', { className: 'grid-wrap' },
@@ -1098,7 +1186,9 @@ window.__ModuleLoader__.load({
                 const next = rows.slice();
                 next[i] = row.slice(); next[i][j] = v;
                 change({ rows: next });
-              }, false, { maxLength: 160 })))))))),
+              }, false, { maxLength: 160 }),
+                bars[j]?.[i-1] && h('span',{className:'numeric','aria-hidden':true,'data-sign':bars[j][i-1].sign},
+                  h('i',{style:{width:bars[j][i-1].width,marginInlineStart:bars[j][i-1].marginInlineStart}}))))))))),
           button(tr('＋ 添加行', '+ Add row'), () => change({ rows: [...rows, rows[0].map(() => '')] }), rows.length >= 13));
       } else if (kind === 'flow') {
         const steps = state.steps;
@@ -1120,7 +1210,7 @@ window.__ModuleLoader__.load({
         if (n !== undefined) value = state.formula + ' = ' + n;
         note = tr('支持四则运算和括号', 'Basic arithmetic and parentheses');
         body = h('div', null, field(title, state.formula, formula => change({ formula }), false, { maxLength: 120 }),
-          h('output', { className: 'total', 'aria-live': 'polite' }, n ?? tr('请检查算式', 'Check expression')));
+          h('output', { className: 'total', key: String(n), 'aria-live': 'polite' }, n ?? tr('请检查算式', 'Check expression')));
       }
       const blocked = !value.trim() || value.length > MAX_TEXT;
       const copy = async () => {
@@ -1335,17 +1425,17 @@ window.__ModuleLoader__.load({
       });
       const edges = [];
       for (const [i, a] of nodes.entries()) {
-        edges.push(h('line', { key: a.id, x1: 151, y1: 85, x2: a.x, y2: a.y, stroke: 'currentColor', opacity: .24 }));
+        edges.push(h('line', { pathLength:1, key: a.id, x1: 151, y1: 85, x2: a.x, y2: a.y, stroke: 'currentColor', opacity: .24 }));
         for (const b of nodes.slice(i + 1)) {
           const source = a.sources.includes(b.id) || b.sources.includes(a.id);
           if (source || a.tasks.some(task => b.tasks.includes(task))) {
-            edges.push(h('line', { key: a.id + b.id, x1: a.x, y1: a.y, x2: b.x, y2: b.y,
+            edges.push(h('line', { pathLength:1, key: a.id + b.id, x1: a.x, y1: a.y, x2: b.x, y2: b.y,
               stroke: 'var(--ink)', strokeWidth: 1.5, strokeDasharray: source ? undefined : '3 4', opacity: .75 }));
           }
         }
       }
       return h('figure', { style: { margin: '6px 0 10px', textAlign: 'center' } },
-        h('svg', { viewBox: '0 0 302 170', width: '100%', style: { display: 'block', maxHeight: 160 }, 'aria-hidden': true },
+        h('svg', { 'data-map':true, viewBox: '0 0 302 170', width: '100%', style: { display: 'block', maxHeight: 160 }, 'aria-hidden': true },
           ...[1, .72].map(scale => h('ellipse', { key: scale, cx: 151, cy: 85, rx: 128 * scale, ry: 66 * scale,
             stroke: 'currentColor', strokeOpacity: .12, fill: 'none' })),
           ...edges,
@@ -1447,8 +1537,11 @@ window.__ModuleLoader__.load({
         const [principal, rate, years] = numbers;
         const months = years * 12, r = rate / 1200;
         const payment = r === 0 ? principal / months : principal * r / -Math.expm1(-months * Math.log1p(r));
-        result = h('div', null, h('strong', { className: 'lab-result' }, '¥' + fmt(payment)),
-          tr(' / 月', ' / month'), h('div', null, tr('总利息约 ', 'Total interest ≈ '), '¥' + fmt(Math.max(0, payment * months - principal))));
+        result = h('div', null, h('strong', { className: 'lab-result', key: fmt(payment) }, '¥' + fmt(payment)),
+          tr(' / 月', ' / month'),
+          h('div',{className:'loan-ratio','aria-hidden':true}, h('i',{style:{width:100*principal/(months*payment)+'%'}})),
+          h('small',null,tr('本金占还款总额 ','Principal share '),fmt(100*principal/(months*payment))+'%'),
+          h('div', null, tr('总利息约 ', 'Total interest ≈ '), '¥' + fmt(Math.max(0, payment * months - principal))));
       } else if (motion) {
         const distance = numbers[0] * numbers[1];
         result = h('div', null, h('strong', { className: 'lab-result' }, fmt(distance) + ' m'),
@@ -1578,7 +1671,7 @@ window.__ModuleLoader__.load({
       const styles = { auto: tr('自动', 'Auto'), brief: tr('简洁', 'Brief'), detailed: tr('详细', 'Detailed') };
       const { graph, profile } = m;
       const top = active && m.open.find(t => t.task !== m.avoid);
-      return h('details', { className: 'workspace-memory memory tools' },
+      return h('details', { className: 'workspace-memory memory tools', 'data-mode':m.mode },
         h('summary', null, cue('branch'), tr('工作区记忆', 'Workspace memory'),
           h('small', null, top ? title(top) : status)),
         m.mode === 'unavailable' ? h('p', null, tr('暂时无法读取本地存储。', 'Local storage unavailable.'))
@@ -1729,7 +1822,8 @@ window.__ModuleLoader__.load({
       const name = { running: tr('进行中', 'In progress'), completed: tr('已完成', 'Completed'),
         failed: tr('未完成', 'Incomplete'), aborted: tr('已中断', 'Interrupted') }[a.outcome];
       return h('div', { className: 'item' },
-        h('small', null, [name, ...parts].filter(Boolean).join(' · ')),
+        h('div', { className:'ledger' }, ...[name,...parts].filter(Boolean).map((s,i) =>
+          h('small',{key:s,style:{animationDelay:Math.min(i,6)*32+'ms'}},s))),
         policy?.reduced && h('div', null, h('small', null, tr('最近三次准备后均未复用，空闲时只安排一项任务。', 'No prepared hits after three attempts. Idle work is limited to one task.'))),
         policy?.quiet && h('div', null, h('small', null, tr('最近多次关闭建议，暂缓主动推荐。画布仍可使用。', 'Suggestions paused after repeated dismissals. Canvas stays available.'))));
     }
@@ -1927,7 +2021,7 @@ window.__ModuleLoader__.load({
           className: main ? 'use primary' : 'use', title: tr('填入草稿，不会发送', 'Insert without sending'),
           'aria-label': tr('填入草稿，', 'Use in draft, ') + b.label,
         }, cue('insert', 15));
-        return h('div', { key: b.id, className: 'path' + (main ? ' lead' : '') +
+        return h('div', { key: b.id, 'data-state':b.status, className: 'path' + (main ? ' lead' : '') +
           (magnet && b.pull !== 'alternative' ? ' pull' : ''), role: 'listitem' },
           h('div', { className: 'branch' },
             main && h('div', { className: 'row kicker' }, cue(first ? 'pin' : 'branch'), reason),
@@ -1944,7 +2038,7 @@ window.__ModuleLoader__.load({
               (main || open || b.locked || ['expired','failed','preparing'].includes(b.status)) &&
                 h('small', { className: verified ? 'row accent' : '' }, verified && cue('check', 14), facts.join(' · ')),
               b.origin && h('div', null, tr('原目标 · ', 'Earlier goal · '), b.origin),
-              b.impact && h('div', null, impactText(b.impact)),
+              b.impact && h('div', { 'data-impact':true, key:b.impact }, impactText(b.impact)),
               b.conflicts.length > 0 && h('div', { className: 'warn' }, tr('待确认 · 是否允许使用服务器？', 'Conflict · Is a server allowed?'))),
             main && h('div', { className: 'row actions' }, use,
               memory && button(tr('稍后', 'Later'), () => sendMemory({ action: 'keep', id: b.id }),
@@ -1955,7 +2049,7 @@ window.__ModuleLoader__.load({
               !main && memory && button(tr('稍后', 'Later'), () => sendMemory({ action: 'keep', id: b.id })),
               button(tr('取消方向', 'Cancel direction'), () => action('cancel', [b.id])))));
       };
-      const material = r => h('div', { className: 'item', key: r.id },
+      const material = r => h('div', { className: 'item material-line', key: r.id + r.status },
         h('small', { className: 'accent' }, r.owners.map(letter).join(' + '), ' → '),
         r.target, h('small', null, ' · ', r.capability === 'file.glob' ? tr('查找', 'Find') : tr('读取', 'Read'),
           ' · ', canvasStatus(r.status), r.dependsOn.length ? tr(' · 依赖查找结果', ' · After discovery') : ''));
@@ -2016,7 +2110,7 @@ window.__ModuleLoader__.load({
         h('details', null, h('summary', null, cue('history'), tr('预测回放', 'Replay'), h('small', null, data.replay.length || tr('本轮', 'This turn'))),
           turnDetails(data.activity, data.director),
           !data.replay.length && h('small', null, tr('下一次发送后可回看实际选择。', 'Send another message to see what happened.')),
-          ...data.replay.map((r, i) => h('div', { className: 'block item', key: i },
+          ...data.replay.map((r, i) => h('div', { className: 'block item replay', key: i },
             h('strong', null, r.goal), turnDetails(r.activity),
             ...r.suggestions.map((s, j) => h('div', { key: j }, s.label, h('small', null, ' · ', canvasStatus(s.outcome), ' · ', canvasStatus(s.status), s.learned && tr(' · 已学习', ' · Learned')))),
             h('div', { className: 'item' }, tr('实际发送 → ', 'Sent → '), r.actual)))));
@@ -2075,8 +2169,22 @@ window.__ModuleLoader__.load({
         observer.observe(seat, { childList: true, subtree: true });
         return () => { observer.disconnect(); clean?.(); };
       }, [props.sessionId]);
-      return h(React.Fragment, null, h('span', { hidden: true, ref: anchor }),
-        h(SpeculativeStatus, { ...props, surface }));
+      // DSH's input dock spans the pane. Mirror ChatView's padded scrollport
+      // and nested column so percentage widths also resolve in embedded views.
+      // The answer tail is already in that column and needs no further inset.
+      return h('div', { ref: anchor, className: 'dsh-prediction-dock' },
+        h('style', null, `
+          .dsh-prediction-dock {
+            box-sizing:border-box;min-width:0;width:100%;
+            padding-inline:calc(var(--dsh-composer-side-clearance,16px) + 16px);
+          }
+          .dsh-prediction-dock > .dsh-prediction-column {
+            display:flex;flex-direction:column;min-width:0;width:100%;margin-inline:auto;
+            max-width:var(--dsh-chat-content-width,100%);gap:var(--dsh-composer-stack-gap,6px);
+          }
+          .dsh-prediction-dock:not(:has(> .dsh-prediction-column > :not(style,[hidden]))) {display:none}
+        `),
+        h('div', { className: 'dsh-prediction-column' }, h(SpeculativeStatus, { ...props, surface })));
     }
 
     function motionSpan(surface, actions, text, revision) {
@@ -2164,10 +2272,11 @@ window.__ModuleLoader__.load({
       '[data-composer-placeholder]:has(~ .dsh-motion){visibility:hidden}',
       '.dsh-motion .forecast{position:absolute;box-sizing:border-box;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;pointer-events:none;color:color-mix(in srgb,var(--accent) 38%,var(--soft));opacity:.8;animation:dsh-reveal .26s ease-out both}',
       '.dsh-motion .forecast.middle{border-inline-start:2px solid var(--accent);padding-inline-start:6px}',
-      '.dsh-motion .pulse{display:inline-block;width:4px;height:4px;margin:0 10px 3px;border-radius:50%;background:currentColor;box-shadow:-7px 0 currentColor,7px 0 currentColor;animation:dsh-pulse .62s ease-in-out alternate infinite}',
+      '.dsh-motion .pulse{display:inline-block;width:4px;height:4px;margin:0 10px 3px;border-radius:50%;background:currentColor;box-shadow:-7px 0 currentColor,7px 0 currentColor;animation:dsh-pulse .36s ease-in-out alternate 2}',
       '.dsh-motion .track{position:absolute;inset:0 10px auto;height:2px;background:linear-gradient(90deg,transparent,var(--accent),transparent) no-repeat;background-size:36% 100%;animation:dsh-track .86s ease-in-out both}',
-      '.dsh-motion .track.pending{animation-iteration-count:infinite}',
+      '.dsh-motion .track.pending{animation-iteration-count:1}',
       '.dsh-motion .status{display:flex;align-items:center;gap:7px;padding:3px 14px 6px;font-size:13px;line-height:20px;white-space:nowrap}',
+      '.dsh-motion .track.pending{height:1px}.dsh-motion .track.pending:after{content:"";display:block;border-top:1px dashed currentColor;opacity:.55}',
       '.dsh-motion .status:before{content:"";width:16px;height:16px;flex:none;background:currentColor;clip-path:polygon(0 49%,25% 49%,40% 4%,63% 80%,75% 45%,100% 45%,100% 54%,81% 54%,62% 100%,40% 30%,32% 58%,0 58%);animation:dsh-rise .22s ease-out}',
       '.dsh-motion.placed .status:before{clip-path:polygon(6% 53%,14% 45%,39% 69%,86% 19%,94% 27%,39% 85%)}',
       '.dsh-motion .status span{overflow:hidden;text-overflow:ellipsis}',
@@ -2176,9 +2285,13 @@ window.__ModuleLoader__.load({
       '.dsh-motion.searching .status:before{display:none}',
       '.dsh-motion button{all:unset;margin-inline-start:auto;pointer-events:auto;cursor:pointer;padding:1px 7px;border-radius:6px;background:color-mix(in srgb,currentColor 7%,transparent);white-space:nowrap}',
       '.dsh-motion button:hover,.dsh-motion button:focus-visible{outline:1px solid currentColor}',
-      '.dsh-live-plan{display:flex;align-items:center;flex-wrap:wrap;gap:4px 12px;color:var(--dsw-alias-label-secondary,inherit);font-size:13px;line-height:1.6;padding:6px 0;animation:dsh-rise .22s ease-out}',
+      '.dsh-live-plan{display:flex;align-items:center;flex-wrap:wrap;gap:4px 12px;min-width:0;overflow-wrap:anywhere;color:var(--dsw-alias-label-secondary,inherit);font-size:var(--dsh-content-font-size-secondary,13px);line-height:1.6;padding:6px 0;animation:dsh-rise .22s ease-out}',
       '.dsh-live-plan strong{font-weight:500;color:var(--dsw-alias-state-business-primary,inherit)}',
-      '.dsh-live-plan code{font-size:12px;overflow-wrap:anywhere}',
+      '.dsh-live-plan code{font-size:inherit;overflow-wrap:anywhere;border-bottom:1px dashed currentColor}',
+      '.dsh-live-plan[data-stage=ready] code{border-bottom-style:solid}',
+      '.dsh-live-plan[data-stage=packet] code{font-family:inherit}',
+      '.dsh-motion .forecast.middle:before{content:"";position:absolute;left:0;top:0;width:min(100%,var(--caret));border-top:1px dashed currentColor}',
+      '@media(prefers-reduced-motion:no-preference){.dsh-live-plan code,.dsh-motion .forecast.middle:before{animation:dsh-reveal .2s ease-out both}.dsh-live-plan code+code{animation-delay:45ms}}',
       '@keyframes dsh-pulse{from{opacity:.35;transform:scale(.75)}to{opacity:1;transform:scale(1.1)}}',
       '@keyframes dsh-delay{from{opacity:0}to{opacity:1}}',
       '@keyframes dsh-track{from{background-position:-60% 0;opacity:0}35%{opacity:.85}to{background-position:160% 0;opacity:0}}',
@@ -2192,8 +2305,8 @@ window.__ModuleLoader__.load({
       const plan = hint.id && data?.plans?.find(p => p.intentId === hint.id && p.revision === data.revision && p.expiresAt > Date.now());
       const files = plan?.tasks?.filter(t => t.capability === 'file.read' && t.started)
         .map(t => t.arguments?.path?.split(/[\\/]/).pop()).filter(Boolean) || [];
-      const assets = packet ? [...(packet.tools || []), ...(packet.workflow || []), ...(packet.skill ? [packet.skill] : []),
-        ...(packet.team?.roles || [])] : files.length ? files : data?.draftPreview?.files || [];
+      const assets = packet ? [...(packet.tools || []), ...(packet.workflow || []).map(stageName), ...(packet.skill ? [packet.skill] : []),
+        ...(packet.team?.roles || []).map(stageName)] : files.length ? files : data?.draftPreview?.files || [];
       const title = packet?.title?.[hint.zh ? 'zh' : 'en'] || (hint.state === 'ready' ? tr('已预读', 'Prepared') :
         hint.state === 'preparing' ? tr('正在预读', 'Reading') : '');
       if (!title || !assets.length) {
@@ -2205,14 +2318,14 @@ window.__ModuleLoader__.load({
         const names = review ? scope.source : testing ? scope.tests : [];
         const diff = review && scope.diff;
         if (!names.length && !diff?.length) return null;
-        return h('div', { className: 'dsh-live-plan', key: review ? 'changes' : 'tests' },
+        return h('div', { className: 'dsh-live-plan', 'data-stage':'change', key: review ? 'changes' : 'tests' },
           h('strong', null, review ? tr('改动预览', 'Change preview') : tr('相关测试', 'Related tests')),
           [...new Set(names)].slice(0, 3).map(name => h('code', { key: name }, name)),
           h('span', null, tr('来自上轮回答', 'From last reply')),
           diff && diff.map((line, i) => h('code', { key: i, style: { flexBasis: '100%', whiteSpace: 'pre-wrap',
             padding: '2px 8px', background: line[0] === '+' ? '#15966e1c' : '#dc60551c' } }, line)));
       }
-      return h('div', { className: 'dsh-live-plan', key: title }, h('strong', null, title),
+      return h('div', { className: 'dsh-live-plan', 'data-stage': packet ? 'packet' : hint.state, key: title }, h('strong', null, title),
         [...new Set(assets)].slice(0, 4).map(name => h('code', { key: name }, name)),
         packet && h('span', null, tr('仅规划，尚未执行', 'Plan only')));
     }
@@ -2253,8 +2366,8 @@ window.__ModuleLoader__.load({
       const valid = () => alive && node.parentElement === host && !layer.hidden && view.valid();
       // A tall draft can scroll independently of the editor selection. Do not
       // capture navigation keys or finish a pending insert for unseen text.
-      const visible = () => {
-        if (!valid()) return false;
+      const inView = () => {
+        if (!alive || layer.hidden || node.parentElement !== host) return false;
         const port = node.closest('[data-input-scroll]');
         if (!port || !phrase) return true;
         const clip = port.getBoundingClientRect();
@@ -2264,6 +2377,7 @@ window.__ModuleLoader__.load({
           box.top >= Math.max(0, clip.top) - 1 && box.bottom <= Math.min(viewport.innerHeight, clip.bottom) + 1 &&
           box.left >= Math.max(0, clip.left) - 1 && box.right <= Math.min(viewport.innerWidth, clip.right) + 1;
       };
+      const visible = () => valid() && inView();
       const commit = one => {
         if (checking || !visible()) return;
         checking = true;
@@ -2289,6 +2403,7 @@ window.__ModuleLoader__.load({
           left: left + 'px', top: row + 'px', width: width + 'px',
           textIndent: (middle || row !== y ? 0 : x) + 'px',
         });
+        if (middle) ghost.style.setProperty?.('--caret', x+'px');
         space.style.height = Math.max(0, Math.ceil(row + ghost.offsetHeight - node.offsetHeight + 3)) + 'px';
       };
       try {
@@ -2304,14 +2419,22 @@ window.__ModuleLoader__.load({
         observer.observe(node);
         for (const event of ['blur', 'compositionstart', 'beforeinput']) listen(node, event, cancel);
         listen(node, 'keydown', e => {
-          if (e.defaultPrevented || e.isComposing || e.keyCode === 229 || e.altKey || e.ctrlKey ||
-              e.metaKey || e.shiftKey || !['Tab', 'ArrowRight', 'Escape'].includes(e.key) || !visible()) return;
-          if (e.key !== 'Escape' && (!phrase || (e.key === 'ArrowRight' && (middle || !partial)))) return;
-          if (e.key === 'Escape' && !phrase && !pending) return;
+          if (e.isComposing || e.keyCode === 229 || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+          if (e.key === 'Escape') {
+            if ((!phrase && !pending) || doc.activeElement !== node || !inView()) return;
+            // The host can handle Escape first, or invalidate its insertion
+            // span before the editor listener runs. Only retire our own ghost.
+            const ownsKey = !e.defaultPrevented && valid();
+            if (ownsKey) { e.preventDefault(); e.stopImmediatePropagation(); }
+            cancel();
+            view.dismiss(!ownsKey);
+            return;
+          }
+          if (e.defaultPrevented || !phrase || !['Tab', 'ArrowRight'].includes(e.key) ||
+              (e.key === 'ArrowRight' && (middle || !partial)) || !visible()) return;
           e.preventDefault();
           e.stopImmediatePropagation();
-          if (e.key === 'Escape') { cancel(); view.dismiss(); }
-          else if (!e.repeat) commit(e.key === 'ArrowRight');
+          if (!e.repeat) commit(e.key === 'ArrowRight');
         });
         if (button) {
           button.type = 'button';
@@ -2330,9 +2453,232 @@ window.__ModuleLoader__.load({
       live.current = view;
       React.useLayoutEffect(() => mountMotion(node, {
         ...view, valid: () => live.current.valid(), accept: (...args) => live.current.accept(...args),
-        dismiss: () => live.current.dismiss(),
+        dismiss: silent => live.current.dismiss(silent),
       }), [node, view.identity, view.pos, view.phrase, view.message]);
       return h(React.Fragment, null, h('style', null, motionCSS), children);
+    }
+
+    // Use native disclosure so new evidence never steals focus or reopens a closed row.
+    const traceCSS = uiBase + `
+      .dsh-trace{font-size:var(--dsh-content-font-size-secondary,13px);line-height:1.55;margin:6px 0;max-width:100%;font-variant-numeric:tabular-nums}
+      .dsh-trace .route{font-size:var(--dsh-content-font-size,14px)}
+      .dsh-trace summary{cursor:pointer;display:flex;align-items:center;gap:9px;min-height:32px;list-style:none}
+      .dsh-trace summary::-webkit-details-marker{display:none}
+      .dsh-trace summary::after{content:"";width:6px;height:6px;border:solid var(--sub);border-width:0 1.5px 1.5px 0;transform:rotate(45deg);margin:0 5px 3px auto;flex:none}
+      .dsh-trace details[open] summary::after{transform:rotate(225deg);margin-block:4px 0}
+      .dsh-trace summary:hover{color:var(--ink)}
+      .dsh-trace .entry[data-fx="20"] b{border-block-end:3px double var(--line)}
+      .dsh-trace .entry[data-fx="19"] b::before{content:"";display:inline-block;width:10px;height:8px;border:1px solid var(--ink);border-right:0;border-radius:8px 0 0 8px;margin-inline-end:6px}
+      .dsh-trace .entry[data-fx="31"]{background:color-mix(in srgb,currentColor 7%,transparent)}
+      .dsh-trace .entry[data-fx="21"]{border-inline-start:1px dashed var(--ink);padding-inline-start:6px}
+      .dsh-trace .entry[data-fx="57"] b{border-block-end:2px solid var(--wash)}
+      .dsh-trace .entry[data-fx="59"] b,.dsh-trace .entry[data-fx="57"] b{font-weight:500}
+      .dsh-trace .entry[data-fx="54"]{border-block-end:1px solid var(--line)}
+      .dsh-trace .entry[data-fx="23"]{color:var(--ink)}
+      .dsh-trace .entry[data-fx="9"] b,.dsh-trace .entry[data-fx="10"] b{border-bottom:1px dashed var(--ink)}
+      .dsh-trace .entry[data-fx="15"] b{border-inline-start:3px double var(--ink);padding-inline-start:8px}
+      .dsh-trace summary strong{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:550}
+      .dsh-trace small{font:inherit;color:var(--sub)}
+      .dsh-trace .rail{display:flex;flex:none;gap:3px;color:var(--ink);align-items:center}
+      .dsh-trace .rail i{display:block;box-sizing:border-box;width:10px;height:10px;border:1px dashed;border-radius:50%}
+      .dsh-trace .rail i[data-tone=ready]{border-style:solid}
+      .dsh-trace .rail i[data-tone=used]{border:0;background:currentColor;width:20px;border-radius:7px}
+      .dsh-trace .rail i[data-tone=lost]{border:0;background:currentColor;height:2px;transform:rotate(-40deg)}
+      .dsh-trace [data-tone=lost]{color:light-dark(#994611,#ffb780)}
+      .dsh-trace .trail{overflow:auto;max-height:min(42vh,410px);padding:5px 4px 9px 11px;border-inline-start:1px solid var(--line);margin-inline-start:4px}
+      .dsh-trace .entry{display:grid;grid-template-columns:minmax(5em,23%) minmax(0,1fr);gap:10px;padding-block:5px}
+      .dsh-trace .entry>div,.dsh-strand{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;min-width:0}
+      .dsh-strand span{position:relative;max-width:100%;padding-block:2px;border-block-end:1px dashed var(--ink)}
+      .dsh-strand[data-shape=steps] span+span::before{content:"›";margin-inline-end:9px;color:var(--ink)}
+      .dsh-strand[data-shape=lanes]{display:grid;border-inline:2px solid var(--ink);padding-inline:12px;margin:3px 0}
+      .dsh-strand[data-shape=lanes] span{background:var(--soft);border:none;padding-inline:8px}
+      .dsh-trace .slice{display:inline-flex;gap:2px;align-items:center;border-inline:2px solid var(--ink);padding:2px 4px;border-radius:4px}
+      .dsh-trace .slice i{background:var(--ink);width:9px;height:5px}
+      .dsh-trace .entry[data-tone=used] b{color:var(--ink);font-weight:550}
+      .dsh-trace .meter{height:6px;flex:1 1 75px;max-width:190px;background:var(--wash);border-radius:4px;overflow:hidden}
+      .dsh-trace .meter i{display:block;background:var(--ink);height:100%}
+      .dsh-trace .meter[data-mode=critical] i{background:light-dark(#a94c15,#ffb780)}
+      .dsh-trace .scope{padding-block-start:7px;border-top:1px solid var(--line);margin-block-start:6px}
+      @media(max-width:540px){.dsh-trace summary small{display:none}.dsh-trace .entry{gap:6px}.dsh-trace .rail i:nth-child(n+4){display:none}}
+      @media(prefers-reduced-motion:no-preference){
+        .dsh-trace .rail i:last-child,.dsh-trace .slice i,.dsh-strand span,.dsh-trace .meter i{animation:dsh-join .26s ease-out both;transform-origin:left}
+        .dsh-trace .rail i[data-tone=lost]:last-child{animation:dsh-withdraw .15s ease-out}
+        .dsh-trace details[open] .trail,.dsh-trace summary strong{animation:dsh-unfold .18s ease-out both}
+        .dsh-trace .meter i{transition:width .24s ease-out}
+        .dsh-trace .entry[data-fx="19"] b,.dsh-trace .entry[data-fx="54"] b,.dsh-trace .entry[data-fx="21"] b,.dsh-trace .entry[data-fx="20"] b,.dsh-trace .entry[data-fx="57"] b{animation:dsh-join .22s ease-out}
+        .dsh-trace .entry[data-tone=lost] b{animation:dsh-unfold .16s ease-out}
+      }
+    `;
+
+    function strand(items, shape = 'steps') {
+      if (!items?.length) return null;
+      return h('div', { className: 'dsh-strand', 'data-shape': shape },
+        ...items.map((s,i) => h('span', { key: i + ':' + s, style: { animationDelay: Math.min(i,5)*35+'ms' } }, s)));
+    }
+
+    const stageName = key => {
+      const labels = {
+        'verify-change':'核对改动', 'confirm-release-readiness':'核对发布条件', 'inspect-failure':'检查失败项', 'review-interruption':'核对中断原因',
+        'confirmed-handoff':'已确认接力','confirmed-direction':'已确认方向', unfinished:'未完任务',
+        exploration:'探索', implementation:'开发', verification:'验证', 'release-review':'发布复核',
+        review:'审查', tests:'测试', blocked:'受阻', release:'发布', history:'历史会话', team:'团队', plugins:'插件',
+        context:'上下文', report:'报告', schedule:'日程', workflow:'工作流', investigation:'排查',
+        frontend:'前端', backend:'后端', documentation:'文档', validation:'验证',
+        partition:'拆分任务', assign:'分配', 'review-outputs':'验收', 'verify-tests':'核对测试',
+        'review-release':'复核发布条件', 'check-changes':'检查改动', 'check-error-and-permissions':'检查错误和权限',
+        'inspect-installed':'检查安装', 'review-permissions':'核查权限', 'verify-scope':'确认范围',
+        'locate-session':'定位会话', 'verify-workspace':'检查工作区', 'review-previous-steps':'回顾步骤',
+        installed:'安装状态', publisher:'发布者', permissions:'权限', compatibility:'兼容性', confirmation:'确认',
+        skill:'技能', route:'工具', next:'后续任务', failure:'故障', recovery:'恢复', receipt:'接力', changes:'改动',
+      };
+      return tr(Object.hasOwn(labels,key) ? labels[key] : key, key);
+    };
+
+    function traceRows(v, draft) {
+      const rows = [];
+      const add = (id, label, text, tone = 'plan', extra) => rows.push({ id, label, text, tone, extra });
+      const p = v.plan;
+      if (p) {
+        add(51, tr('当前阶段','Phase'), stageName(p.phase), 'ready', h('small', null, p.date));
+        if (p.unresolved?.length) add(51,tr('待核对','Open checks'),'', 'plan', strand(p.unresolved.map(stageName)));
+        if (p.correction) add(6, tr('已排除','Excluded'), stageName(p.correction), 'lost');
+        if (p.recovery?.length) add(49, tr('上次任务','Resume'), tr('先核对工作区','Recheck workspace'), 'plan', strand(p.recovery));
+        if (p.workspace) add(50, tr('关联工作区','Workspaces'),
+          tr('依赖 '+p.workspace.dependencies+' · 被依赖 '+p.workspace.dependents, p.workspace.dependencies+' dependencies · '+p.workspace.dependents+' dependents'));
+        if (p.references) add(21, tr('历史检索','History'), tr(p.references+' 条相关记录',p.references+' references'), 'ready');
+        if (p.context.length) add(17, tr('候选材料','Context'), '', 'plan', strand(p.context.map(stageName),'set'));
+        if (p.tools.length) add(25, tr('可用工具','Tools'), '', 'plan', strand(p.tools.map(x => x.name),'set'));
+        if (p.skills.length) add(26, tr('技能匹配','Skills'), '', 'plan', strand(p.skills,'set'));
+        if (p.workflow?.length) add(27, tr('建议步骤','Workflow'), '', 'plan', strand(p.workflow.map(stageName)));
+        if (p.team) {
+          add(28, tr('建议并行','Parallel'), p.team.capability || tr('未发现团队工具','No team tool'), 'plan',
+            strand(p.team.parallel.map(stageName),'lanes'));
+          if (p.team.after.length) add(28, tr('随后','Then'), '', 'plan', strand(p.team.after.map(stageName)));
+        }
+        if (p.plugin) add(29, tr('插件待查','Plugin checks'), p.plugin.inspect ? tr('可检查','Inspection available') : tr('需手动检查','Manual checks'), 'plan',
+          strand(p.plugin.checks.map(stageName)));
+        if (p.routine) add(53, tr('重复流程','Learned'), tr('已观察 '+p.routine.observations+' 次',p.routine.observations+' observations'),'ready',strand(p.routine.tools));
+        const weekly = p.tools.filter(t => t.reasons.includes('weekday'));
+        if (weekly.length) add(52, tr('同星期习惯','Weekday'), '', 'plan', strand(weekly.map(x => x.name),'set'));
+        for (const pref of p.preferences) add(54, tr('工具偏好','Preference'), pref.tool,
+          pref.choice === 'avoid' ? 'lost' : 'ready', pref.choice === 'avoid' ? tr('避开','Avoid') : tr('优先','Prefer'));
+      }
+      if (v.injected) add(17,tr('本轮上下文','Context'),tr('已附加任务摘要','Task brief attached'),'ready');
+      if (v.guided) add(23,tr('共享意图','Shared intent'),v.guided === 'guide' ? tr('已附加引导','Guidance attached') : tr('已附加意图','Intent attached'),'ready');
+      if (v.pressure?.used > 0) {
+        const {used, capacity, mode} = v.pressure;
+        add(18, tr('上下文用量','Context use'), used.toLocaleString()+' / '+capacity.toLocaleString(), 'ready',
+          h('div',{className:'meter','data-mode':mode},h('i',{style:{width:Math.min(100,used*100/capacity)+'%'}})));
+      }
+      if (v.pruned) add(18,tr('已裁剪','Pruned'),tr(v.pruned+' 项工具输出',v.pruned+' tool results'),'ready');
+      if (draft?.idleReads) add(57,tr('空闲准备','Idle reads'),tr('已启动 '+draft.idleReads+' 次读取',draft.idleReads+' reads started'),'ready');
+      for (const e of draft?.evidence ?? []) {
+        if (e.owners>1) add(19,tr('共享材料','Shared evidence'),tr(e.owners+' 个意图共享一次准备',e.owners+' intents · one preparation'),'ready');
+        const unit = { 'symbol-index':tr('个符号','symbols'), 'document-index':tr('个标题','headings'),
+          'paper-sections':tr('个章节','sections'), 'table-schema':tr('个字段','fields') }[e.kind];
+        if (unit && e.size) add(20,tr('结构索引','Index'),e.size+' '+unit,'ready',
+          h('small',null,tr('覆盖 '+e.lines+' 行',e.lines+' lines covered')));
+      }
+      const b = v.budget;
+      if (b.launched || b.skipped) add(60,tr('预读预算','Read budget'),
+        tr('启动 '+b.launched+' · 在途 '+b.active+' · 跳过 '+b.skipped,b.launched+' started · '+b.active+' active · '+b.skipped+' skipped'),'ready');
+      for (const reason of new Set(b.limits)) {
+        const labels = { unused:'近期未使用', 'low-benefit':'收益低', limited:'降低并发', probe:'小范围重试', 'context-pressure':'上下文不足', capacity:'并发已满' };
+        if (labels[reason]) add(59,tr('调整准备','Adaptive'),tr(labels[reason],reason),'lost');
+      }
+      const events = {
+        'impact-plan':[16,'相关测试预读候选','Related test candidate','plan'],
+        'impact-ready':[16,'已预读测试文件，未运行测试','Test file prepared, not executed','ready'],
+        'impact-lost':[16,'测试材料已失效','Test evidence expired','lost'],
+        unique:[14,'唯一文件候选','Unique file candidate','plan'],
+        'unique-ready':[14,'候选文件已预读','Candidate read finished','ready'],
+        'unique-miss':[14,'候选预读未完成','Candidate read unavailable','lost'],
+        stream:[9,'流式预读候选','Stream candidate','plan'], sequence:[10,'下一次读取候选','Sequence candidate','plan'],
+        foreground:[15,'在途任务未完成，前台继续','Foreground continued without waiting','ready'],
+        shared:[15,'等到在途读取完成','Joined in-flight read','ready'], 'git-hit':[13,'已复用 Git 快照','Git snapshot reused','used'],
+        'search-hit':[14,'已复用搜索结果','Search reused','used'], native:[11,'由宿主读取','Native read','ready'],
+        exact:[11,'已复用读取','Read reused','used'], range:[12,'已复用范围','Range reused','used'], failed:[31,'读取失败','Read failed','lost'],
+      };
+      for (const m of v.marks) {
+        const entry = events[m.event];
+        if (!entry) continue;
+        const [id, zh, en, tone] = entry;
+        const line = m.start && m.lines ? 'L'+m.start+(m.lines===1?'':'–'+(m.start+m.lines-1)) :
+          m.event === 'impact-plan' && m.start ? tr('引用行 ','Reference line ')+m.start : '';
+        const pieces = m.segments > 1 ? tr(m.segments+' 段拼接',m.segments+' segments') : '';
+        add(id,id===16?tr('改动影响','Test impact'):tr('读取记录','Evidence'),[m.event==='exact' && m.lines ? tr('已复用 '+m.lines+' 行',m.lines+' lines reused') : tr(zh,en),line,pieces,m.count>1?'×'+m.count:''].filter(Boolean).join(' · '),tone,
+          m.lines>0 && h('span',{ className:'slice','aria-hidden':true }, ...Array.from({length:Math.min(m.segments || 1,8)},(_,i)=>
+            h('i',{key:i,style:{animationDelay:35*i+'ms'}}))));
+      }
+      if (v.changed) add(16,tr('改动范围','Changes'),tr(v.changed+' 个文件有改动',v.changed+' files changed'),'ready');
+      if (v.recent.length) add(32,tr('工具结果','Tool results'),'', 'ready', strand(v.recent.map(t=>
+        (t.ok?'✓ ':'× ')+t.name+(t.count>1?' ×'+t.count:''))));
+      if (v.recent.at(-1)?.ok === false) add(31,tr('检查失败项','Review error'),v.recent.at(-1).name+tr(' 失败',' failed'),'lost', strand(p?.alternatives));
+      if (v.receipt) {
+        const r = v.receipt, bad = ['failed','invalidated','interrupted'].includes(r.status);
+        const names = { invalidated:'文件已变，需复核', failed:'工具失败', interrupted:'已中断', pending:'等待结果', observed:'收到结果，待复核', unverified:'缺少执行证据' };
+        add(30,tr('任务接力','Handoff'),tr(names[r.status],r.status),bad?'lost':'ready',
+          strand(r.expected.map(name=>(!bad && r.matched.includes(name)?'✓ ':'○ ')+name)));
+      }
+      return rows;
+    }
+    // A fork describes a proposed parallel plan. Only a real receipt closes a solid line.
+    function routePreview(v, lead) {
+      const p = v.plan, t = p?.team;
+      const roles = lead.tone !== 'lost' ? t?.parallel?.map(stageName) ?? [] : [];
+      let origin, end, tone = 'plan';
+      if (roles.length) {
+        origin = tr('拟并行','Proposed');
+        end = t.after.map(stageName).join(' + ') || tr('汇总','Collect');
+      } else if (lead.tone === 'lost') {
+        origin = lead.label;
+        end = tr('重新核对','Recheck');
+      } else if (lead.tone === 'used') {
+        origin = lead.id === 13 ? 'Git' : lead.id === 14 ? tr('搜索','Search') : tr('读取','Read');
+        end = tr('核验并复用','Verified reuse');
+        tone = 'used';
+      } else if (p?.workflow?.length) {
+        origin = tr('拟定步骤','Proposed');
+        end = p.workflow.slice(0,4).map(stageName).join(' › ');
+      } else if (p?.skills?.length || (v.running && p?.tools?.length)) {
+        origin = p.skills.length ? tr('候选技能','Skill') : tr('可能调用','Possible');
+        end = p.skills[0] || p.tools[0].name;
+      } else return null;
+      const height = Math.max(15, roles.length * 21);
+      const line = reverse => h('svg',{width:30,height,viewBox:'0 0 30 '+height,'aria-hidden':true,fill:'none',
+        style:{transform:reverse?'scaleX(-1)':undefined}},
+        ...Array.from({length:roles.length || 1},(_,i)=>h('path',{key:i,pathLength:1,stroke:'currentColor',strokeWidth:1.5,
+          d:'M0 '+height/2+' C16 '+height/2+' 14 '+(i+.5)*height/(roles.length||1)+' 30 '+(i+.5)*height/(roles.length||1)})));
+      return h('div',{className:'route','data-tone':tone,key:[origin,...roles,end].join('/')},
+        h('small',null,origin),line(false),!!roles.length && h('div',{className:'roles'},...roles.map(x=>h('span',{key:x},x))),
+        !!roles.length && line(true),h('span',{className:'end'},end));
+    }
+
+    function Trace({turn, draft}) {
+      const view = draft?.visual;
+      if (!view || view.turn !== turn || !Array.isArray(view.marks) || !Array.isArray(view.recent) || !Array.isArray(view.budget?.limits)) return null;
+      const rows = traceRows(view, draft);
+      const recent = rows.filter(r => [9,10,11,12,13,14,15,16,30,31,59].includes(r.id));
+      const lead = recent.at(-1) || rows.find(r=>[23,26,28,29,49,57].includes(r.id)) ||
+        rows.find(r=>r.id===18 && view.pressure?.mode!=='normal') || rows.find(r=>r.id===51);
+      if (!recent.length && !rows.some(r=>![18,51].includes(r.id)) && !view.pruned && view.pressure?.mode!=='critical') return null;
+      if (!lead) return null;
+      const rail = (recent.length ? recent : rows).slice(-5);
+      const label = lead.id === 18 ? lead.label+' · '+lead.text : lead.id === 28 ? tr('团队分工草案','Team proposal') :
+        lead.text || lead.label;
+      return h('section',{className:'dsh-continue dsh-trace'},
+        h('style',null,traceCSS),
+        routePreview(view, lead),
+        h('details',null,h('summary',{title:tr('本轮预测与实际结果','Turn predictions and results')},
+          h('span',{className:'rail','aria-hidden':true},...rail.map((r,i)=>h('i',{key:i+r.text,'data-tone':r.tone}))),
+          h('strong',{key:label,'data-tone':lead.tone},label),
+          h('small',null,tr('本轮记录','Turn details'))),
+        h('div',{className:'trail'},
+          ...rows.map((r,i)=>h('div',{className:'entry',key:r.id+'-'+i,'data-fx':r.id,'data-tone':r.tone},
+            h('small',null,r.label),h('div',null,r.text && h('b',null,r.text),r.extra))),
+          h('div',{className:'scope','data-fx':24}, h('small',null,
+            tr('仅当前会话 · 工具成功不代表验收通过。','This session only. Tool success does not certify acceptance.'))),
+          h('small',{'data-fx':62},tr('虚线为候选。预览不会启动团队、安装插件或额外调用模型。','Dashed items are proposals. Preview starts no teams, installations or extra model calls.')))));
     }
 
     function SpeculativeStatus(props = {}) {
@@ -2435,7 +2781,8 @@ window.__ModuleLoader__.load({
         return () => clearTimeout(timeout);
       }, [turnKey, waiting]);
       const streaming = !!(available && session?.running && exchange?.phase === 'responding');
-      const data = usePrediction(sessionId, revision, (enabled || streaming) && published, stats, cwd, streaming);
+      const data = usePrediction(sessionId, revision, (enabled || streaming || waiting) && published, stats, cwd, streaming || waiting,
+        surface && !text && exchange?.phase !== 'skip' ? exchange?.turn : undefined);
 
       React.useEffect(() => {
         if ((!available && !local) || !text) { previous.current = null; setDelta(''); setStable(null); return; }
@@ -2585,8 +2932,12 @@ window.__ModuleLoader__.load({
       const visible = !!hint && (!hint.insert || actionable) && (!hint.insert || text.length + hint.insert.length <= MAX_TEXT);
       const next = visible && hint.kind === 'next';
       let content = null;
+      const trace = surface && available && !text && !data?.director?.quiet && !data?.director?.manual &&
+        !data?.director?.canvasOnly && Number.isSafeInteger(exchange?.turn) && exchange.phase !== 'skip' &&
+        h(Trace, { key: turnKey, turn: exchange.turn, draft: data?.draftPreview });
       React.useEffect(() => {
-        if (inline) target.render(content ? { address, content } : null);
+        if (inline) target.render(content || trace ? { address,
+          content: trace ? h(React.Fragment, null, trace, content) : content } : null);
       }, [target, address, key, visible, inputActions, exchange?.answer, data, hint?.until, copied, streaming, surface, accepted]);
       const placeholder = usePlaceholder(sessionId, !surface && next && !inline && !hint.directed && !hint.state && hint.label.length <= 48 ? hint.label : '');
       current.current = visible ? { key, text, revision, sessionId, inputActions, conversationKey: turnKey } : null;
@@ -2607,330 +2958,335 @@ window.__ModuleLoader__.load({
           postSuggestionEvent(sessionId, hint.id, 'displayed', data?.director?.revision);
         }
       }, [visible, key]);
-      const motion = (phrase, accept, dismiss, message, partial = false, pending = false, searching = false) => {
-        const valid = () => !composingNow.current && (!hint?.until || Date.now() < hint.until) &&
-          motionSpan(surface, inputActions, text, revision)?.start === caret.start;
-        const plan = justAccepted && !accepted.partial ? accepted.plan : hint && motionPlan(hint, data, text, exchange);
-        if (inline && hint?.kind !== 'dialogue') content = plan;
-        return h(Motion, { node: surface.node, view: { identity: key, phrase, pos: caret.start, text, partial, searching, placed: justAccepted,
-          message, pending, accept, valid, dismiss: () => { resume.current = null; suppress(basis); dismiss?.(); } } },
-          !inline && plan);
-      };
-      const justAccepted = accepted && accepted.text === text && accepted.sessionId === sessionId &&
-        accepted.cwd === cwd && accepted.revision + 1 === revision;
-      if (!visible || justAccepted && !accepted.partial) {
-        if (caret && suppressed !== basis) {
-          if (justAccepted) return motion('', null, null, tr('已填入草稿，等待发送', 'Inserted · ready to edit'));
-          if (local && !settled && caret.start === text.length && text.length >= 2)
-            return motion('', null, null, tr('正在预测', 'Predicting'), false, true, true);
-        }
-        return null;
-      }
+      const suggestion = present();
+      return trace && !inline ? h(React.Fragment, null, trace, suggestion) : suggestion;
 
-      const event = name => { if (hint.insert && !hint.local) postSuggestionEvent(sessionId, hint.id, name, data?.director?.revision); };
-      const hide = () => {
-        setRequestedPriority(null);
-        if (!text) retire(turnKey);
-        const origin = returnFocus.current;
-        returnFocus.current = null;
-        if (origin?.sessionId === sessionId && origin.element.isConnected) {
-          try { origin.element.focus({ preventScroll: true }); } catch { /* editor unmounted */ }
-        }
-        current.current = null;
-        setHidden({ sessionId, key, id: hint.id, kind: hint.kind, until: surface ? 0 : Date.now() + 5000 });
-      };
-      const progress = hint.state === 'ready' ? tr('材料已就绪', 'Prepared') :
-        hint.state === 'preparing' ? tr('正在准备', 'Preparing') : '';
-      if (surface && caret && hint.kind === 'status') return motion('', null, hide, progress, false, hint.state === 'preparing');
-      if (hint.kind === 'dialogue') {
-        const identity = JSON.stringify([sessionId, cwd, turnKey, revision, dialogue.token]);
-        if (identity !== dialogueSelection.current?.identity) {
-          dialogueSelection.current = { identity, kind: '', open: false };
-        }
-        const apply = async (phrase, stillValid = () => true) => {
-          const valid = () => current.current?.key === key && current.current.inputActions === inputActions &&
-            current.current.text === text && !composingNow.current && stillValid() && (!hint.until || Date.now() < hint.until);
-          if (!valid() || text.length + phrase.length > MAX_TEXT) return false;
-          try {
-            const query = new URLSearchParams({ sessionId, draftInstance: instanceId, draftRevision: String(revision) });
-            const response = await fetch('/api/speculative/next-intents?' + query, { credentials: 'same-origin' });
-            const fresh = response.ok && await response.json();
-            const preview = fresh?.draftPreview;
-            if (!valid() || fresh?.sessionId !== sessionId || preview?.instanceId !== instanceId ||
-                preview?.revision !== revision || fresh.director?.manual || fresh.director?.quiet ||
-                fresh.director?.revision !== data.director?.revision ||
-                !preview.dialogue || JSON.stringify({ ...preview.dialogue, phase: null }) !==
-                  JSON.stringify({ ...dialogue, phase: null })) return false;
-            const span = capture(inputActions, text, revision);
-            if (!span || inputActions.insertText(phrase, span) !== true) return false;
-            if (surface) acknowledge({ sessionId, cwd, revision, text: text + phrase });
-            hide();
-            return true;
-          } catch { return false; }
+      function present() {
+        const motion = (phrase, accept, dismiss, message, partial = false, pending = false, searching = false) => {
+          const valid = () => !composingNow.current && (!hint?.until || Date.now() < hint.until) &&
+            motionSpan(surface, inputActions, text, revision)?.start === caret.start;
+          const plan = justAccepted && !accepted.partial ? accepted.plan : hint && motionPlan(hint, data, text, exchange);
+          if (inline && hint?.kind !== 'dialogue') content = plan;
+          return h(Motion, { node: surface.node, view: { identity: key, phrase, pos: caret.start, text, partial, searching, placed: justAccepted,
+            message, pending, accept, valid, dismiss: silent => { resume.current = null; suppress(basis); if (!silent) dismiss?.(); } } },
+            !inline && plan);
         };
-        content = h(DialoguePreview, { key, selection: dialogueSelection.current, view: dialogue, draft: text, rows: hint.rows, streaming, apply,
-          motion: caret && text && caret.start === text.length ? motion : undefined,
-          dismiss: () => { if (current.current?.key === key) hide(); } });
-        return inline ? null : content;
-      }
-      if (hint.kind === 'prepared') {
-        const item = hint.result;
-        const title = {
-          share: tr('各项占比', 'Shares'), spread: tr('最高与最低之差', 'Range'),
-          total: tr('合计与均值', 'Total and mean'), pending: tr('未完成任务', 'Open tasks'),
-          owners: tr('按负责人分组', 'By owner'),
-        }[item.key];
-        const copy = async () => {
-          const valid = () => current.current?.key === key && Date.now() < item.expiresAt && !composingNow.current;
-          if (!valid()) return;
-          try {
-            const params = new URLSearchParams({ sessionId, draftInstance: instanceId, draftRevision: String(revision) });
-            const response = await fetch('/api/speculative/next-intents?' + params, { credentials: 'same-origin' });
-            const fresh = response.ok && await response.json();
-            const hit = fresh?.draftPreview?.result;
-            if (!valid()) return;
-            if (fresh.sessionId !== sessionId || fresh.draftPreview?.instanceId !== instanceId ||
-                fresh.draftPreview.revision !== revision || hit?.revision !== item.revision ||
-                hit.turn !== item.turn || hit.automatic !== item.automatic || hit.key !== item.key || hit.value !== item.value) return hide();
-            await navigator.clipboard.writeText(item.value);
-            resultFeedback(sessionId, revision, item, 'result-copied');
-            if (valid()) setCopied({ key, ok: true });
-          } catch { if (valid()) setCopied({ key, ok: false }); }
-        };
-        const close = () => {
-          if (current.current?.key !== key) return;
-          resultFeedback(sessionId, revision, item, 'result-dismissed');
-          hide();
-        };
-        const copyLabel = copied?.key === key ? copied.ok ? tr('已复制', 'Copied') : tr('请手动复制', 'Copy manually') : tr('复制', 'Copy');
-        if (inline && !text) {
-          content = h('section', { className: 'dsh-continue', 'data-kind': 'prepared', 'aria-label': title },
-            h('style', null, continuationCSS),
-            h('div', { className: 'sheet' },
-              h('div', { className: 'bar' }, cue('branch', 18), h('strong', null, title),
-                h('button', { type: 'button', onClick: copy }, copyLabel, cue('copy')),
-                h('button', { type: 'button', className: 'dismiss', 'aria-label': tr('关闭', 'Dismiss'), onClick: close }, cue('close'))),
-              h('div', { className: 'prompt', style: { maxHeight: '8em', overflow: 'auto', userSelect: 'text' } }, item.value),
-              h('small', null, tr('根据你给出的数据，已在本地提前整理', 'Prepared locally from the data you supplied'))));
+        const justAccepted = accepted && accepted.text === text && accepted.sessionId === sessionId &&
+          accepted.cwd === cwd && accepted.revision + 1 === revision;
+        if (!visible || justAccepted && !accepted.partial) {
+          if (caret && suppressed !== basis) {
+            if (justAccepted) return motion('', null, null, tr('已填入草稿，等待发送', 'Inserted · ready to edit'));
+            if (local && !settled && caret.start === text.length && text.length >= 2)
+              return motion('', null, null, tr('正在预测', 'Predicting'), false, true, true);
+          }
           return null;
         }
-        return h('section', { className: 'dsh-predict', 'data-kind': 'prepared', 'aria-label': title },
-          h('style', null, hintCSS), cue('check', 18),
-          h('div', { className: 'body', role: 'status', style: { maxHeight: '9em', overflow: 'auto', userSelect: 'text' } },
-            h('small', { style: { color: 'var(--ink)' } }, tr('上轮已备好 · ', 'Prepared last turn · '), title),
-            h('div', { style: { fontSize: '15px', color: 'var(--text)' } }, item.value)),
-          h('button', { type: 'button', className: 'copy', onClick: copy }, copyLabel),
-          h('button', { type: 'button', className: 'dismiss', 'aria-label': tr('关闭', 'Dismiss'), onClick: close }, cue('close')));
-      }
-      if (hint.guidance) {
-        const g = hint.guidance;
-        const editing = rewrite?.key === key;
-        const content = editing ? rewrite.value.trim() : hint.insert;
-        const pending = checking === key;
-        const valid = () => current.current?.key === key && current.current.inputActions === inputActions &&
-          !composingNow.current && !guidanceBusy.current;
-        const respond = async (action, stillValid = () => true) => {
-          if (!valid()) return;
-          const alive = current.current;
-          if (action === 'dismiss') { event('dismissed'); hide(); }
-          guidanceBusy.current = true;
-          setChecking(key);
-          let verified = false;
-          try {
-            const response = await fetch('/api/speculative/guidance', {
-              method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' },
-              body: JSON.stringify({ sessionId, instanceId, revision, token: g.token, action }),
-            });
-            verified = response.ok && (await response.json()).valid === true;
-          } catch { /* Leave the user's draft intact. */ }
-          finally { guidanceBusy.current = false; setChecking(null); }
-          if (action === 'dismiss' || !valid() || !stillValid() || alive.text !== current.current.text) return;
-          if (!verified) { hide(); return; }
-          const caret = capture(inputActions, text, revision);
-          if (!caret || caret.start !== span.start || !content || text.length + content.length > MAX_TEXT) return;
-          try {
-            if (inputActions.insertText(content, caret) === true) {
-              if (surface) acknowledge({ sessionId, cwd, revision, text: text + content });
-              event('inserted'); hide();
-            }
-          } catch { /* Host changed selection or editor state during verification. */ }
-        };
-        if (surface && caret && !['divergence', 'correction'].includes(g.kind)) {
-          return motion(content, (_, valid) => respond('verify', valid), () => respond('dismiss'),
-            progress || hint.label, false, hint.state === 'preparing');
-        }
-        const names = {
-          recall: tr('之前的要求', 'Earlier request'), divergence: tr('范围核对', 'Scope check'),
-          need: tr('可能遗漏', 'Possible omission'), task: tr('补充步骤', 'Next step'),
-          correction: tr('上次的纠正', 'Previous correction'), adapt: tr('回答形式', 'Format'),
-          capability: tr('可用能力', 'Try this'),
-        };
-        const control = (label, onClick, extra) => h('button', { type: 'button', disabled: pending,
-          onMouseDown: e => e.preventDefault(), onClick, ...extra }, label);
-        return h('div', { className: 'dsh-predict dsh-guide', 'data-kind': g.kind, role: 'group',
-          'aria-label': tr('写作前核对', 'Draft review') },
-          h('style', null, hintCSS),
-          h('div', { className: 'guide-title', role: 'status' },
-            h('strong', null, names[g.kind]), h('span', null, g.label), progress && h('small', null, progress)),
-          h('div', { className: 'guide-reason' }, g.reason),
-          editing ? h('input', { 'aria-label': tr('改写补充内容', 'Edit suggested text'), value: rewrite.value, maxLength: 200,
-            onChange: e => setRewrite({ key, value: e.target.value }), disabled: pending,
-            onKeyDown: e => {
-              e.stopPropagation();
-              if (e.nativeEvent?.isComposing || e.keyCode === 229) return;
-              if (e.key === 'Escape') setRewrite(null);
-              if (e.key === 'Enter') { e.preventDefault(); if (content) respond('correct'); }
-            } }) : h('div', { className: 'guide-preview' }, hint.insert.replace(/^[，, ]+/, '')),
-          h('div', { className: 'guide-buttons' },
-            control(editing ? tr('插入改写', 'Insert edit') : tr('填入草稿', 'Use in draft'), () => respond(editing ? 'correct' : 'verify'),
-              { disabled: pending || !content || text.length + content.length > MAX_TEXT }),
-            control(editing ? tr('取消改写', 'Cancel edit') : tr('改写', 'Edit'), () => setRewrite(editing ? null : { key, value: hint.insert })),
-            control(tr('忽略', 'Dismiss'), () => respond('dismiss'), { title: tr('本会话不再提示这一项', 'Mute this suggestion in this session') })));
-      }
 
-      const accept = async (items = [], alternate, piece, stillValid = () => true) => {
-        const id = alternate ? alternate.id : hint.id;
-        const phrase = alternate ? alternate.description : hint.insert;
-        const record = name => { if (!hint.local) postSuggestionEvent(sessionId, id, name, data?.director?.revision); };
-        const valid = () => {
-          const live = current.current;
-          return live && live.key === key && live.text === text && live.inputActions === inputActions &&
-            !composingNow.current && stillValid() && !(hint.until && hint.until <= Date.now());
+        const event = name => { if (hint.insert && !hint.local) postSuggestionEvent(sessionId, hint.id, name, data?.director?.revision); };
+        const hide = () => {
+          setRequestedPriority(null);
+          if (!text) retire(turnKey);
+          const origin = returnFocus.current;
+          returnFocus.current = null;
+          if (origin?.sessionId === sessionId && origin.element.isConnected) {
+            try { origin.element.focus({ preventScroll: true }); } catch { /* editor unmounted */ }
+          }
+          current.current = null;
+          setHidden({ sessionId, key, id: hint.id, kind: hint.kind, until: surface ? 0 : Date.now() + 5000 });
         };
-        if (!valid()) return;
-        if ((hint.packet || hint.impact || hint.id || hint.kind === 'followup') && data?.director?.revision) {
-          // A separate tab can cancel or reprioritize a branch while the
-          // composer still holds its previous recommendation.
-          try {
-            const query = new URLSearchParams({ sessionId, draftInstance: instanceId, draftRevision: String(revision) });
-            const response = await fetch('/api/speculative/next-intents?' + query, { credentials: 'same-origin' });
-            const fresh = response.ok && await response.json();
-            if (!valid()) return;
-            if (fresh?.sessionId !== sessionId || fresh.director?.revision !== data.director.revision ||
-                fresh.director.quiet || fresh.draftPreview?.revision !== revision ||
-                fresh.draftPreview?.instanceId !== instanceId ||
-                (id && !fresh.predictions?.some(p => p.id === id && p.description === text + phrase && (!p.expiresAt || p.expiresAt > Date.now()))) ||
-                (hint.impact && (fresh.director.manual || fresh.draftPreview.impact?.revision !== hint.impact ||
-                  fresh.draftPreview.impact.text !== text + phrase || !(fresh.draftPreview.impact.expiresAt > Date.now()))) ||
-                (hint.packet && (fresh.director.manual || fresh.director.canvasOnly ||
-                  fresh.draftPreview.handoff?.revision !== hint.label ||
-                  fresh.draftPreview.handoff.expiresAt <= Date.now() ||
-                  fresh.draftPreview.handoff.draft[hint.zh ? 'zh' : 'en'] !== phrase)) ||
-                (!hint.packet && !hint.impact && !hint.id && (fresh.director.manual || fresh.predictions?.some(p => p.source?.includes('session-transition'))))) {
-              hide(); return;
-            }
-          } catch { return; }
-        }
-        const prompt = piece || (items.length ? [phrase, ...items.map(item => '• ' + item)].join('\n') : phrase);
-        record('clicked');
-        const caret = surface && !items.length ? motionSpan(surface, inputActions, text, revision) : capture(inputActions, text, revision);
-        let ok = false;
-        if (caret && caret.start === span.start && text.length + prompt.length <= MAX_TEXT) {
-          try { ok = inputActions.insertText(prompt, span) === true; } catch { /* stale or locked */ }
-        }
-        hide();
-        if (!ok) { record('failed'); return; }
-        const result = text.slice(0, span.start) + prompt + text.slice(span.end);
-        if (surface) {
-          const rest = piece && phrase.slice(piece.length);
-          resume.current = rest ? { sessionId, cwd, turn: turnKey, pos: span.start + piece.length, rest,
-            text: result, rev: revision, until: Math.min(hint.until || Infinity, Date.now() + 15000) } : null;
-          const plan = !rest && !hint.packet && !hint.state && motionPlan(hint, data, text, exchange);
-          acknowledge({ sessionId, cwd, revision, text: result, partial: !!rest, plan });
-        }
-        insertion.current = { sessionId, revision, id, base: text, result };
-        record('inserted');
-      };
-      const dismiss = () => { if (current.current?.key === key) { event('dismissed'); hide(); } };
-      if (surface && caret && actionable && !checklist.length && !privateText(hint.insert)) {
-        const partial = !hint.packet && !hint.impact && !hint.id && caret.start === text.length &&
-          firstSegment(hint.insert) !== hint.insert;
-        const state = justAccepted ? tr('已插入一段', 'Inserted a phrase') : progress ||
-          (text ? tr('预测已就绪', 'Prediction ready') : tr('下一步已就绪', 'Next step ready'));
-        return motion(hint.insert, (piece, valid) => accept([], null, piece, valid), dismiss,
-          state + (partial ? tr('  ·  → 插入一段', '  ·  → Insert part') : ''),
-          partial, hint.state === 'preparing');
-      }
-      if (inline && hint.kind === 'handoff') {
-        content = h(Handoff, { key, packet: hint.packet, zh: hint.zh, insert: () => accept(), dismiss });
-        return null;
-      }
-      if (inline && hint.kind === 'workspace') {
-        const insert = async value => {
-          const valid = () => current.current?.key === key && current.current.inputActions === inputActions &&
-            editors.get(sessionId)?.current?.canvasIdle && !composingNow.current && !!value.trim() && value.length <= MAX_TEXT;
-          if (!valid()) return false;
-          try {
-            if (data?.director?.revision) {
+        const progress = data?.draftPreview?.retained ? tr('保留同一份在途读取','Keeping the same read') : hint.state === 'ready' ? tr('材料已就绪', 'Prepared') :
+          hint.state === 'preparing' ? tr('正在准备', 'Preparing') : '';
+        if (surface && caret && hint.kind === 'status') return motion('', null, hide, progress, false, hint.state === 'preparing');
+        if (hint.kind === 'dialogue') {
+          const identity = JSON.stringify([sessionId, cwd, turnKey, revision, dialogue.token]);
+          if (identity !== dialogueSelection.current?.identity) {
+            dialogueSelection.current = { identity, kind: '', open: false };
+          }
+          const apply = async (phrase, stillValid = () => true) => {
+            const valid = () => current.current?.key === key && current.current.inputActions === inputActions &&
+              current.current.text === text && !composingNow.current && stillValid() && (!hint.until || Date.now() < hint.until);
+            if (!valid() || text.length + phrase.length > MAX_TEXT) return false;
+            try {
               const query = new URLSearchParams({ sessionId, draftInstance: instanceId, draftRevision: String(revision) });
               const response = await fetch('/api/speculative/next-intents?' + query, { credentials: 'same-origin' });
               const fresh = response.ok && await response.json();
-              if (!valid() || fresh?.sessionId !== sessionId || fresh.director?.revision !== data.director.revision ||
-                  fresh.director.quiet || fresh.director.manual || fresh.director.canvasOnly ||
-                  fresh.draftPreview?.revision !== revision || fresh.draftPreview?.instanceId !== instanceId) return false;
-            }
-            const caret = capture(inputActions, '', revision);
-            if (!caret || inputActions.insertText(value, caret) !== true) return false;
-            hide();
-            return true;
-          } catch { return false; }
-        };
-        content = h(Workspace, { key: turnKey, spec: hint.workspace, insert, dismiss });
-        return null;
-      }
-      if (inline && hint.kind === 'lab') {
-        content = h(InteractiveLab, { key: turnKey, spec: hint.spec, dismiss });
-        return null;
-      }
-      if (inline && actionable && (next || hint.kind === 'followup')) {
-        const items = checklist;
-        const single = !data?.director?.manual && data?.predictions?.some(p => p.id === hint.id && p.type === 'prioritize-feedback')
-          && data.predictions.find(p => p.type === 'trace-feedback' && p.id && p.confidence >= .6 &&
-            p.description && (!p.expiresAt || p.expiresAt > Date.now()));
-        const continuation = h(Continuation, { key: JSON.stringify([sessionId, turnKey, revision, hint.id, items]), hint, items, single, insert: accept, dismiss,
-          zh: /[\u3400-\u9fff]/.test(exchange.request), feedback });
-        if (surface && items.length) {
-          const ghost = caret && motion(hint.insert, (piece, valid) => accept([], null, piece, valid), dismiss,
-            progress || tr('下一步已就绪', 'Next step ready'));
-          content = h('details', { key: turnKey }, h('summary', { style: { cursor: 'pointer', fontSize: 13 } },
-            tr('附上回答中的要点', 'Include points from the answer'), ' · ', String(items.length)), continuation);
-          return ghost || null;
+              const preview = fresh?.draftPreview;
+              if (!valid() || fresh?.sessionId !== sessionId || preview?.instanceId !== instanceId ||
+                  preview?.revision !== revision || fresh.director?.manual || fresh.director?.quiet ||
+                  fresh.director?.revision !== data.director?.revision ||
+                  !preview.dialogue || JSON.stringify({ ...preview.dialogue, phase: null }) !==
+                    JSON.stringify({ ...dialogue, phase: null })) return false;
+              const span = capture(inputActions, text, revision);
+              if (!span || inputActions.insertText(phrase, span) !== true) return false;
+              if (surface) acknowledge({ sessionId, cwd, revision, text: text + phrase });
+              hide();
+              return true;
+            } catch { return false; }
+          };
+          content = h(DialoguePreview, { key, selection: dialogueSelection.current, view: dialogue, draft: text, rows: hint.rows, streaming, apply,
+            motion: caret && text && caret.start === text.length ? motion : undefined,
+            dismiss: () => { if (current.current?.key === key) hide(); } });
+          return inline ? null : content;
         }
-        content = continuation;
-        return null;
+        if (hint.kind === 'prepared') {
+          const item = hint.result;
+          const title = {
+            share: tr('各项占比', 'Shares'), spread: tr('最高与最低之差', 'Range'),
+            total: tr('合计与均值', 'Total and mean'), pending: tr('未完成任务', 'Open tasks'),
+            owners: tr('按负责人分组', 'By owner'),
+          }[item.key];
+          const copy = async () => {
+            const valid = () => current.current?.key === key && Date.now() < item.expiresAt && !composingNow.current;
+            if (!valid()) return;
+            try {
+              const params = new URLSearchParams({ sessionId, draftInstance: instanceId, draftRevision: String(revision) });
+              const response = await fetch('/api/speculative/next-intents?' + params, { credentials: 'same-origin' });
+              const fresh = response.ok && await response.json();
+              const hit = fresh?.draftPreview?.result;
+              if (!valid()) return;
+              if (fresh.sessionId !== sessionId || fresh.draftPreview?.instanceId !== instanceId ||
+                  fresh.draftPreview.revision !== revision || hit?.revision !== item.revision ||
+                  hit.turn !== item.turn || hit.automatic !== item.automatic || hit.key !== item.key || hit.value !== item.value) return hide();
+              await navigator.clipboard.writeText(item.value);
+              resultFeedback(sessionId, revision, item, 'result-copied');
+              if (valid()) setCopied({ key, ok: true });
+            } catch { if (valid()) setCopied({ key, ok: false }); }
+          };
+          const close = () => {
+            if (current.current?.key !== key) return;
+            resultFeedback(sessionId, revision, item, 'result-dismissed');
+            hide();
+          };
+          const copyLabel = copied?.key === key ? copied.ok ? tr('已复制', 'Copied') : tr('请手动复制', 'Copy manually') : tr('复制', 'Copy');
+          if (inline && !text) {
+            content = h('section', { className: 'dsh-continue', 'data-kind': 'prepared', 'aria-label': title },
+              h('style', null, continuationCSS),
+              h('div', { className: 'sheet' },
+                h('div', { className: 'bar' }, cue('branch', 18), h('strong', null, title),
+                  h('button', { type: 'button', onClick: copy }, copyLabel, cue('copy')),
+                  h('button', { type: 'button', className: 'dismiss', 'aria-label': tr('关闭', 'Dismiss'), onClick: close }, cue('close'))),
+                h('div', { className: 'prompt', style: { maxHeight: '8em', overflow: 'auto', userSelect: 'text' } }, item.value), resultScale(item),
+                h('small', null, tr('根据你给出的数据，已在本地提前整理', 'Prepared locally from the data you supplied'))));
+            return null;
+          }
+          return h('section', { className: 'dsh-predict', 'data-kind': 'prepared', 'aria-label': title },
+            h('style', null, hintCSS), cue('check', 18),
+            h('div', { className: 'body', role: 'status', style: { maxHeight: '9em', overflow: 'auto', userSelect: 'text' } },
+              h('small', { style: { color: 'var(--ink)' } }, tr('上轮已备好 · ', 'Prepared last turn · '), title),
+              h('div', { style: { fontSize: '15px', color: 'var(--text)' } }, item.value),resultScale(item)),
+            h('button', { type: 'button', className: 'copy', onClick: copy }, copyLabel),
+            h('button', { type: 'button', className: 'dismiss', 'aria-label': tr('关闭', 'Dismiss'), onClick: close }, cue('close')));
+        }
+        if (hint.guidance) {
+          const g = hint.guidance;
+          const editing = rewrite?.key === key;
+          const content = editing ? rewrite.value.trim() : hint.insert;
+          const pending = checking === key;
+          const valid = () => current.current?.key === key && current.current.inputActions === inputActions &&
+            !composingNow.current && !guidanceBusy.current;
+          const respond = async (action, stillValid = () => true) => {
+            if (!valid()) return;
+            const alive = current.current;
+            if (action === 'dismiss') { event('dismissed'); hide(); }
+            guidanceBusy.current = true;
+            setChecking(key);
+            let verified = false;
+            try {
+              const response = await fetch('/api/speculative/guidance', {
+                method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' },
+                body: JSON.stringify({ sessionId, instanceId, revision, token: g.token, action }),
+              });
+              verified = response.ok && (await response.json()).valid === true;
+            } catch { /* Leave the user's draft intact. */ }
+            finally { guidanceBusy.current = false; setChecking(null); }
+            if (action === 'dismiss' || !valid() || !stillValid() || alive.text !== current.current.text) return;
+            if (!verified) { hide(); return; }
+            const caret = capture(inputActions, text, revision);
+            if (!caret || caret.start !== span.start || !content || text.length + content.length > MAX_TEXT) return;
+            try {
+              if (inputActions.insertText(content, caret) === true) {
+                if (surface) acknowledge({ sessionId, cwd, revision, text: text + content });
+                event('inserted'); hide();
+              }
+            } catch { /* Host changed selection or editor state during verification. */ }
+          };
+          if (surface && caret && !['divergence', 'correction'].includes(g.kind)) {
+            return motion(content, (_, valid) => respond('verify', valid), () => respond('dismiss'),
+              progress || hint.label, false, hint.state === 'preparing');
+          }
+          const names = {
+            recall: tr('之前的要求', 'Earlier request'), divergence: tr('范围核对', 'Scope check'),
+            need: tr('可能遗漏', 'Possible omission'), task: tr('补充步骤', 'Next step'),
+            correction: tr('上次的纠正', 'Previous correction'), adapt: tr('回答形式', 'Format'),
+            capability: tr('可用能力', 'Try this'),
+          };
+          const control = (label, onClick, extra) => h('button', { type: 'button', disabled: pending,
+            onMouseDown: e => e.preventDefault(), onClick, ...extra }, label);
+          return h('div', { className: 'dsh-predict dsh-guide', 'data-kind': g.kind, role: 'group',
+            'aria-label': tr('写作前核对', 'Draft review') },
+            h('style', null, hintCSS),
+            h('div', { className: 'guide-title', role: 'status' },
+              h('strong', null, names[g.kind]), h('span', null, g.label), progress && h('small', null, progress)),
+            h('div', { className: 'guide-reason' }, g.reason),
+            editing ? h('input', { 'aria-label': tr('改写补充内容', 'Edit suggested text'), value: rewrite.value, maxLength: 200,
+              onChange: e => setRewrite({ key, value: e.target.value }), disabled: pending,
+              onKeyDown: e => {
+                e.stopPropagation();
+                if (e.nativeEvent?.isComposing || e.keyCode === 229) return;
+                if (e.key === 'Escape') setRewrite(null);
+                if (e.key === 'Enter') { e.preventDefault(); if (content) respond('correct'); }
+              } }) : h('div', { className: 'guide-preview' }, hint.insert.replace(/^[，, ]+/, '')),
+            h('div', { className: 'guide-buttons' },
+              control(editing ? tr('插入改写', 'Insert edit') : tr('填入草稿', 'Use in draft'), () => respond(editing ? 'correct' : 'verify'),
+                { disabled: pending || !content || text.length + content.length > MAX_TEXT }),
+              control(editing ? tr('取消改写', 'Cancel edit') : tr('改写', 'Edit'), () => setRewrite(editing ? null : { key, value: hint.insert })),
+              control(tr('忽略', 'Dismiss'), () => respond('dismiss'), { title: tr('本会话不再提示这一项', 'Mute this suggestion in this session') })));
+        }
+
+        const accept = async (items = [], alternate, piece, stillValid = () => true) => {
+          const id = alternate ? alternate.id : hint.id;
+          const phrase = alternate ? alternate.description : hint.insert;
+          const record = name => { if (!hint.local) postSuggestionEvent(sessionId, id, name, data?.director?.revision); };
+          const valid = () => {
+            const live = current.current;
+            return live && live.key === key && live.text === text && live.inputActions === inputActions &&
+              !composingNow.current && stillValid() && !(hint.until && hint.until <= Date.now());
+          };
+          if (!valid()) return;
+          if ((hint.packet || hint.impact || hint.id || hint.kind === 'followup') && data?.director?.revision) {
+            // A separate tab can cancel or reprioritize a branch while the
+            // composer still holds its previous recommendation.
+            try {
+              const query = new URLSearchParams({ sessionId, draftInstance: instanceId, draftRevision: String(revision) });
+              const response = await fetch('/api/speculative/next-intents?' + query, { credentials: 'same-origin' });
+              const fresh = response.ok && await response.json();
+              if (!valid()) return;
+              if (fresh?.sessionId !== sessionId || fresh.director?.revision !== data.director.revision ||
+                  fresh.director.quiet || fresh.draftPreview?.revision !== revision ||
+                  fresh.draftPreview?.instanceId !== instanceId ||
+                  (id && !fresh.predictions?.some(p => p.id === id && p.description === text + phrase && (!p.expiresAt || p.expiresAt > Date.now()))) ||
+                  (hint.impact && (fresh.director.manual || fresh.draftPreview.impact?.revision !== hint.impact ||
+                    fresh.draftPreview.impact.text !== text + phrase || !(fresh.draftPreview.impact.expiresAt > Date.now()))) ||
+                  (hint.packet && (fresh.director.manual || fresh.director.canvasOnly ||
+                    fresh.draftPreview.handoff?.revision !== hint.label ||
+                    fresh.draftPreview.handoff.expiresAt <= Date.now() ||
+                    fresh.draftPreview.handoff.draft[hint.zh ? 'zh' : 'en'] !== phrase)) ||
+                  (!hint.packet && !hint.impact && !hint.id && (fresh.director.manual || fresh.predictions?.some(p => p.source?.includes('session-transition'))))) {
+                hide(); return;
+              }
+            } catch { return; }
+          }
+          const prompt = piece || (items.length ? [phrase, ...items.map(item => '• ' + item)].join('\n') : phrase);
+          record('clicked');
+          const caret = surface && !items.length ? motionSpan(surface, inputActions, text, revision) : capture(inputActions, text, revision);
+          let ok = false;
+          if (caret && caret.start === span.start && text.length + prompt.length <= MAX_TEXT) {
+            try { ok = inputActions.insertText(prompt, span) === true; } catch { /* stale or locked */ }
+          }
+          hide();
+          if (!ok) { record('failed'); return; }
+          const result = text.slice(0, span.start) + prompt + text.slice(span.end);
+          if (surface) {
+            const rest = piece && phrase.slice(piece.length);
+            resume.current = rest ? { sessionId, cwd, turn: turnKey, pos: span.start + piece.length, rest,
+              text: result, rev: revision, until: Math.min(hint.until || Infinity, Date.now() + 15000) } : null;
+            const plan = !rest && !hint.packet && !hint.state && motionPlan(hint, data, text, exchange);
+            acknowledge({ sessionId, cwd, revision, text: result, partial: !!rest, plan });
+          }
+          insertion.current = { sessionId, revision, id, base: text, result };
+          record('inserted');
+        };
+        const dismiss = () => { if (current.current?.key === key) { event('dismissed'); hide(); } };
+        if (surface && caret && actionable && !checklist.length && !privateText(hint.insert)) {
+          const partial = !hint.packet && !hint.impact && !hint.id && caret.start === text.length &&
+            firstSegment(hint.insert) !== hint.insert;
+          const state = justAccepted ? tr('已插入一段', 'Inserted a phrase') : progress ||
+            (text ? tr('预测已就绪', 'Prediction ready') : tr('下一步已就绪', 'Next step ready'));
+          return motion(hint.insert, (piece, valid) => accept([], null, piece, valid), dismiss,
+            state + (partial ? tr('  ·  → 插入一段', '  ·  → Insert part') : ''),
+            partial, hint.state === 'preparing');
+        }
+        if (inline && hint.kind === 'handoff') {
+          content = h(Handoff, { key, packet: hint.packet, zh: hint.zh, insert: () => accept(), dismiss });
+          return null;
+        }
+        if (inline && hint.kind === 'workspace') {
+          const insert = async value => {
+            const valid = () => current.current?.key === key && current.current.inputActions === inputActions &&
+              editors.get(sessionId)?.current?.canvasIdle && !composingNow.current && !!value.trim() && value.length <= MAX_TEXT;
+            if (!valid()) return false;
+            try {
+              if (data?.director?.revision) {
+                const query = new URLSearchParams({ sessionId, draftInstance: instanceId, draftRevision: String(revision) });
+                const response = await fetch('/api/speculative/next-intents?' + query, { credentials: 'same-origin' });
+                const fresh = response.ok && await response.json();
+                if (!valid() || fresh?.sessionId !== sessionId || fresh.director?.revision !== data.director.revision ||
+                    fresh.director.quiet || fresh.director.manual || fresh.director.canvasOnly ||
+                    fresh.draftPreview?.revision !== revision || fresh.draftPreview?.instanceId !== instanceId) return false;
+              }
+              const caret = capture(inputActions, '', revision);
+              if (!caret || inputActions.insertText(value, caret) !== true) return false;
+              hide();
+              return true;
+            } catch { return false; }
+          };
+          content = h(Workspace, { key: turnKey, spec: hint.workspace, insert, dismiss });
+          return null;
+        }
+        if (inline && hint.kind === 'lab') {
+          content = h(InteractiveLab, { key: turnKey, spec: hint.spec, dismiss });
+          return null;
+        }
+        if (inline && actionable && (next || hint.kind === 'followup')) {
+          const items = checklist;
+          const single = !data?.director?.manual && data?.predictions?.some(p => p.id === hint.id && p.type === 'prioritize-feedback')
+            && data.predictions.find(p => p.type === 'trace-feedback' && p.id && p.confidence >= .6 &&
+              p.description && (!p.expiresAt || p.expiresAt > Date.now()));
+          const continuation = h(Continuation, { key: JSON.stringify([sessionId, turnKey, revision, hint.id, items]), hint, items, single, insert: accept, dismiss,
+            zh: /[\u3400-\u9fff]/.test(exchange.request), feedback });
+          if (surface && items.length) {
+            const ghost = caret && motion(hint.insert, (piece, valid) => accept([], null, piece, valid), dismiss,
+              progress || tr('下一步已就绪', 'Next step ready'));
+            content = h('details', { key: turnKey }, h('summary', { style: { cursor: 'pointer', fontSize: 13 } },
+              tr('附上回答中的要点', 'Include points from the answer'), ' · ', String(items.length)), continuation);
+            return ghost || null;
+          }
+          content = continuation;
+          return null;
+        }
+        const labels = {
+          echo: tr('我的理解', 'My reading'), followup: tr('可以追问', 'Follow-up'),
+          next: tr('建议', 'Suggestion'), refine: tr('表达建议', 'Refine'), completion: tr('补全', 'Complete'),
+          question: tr('待确认', 'Clarify'), attachment: tr('附件建议', 'Attachment'),
+          intent: tr('我的理解', 'My reading'), change: tr('目标变化', 'Changed'), status: '',
+        };
+        const title = placeholder ? tr('填入下方建议', 'Insert suggestion below') : hint.label;
+        return h('div', { className: 'dsh-predict', 'data-kind': hint.kind, role: 'group', 'aria-label': tr('输入建议', 'Input suggestion'),
+          onFocusCapture: e => {
+            if (e.currentTarget.contains(e.relatedTarget)) return;
+            const element = e.relatedTarget;
+            returnFocus.current = element?.isContentEditable && element.hasAttribute('data-composer-input')
+              ? { element, sessionId } : null;
+          } },
+          h('style', null, hintCSS),
+          h('i', { className: 'line ' + (hint.state || 'proposed'), 'aria-hidden': true },
+            cue(hint.state === 'ready' ? 'check' : hint.state === 'preparing' ? 'file' : 'branch', 17)),
+          h('span', { role: 'status', 'aria-live': 'polite', 'aria-atomic': true, className: progress ? '' : 'category' },
+            progress || (placeholder ? '' : labels[hint.kind])),
+          actionable ? h('button', { type: 'button', className: 'body', onMouseDown: e => e.preventDefault(),
+            'data-prefix': hint.kind === 'completion' ? Array.from(text.split('\n').at(-1)).slice(-10).join('') : undefined,
+            'aria-label': tr('插入 ', 'Insert ') + hint.insert, onClick: () => accept() }, title, cue('insert', 15))
+            : hint.details?.length ? h('details', { className: 'body' }, h('summary', null, title),
+              hint.details.filter(d => d !== title).map(d => h('div', { key: d }, d)))
+            : h('span', { className: 'body' }, title,
+              hint.tool ? h('span', { className: 'forecast' }, tr('工具预测 · ', 'Tool forecast · ') + hint.tool) : null),
+          hint.note ? h('details', { className: 'aside', key },
+            h('summary', null, tr('换个角度 · ', 'Explore · ') + hint.anchor), h('div', null, hint.note)) : null,
+          actionable && hint.details?.length ? h('details', { className: 'body' },
+            h('summary', null, tr('查看约束', 'Constraints')), hint.details.map(d => h('div', { key: d }, d))) : null,
+          h('button', { type: 'button', className: 'dismiss', 'aria-label': tr('关闭建议', 'Dismiss suggestion'),
+            onClick: dismiss }, cue('close')));
       }
-      const labels = {
-        echo: tr('我的理解', 'My reading'), followup: tr('可以追问', 'Follow-up'),
-        next: tr('建议', 'Suggestion'), refine: tr('表达建议', 'Refine'), completion: tr('补全', 'Complete'),
-        question: tr('待确认', 'Clarify'), attachment: tr('附件建议', 'Attachment'),
-        intent: tr('我的理解', 'My reading'), change: tr('目标变化', 'Changed'), status: '',
-      };
-      const title = placeholder ? tr('填入下方建议', 'Insert suggestion below') : hint.label;
-      return h('div', { className: 'dsh-predict', 'data-kind': hint.kind, role: 'group', 'aria-label': tr('输入建议', 'Input suggestion'),
-        onFocusCapture: e => {
-          if (e.currentTarget.contains(e.relatedTarget)) return;
-          const element = e.relatedTarget;
-          returnFocus.current = element?.isContentEditable && element.hasAttribute('data-composer-input')
-            ? { element, sessionId } : null;
-        } },
-        h('style', null, hintCSS),
-        h('i', { className: 'line ' + (hint.state || 'proposed'), 'aria-hidden': true },
-          cue(hint.state === 'ready' ? 'check' : hint.state === 'preparing' ? 'file' : 'branch', 17)),
-        h('span', { role: 'status', 'aria-live': 'polite', 'aria-atomic': true, className: progress ? '' : 'category' },
-          progress || (placeholder ? '' : labels[hint.kind])),
-        actionable ? h('button', { type: 'button', className: 'body', onMouseDown: e => e.preventDefault(),
-          'data-prefix': hint.kind === 'completion' ? Array.from(text.split('\n').at(-1)).slice(-10).join('') : undefined,
-          'aria-label': tr('插入 ', 'Insert ') + hint.insert, onClick: () => accept() }, title, cue('insert', 15))
-          : hint.details?.length ? h('details', { className: 'body' }, h('summary', null, title),
-            hint.details.filter(d => d !== title).map(d => h('div', { key: d }, d)))
-          : h('span', { className: 'body' }, title,
-            hint.tool ? h('span', { className: 'forecast' }, tr('工具预测 · ', 'Tool forecast · ') + hint.tool) : null),
-        hint.note ? h('details', { className: 'aside', key },
-          h('summary', null, tr('换个角度 · ', 'Explore · ') + hint.anchor), h('div', null, hint.note)) : null,
-        actionable && hint.details?.length ? h('details', { className: 'body' },
-          h('summary', null, tr('查看约束', 'Constraints')), hint.details.map(d => h('div', { key: d }, d))) : null,
-        h('button', { type: 'button', className: 'dismiss', 'aria-label': tr('关闭建议', 'Dismiss suggestion'),
-          onClick: dismiss }, cue('close')));
     }
 
     function tableBlock(title, headers, rows, key) {
@@ -3184,7 +3540,9 @@ window.__ModuleLoader__.load({
           tr('按本会话反馈调整推荐。在未来画布中可单独开启工作区长期记忆。', 'Adapt to feedback in this session. Enable long-term workspace memory separately in Future Canvas.'),
           localLearning, setLocalLearning),
         h('div', { className: 'spec-row' },
-          h('span', null, h('strong', null, tr('准备模式', 'Preparation mode')), h('small', null, modeNote[mode])),
+          h('span', null, h('strong', null, tr('准备模式', 'Preparation mode')), h('small', null, modeNote[mode]),
+            h('span',{className:'capacity','aria-hidden':true}, ...[1,2,3,4].map(i=>h('i',{key:i,
+              className:i<=Math.min(concurrency, {conservative:1,balanced:2,aggressive:4}[mode])?'live':''})))),
           h('div', { role: 'group', className: 'choices', 'aria-label': tr('准备模式', 'Preparation mode') },
             option(tr('保守', 'Conservative'), 'conservative', 1), option(tr('均衡', 'Balanced'), 'balanced', 2),
             option(tr('积极', 'Aggressive'), 'aggressive', 4))),
@@ -3201,6 +3559,52 @@ window.__ModuleLoader__.load({
           h('div', { className: 'minor' }, h('button', { type: 'button', onClick: clearLearning }, tr('确认清除', 'Confirm clear')))));
     }
 
+    function runDistribution(stats) {
+      const harness = objectOf(stats.harnessPrediction);
+      const feedback = objectOf(stats.nextIntent?.feedback);
+      const items = [
+        [tr('唯一候选预读','Unique candidate reads'),harness.prepared],
+        [tr('唯一候选复用','Unique candidate reuse'),harness.reused],
+        [tr('影响检查回退','Impact fallbacks'),harness.impact?.native],
+      ];
+      const peak = Math.max(1,...items.map(x=>countOf(x[1])));
+      return h('div',{className:'dsh-run dsh-continue'},
+        h('style',null,uiBase + `
+          .dsh-run .run-row{display:grid;grid-template-columns:minmax(7em,28%) 1fr 4em;gap:12px;align-items:center;line-height:2}
+          .dsh-run .run-row b{text-align:end;font-variant-numeric:tabular-nums}
+          .dsh-run .numeric{height:7px}
+          .dsh-run .run-row:last-of-type i{background:var(--sub)}
+          .dsh-run footer{display:flex;flex-wrap:wrap;gap:5px 16px;color:var(--sub);margin-top:6px}
+          .dsh-run footer strong{color:var(--text)}
+        `),
+        ...items.map(([name,n])=>h('div',{key:name,className:'run-row'},name,
+          h('span',{className:'numeric','aria-hidden':true}, h('i',{style:{width:countOf(n)*100/peak+'%'}})), h('b',null,countOf(n)))),
+        h('footer',null,...[['inserted',tr('填入','Inserted')],['edited',tr('改写','Edited')],
+          ['submitted',tr('提交','Submitted')],['dismissed',tr('关闭','Dismissed')]].map(([key,name])=>
+          h('span',{key},name+' ',h('strong',{key:countOf(feedback[key])},countOf(feedback[key]))))));
+    }
+
+    function changesInText(before, after) {
+      if (before === after) return null;
+      let head = 0, suffix = 0;
+      const shared = Math.min(before.length, after.length);
+      while (head < shared && before[head] === after[head]) head++;
+      while (suffix < shared-head && before[before.length-1-suffix] === after[after.length-1-suffix]) suffix++;
+      const end = head + Math.max(1, after.length-head-suffix);
+      const size = Math.max(after.length, 1);
+      return h('span',{className:'numeric','aria-hidden':true},h('i',{style:{
+        marginInlineStart: Math.min(99,head*100/size)+'%', width:Math.max(1,Math.min(100,(end-head)*100/size))+'%' }}));
+    }
+
+    function resultScale(item) {
+      if (!['share','spread','total'].includes(item.key)) return null;
+      const shares = item.key === 'share' && Array.from(item.value.matchAll(/(\d+(?:\.\d+)?)%/g),match=>Number(match[1]));
+      if (shares && shares.length && Math.abs(shares.reduce((a,b)=>a+b,0)-100)<.01) {
+        return h('div',{className:'dsh-measure shares','aria-hidden':true},...shares.map((percent,i)=>
+          h('i',{key:i,style:{width:percent+'%',opacity:1-i*.09}})));
+      }
+      return h('div',{className:'dsh-measure difference','aria-hidden':true});
+    }
     function SpeculativeDashboard() {
       const stats = useStatsPoll();
       const pageStyle = {
@@ -3420,6 +3824,7 @@ window.__ModuleLoader__.load({
         h('h2', { style: { margin: 0, fontSize: '15px' } }, tr('输入与隐私', 'Personalization settings')),
         h(PluginSettings, { key: 'plugin-settings', settings: objectOf(stats.settings), savedSettings: objectOf(stats.dashboardSettings) }),
         h('h2', { style: { margin: 0, fontSize: '15px' } }, tr('本次运行', 'Work overview')),
+        runDistribution(stats),
         h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(100%,130px),1fr))', gap: '12px' } },
           [cards[0], cards[1], metricCard(tr('额外预测调用', 'Extra prediction calls'), stats.cost?.predictionCalls ?? '—', 'calls')]),
         h('details', { style: { borderTop: '1px solid ' + COLORS.border, minWidth: 0, paddingTop: '12px' } },

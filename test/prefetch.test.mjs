@@ -402,9 +402,15 @@ test('formal read can wait for an in-flight matching prefetch and cancels cleanl
   prefetcher.schedule({ sessionId: 's1', revision: 1, instanceId: 'tab' }, [{ id: 'file.read', capability: 'file.read', arguments: { path: 'inflight.txt' } }]);
   await waitFor(() => calls === 1);
   assert.equal(await prefetcher.waitFor('s1', path.join(dir, 'other.txt'), 'other.txt', 10), false, 'different resource must not wait/share');
-  const waiting = prefetcher.waitFor('s1', filePath, 'inflight.txt', 500);
+  const joins = [];
+  const note = ok => joins.push(ok);
+  assert.equal(await prefetcher.waitFor('s1', path.join(dir, 'other.txt'), 'other.txt', 1, note), false);
+  assert.deepEqual(joins, []);
+  assert.equal(await prefetcher.waitFor('s1', filePath, 'inflight.txt', 2, note), false);
+  const waiting = prefetcher.waitFor('s1', filePath, 'inflight.txt', 500, note);
   setTimeout(() => release?.(), 20);
   assert.equal(await waiting, true, 'matching in-flight task resolves completed');
+  assert.deepEqual(joins,[false,true]);
   assert.equal(await prefetcher.waitFor('s1', filePath, 'inflight.txt', 20), false, 'finished task is no longer in flight');
 });
 
