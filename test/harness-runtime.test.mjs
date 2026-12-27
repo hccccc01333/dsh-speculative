@@ -812,3 +812,26 @@ test('2.5 the exact skill beats a specialized variant and a disabled service inv
   r.begin('match', 3, packet.draft.zh).bind(a);
   assert.equal(await r.api.receipt(agent), undefined);
 });
+
+test('2.5 correlates relative and absolute tool paths under the bound workspace, including failed reads', async () => {
+  for (const failed of [false, true]) {
+    const h = setup(), agent = h.start('paths'), r = h.runtime;
+    r.begin(agent.id, 2, 'Implement feature').bind(a);
+    const relative = 'src/module.js', absolute = path.join(a, relative);
+    r.observe({ name: 'edit', agent, toolStep: {} }, { isError: false, value: { path: failed ? absolute : relative } });
+    r.finish(agent.id, 2, 'completed');
+    const packet = await r.api.handoff(agent);
+    r.begin(agent.id, 3, packet.draft.en).bind(a);
+    const read = (file, error) => r.observe({ name: 'read', agent, toolStep: {}, arguments: { file_path: file } },
+      { isError: error, value: error ? {} : { path: file } });
+    read(path.join(b, relative), false);
+    read('lib/module.js', true);
+    read(failed ? relative : absolute, failed);
+    r.finish(agent.id, 3, 'completed');
+    const receipt = await r.api.receipt(agent);
+    assert.equal(receipt.status, failed ? 'failed' : 'observed');
+    assert.equal(receipt.observed, failed ? 0 : 1);
+    assert.equal(receipt.failed, failed ? 1 : 0);
+    assert.doesNotMatch(JSON.stringify(receipt), /module\.js|project-a/);
+  }
+});

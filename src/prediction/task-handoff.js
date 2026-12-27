@@ -73,8 +73,12 @@ export function requiredCapabilities(packet) {
 
 // These ephemeral identities never leave the session. Do not infer test
 // success from a read, an arbitrary shell command or the model's own prose.
-export function fileKey(file) {
-  return typeof file === 'string' && file && file.length <= 4096 ? sha256Text(path.normalize(file)) : undefined;
+export function fileKey(file, cwd) {
+  if (typeof file !== 'string' || !file || file.length > 4096 || file.includes('\0')) return;
+  // DSH can report an absolute edit result but only the original relative
+  // argument for a failed read. Never resolve it against the plugin process.
+  if (path.isAbsolute(file)) return sha256Text(path.normalize(file));
+  if (cwd && path.isAbsolute(cwd) && !path.parse(file).root) return sha256Text(path.resolve(cwd, file));
 }
 
 export function checkHandoff(state, exec, response, mutation) {
@@ -86,7 +90,7 @@ export function checkHandoff(state, exec, response, mutation) {
   if (receipt.invalidated || !receipt.expected.includes(exec.name)) return;
   if (state.reviewFiles.size && receipt.task === 'review') {
     const file = response?.isError === true ? exec.arguments?.file_path : response?.value?.path;
-    if (exec.name !== 'read' || !state.reviewFiles.has(fileKey(file))) return;
+    if (exec.name !== 'read' || !state.reviewFiles.has(fileKey(file, state.boundCwd))) return;
   }
   if (response?.isError === true) receipt.failed++;
   else if (response?.isError === false) {

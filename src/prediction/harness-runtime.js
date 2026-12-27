@@ -287,6 +287,7 @@ export function createHarnessPrediction({ config, learning, getAgent, cwdOf, too
         return false;
       }
       state.scope = scope;
+      state.boundCwd = cwd;
       if (state.pendingOffer) {
         const offer = state.pendingOffer;
         state.pendingOffer = undefined;
@@ -587,7 +588,7 @@ export function createHarnessPrediction({ config, learning, getAgent, cwdOf, too
     }
     if (ok && mutation) {
       for (const file of changedPaths(name, exec.arguments, response.value) ?? []) {
-        const key = fileKey(file);
+        const key = fileKey(file, state.boundCwd);
         if (!key) continue;
         state.modified = true;
         if (state.changedFiles.size < 16) state.changedFiles.add(key);
