@@ -2,10 +2,10 @@
   "schemaVersion": 2,
   "kind": "product-release-evidence",
   "releaseVersion": "2.4.0",
-  "testedCommit": "e5b7e581667a5b8a51d8ae6d24897060e58c6772",
+  "testedCommit": "f5b14ba300782f6cfe30fabec9ce15aacbdb79d1",
   "runtimeTestedCommit": "e5b7e581667a5b8a51d8ae6d24897060e58c6772",
   "lifecycleTestedCommit": "4ad0607b1e2e5b43f796a5204a39222e47334505",
-  "packageSha256": "8da180a17fe2d830be9d8292e2d4b2a5343bd18ba5877cfc8c53d8b23af81ac9",
+  "packageSha256": "b69f714f8f72029cd08ac31b647f80ce54499dc5c9db54879a3b7dd3f08a0888",
   "scope": "Windows, Node 24.19.0 and DSH 0.3.0-rc.5. Isolated CLI and Web profiles, headless Edge, scripted local provider and synthetic projects. Hosted Windows and Ubuntu matrix on Node 22 and 24.",
   "checks": {
     "install": true,
@@ -22,7 +22,7 @@
     "uiVerified": true
   },
   "evidence": {
-    "install": "DSH plugin add installed the offline pnpm tarball in separate CLI and Web profiles. All 141 package files matched the candidate (parsed package manifest).",
+    "install": "DSH plugin add installed the release tarball offline and the resolved profile included the plugin. All 141 installed files matched the release archive. Compared with the Web and CLI acceptance archive, only README.md, README.zh.md, CHANGELOG.md and docs/ROADMAP.md changed.",
     "enable": "The installed DSH Web profile returned version 2.4.0, exposed the input dock and Future Canvas, and resumed operation after a disabled restart.",
     "disable": "With enabled=false, stats, canvas and next-intents returned 404. Edge recorded one startup stats probe, no further polls or draft traffic during typing and ordinary chat, and no plugin view. Repeated after opening a canvas.",
     "uninstall": "DSH plugin remove dropped the isolated linked dependency and bundle. Verified and detached the residual junction only. The plugin disappeared from the resolved profile and all 141 target files were intact. The linked build predates the Web-only fix. The manifest, server and lifecycle code are identical.",
@@ -37,7 +37,8 @@
     "regression": [
       "Local Node 24.19.0 passed 446/446 at default and four-worker concurrency. Local temporary fixtures were retained.",
       "Windows and Ubuntu with Node 22 and 24 each passed 446/446. The four job logs contain the candidate SHA and no skips, cancellations or failures.",
-      "Regression coverage includes option numbering and boundaries, punctuated corrections, English false positives and disabled or disposed Web client activation."
+      "Regression coverage includes option numbering and boundaries, punctuated corrections, English false positives and disabled or disposed Web client activation.",
+      "The release documentation commit passed 446 tests locally and in each of the four hosted jobs. The runtime and package manifest match the accepted build."
     ]
   },
   "knownLimits": [
@@ -46,5 +47,6 @@
     "Uninstall was exercised on a linked profile. DSH may retain an already open tab with its own unavailable-view notice while disabled."
   ],
   "verifiedAt": "2026-12-27T05:45:55.770Z",
-  "lifecyclePackageSha256": "d6ab2a24e1c9ea5aadcd56bca9f22c7a99cef69654171b72e1f46baf9345975b"
+  "lifecyclePackageSha256": "d6ab2a24e1c9ea5aadcd56bca9f22c7a99cef69654171b72e1f46baf9345975b",
+  "acceptancePackageSha256": "8da180a17fe2d830be9d8292e2d4b2a5343bd18ba5877cfc8c53d8b23af81ac9"
 }
