@@ -12,7 +12,7 @@ export function definitionFingerprint(definition) {
       name: definition.name,
       description: definition.description,
       parameters: definition.parameters ?? null,
-      output: definition.output?.schema ?? null,
+      output: definition.output?.schema ?? definition.outputSchema ?? null,
       host: definition.host ?? null
     })
   );
@@ -76,7 +76,9 @@ export function createReuseService({
   fsVersion,
   fsIdentity,
   resolvePath,
+  validateTask,
   onRead = () => {},
+  onNative = () => {},
   onServe = () => {},
   onHit = () => {},
   onStore = () => {},
@@ -124,12 +126,20 @@ export function createReuseService({
           entry.canonicalPath !== requested || !exec.definition ||
           entry.schemaId !== definitionFingerprint(exec.definition)) return false;
       if (entry.workspace) {
-        if (!resolvePath || await resolvePath(exec.agent, exec.signal, '.') !== entry.workspace ||
-            await realpath(requested) !== requested || await realpath(entry.workspace) !== entry.workspace) return false;
+        if (!resolvePath || await resolvePath(exec.agent, exec.signal, '.') !== entry.workspace) return false;
+        const [root, file] = await Promise.all([realpath(entry.workspace), realpath(requested)]);
+        if (root !== entry.workspace || file !== requested) return false;
       }
-      if (entry.identity && await providerIdentity(exec, requested) !== entry.identity) return false;
-      if (entry.fsVersion && await providerVersion(exec, requested) !== entry.fsVersion) return false;
-      if ((await readStamp(requested))?.key !== entry.stamp || await digest(exec, requested) !== entry.version) return false;
+      // These metadata probes are independent. Keep the digest bracketed
+      // by matching stamps and recheck task ownership before serving.
+      const [identity, version, before] = await Promise.all([
+        entry.identity && providerIdentity(exec, requested),
+        entry.fsVersion && providerVersion(exec, requested),
+        readStamp(requested),
+      ]);
+      if (identity !== entry.identity || version !== entry.fsVersion || before?.key !== entry.stamp ||
+          exec.signal?.aborted || await digest(exec, requested) !== entry.version) return false;
+      if (entry.source === 'change-impact' && (!validateTask || !await validateTask(entry, exec))) return false;
       return !exec.signal?.aborted && (await readStamp(requested))?.key === entry.stamp && store.get(id) === entry;
     } catch {
       return false;
@@ -273,7 +283,7 @@ export function createReuseService({
     }
 
     if (verifiedSegments.length >= 2 && regionReuse !== 'off') {
-      const combined = combineVerifiedSegments(verifiedSegments, args);
+      const combined = combineVerifiedSegments(verifiedSegments.filter(entry => store.get(entry.id) === entry), args);
       if (combined?.conflict) {
         for (const entry of verifiedSegments) store.drop(entry.id);
         audit({ event: 'region-conflict', tool: 'read', target, segments: verifiedSegments.length });
@@ -446,7 +456,10 @@ export function createReuseService({
     const nativeStartedAt = performance.now();
     const result = await next();
     const nativeDurationMs = Math.max(0, performance.now() - nativeStartedAt);
-    if (!speculative && result?.isError === false) observe('waitMs', 'samples', nativeDurationMs);
+    if (!speculative && result?.isError === false) {
+      observe('waitMs', 'samples', nativeDurationMs);
+      try { onNative(exec, nativeDurationMs); } catch { /* timing only */ }
+    }
     try {
       await remember(exec, normalizedArgs, schemaId, agentId, result, !speculative, null, {
         beforeVersion,

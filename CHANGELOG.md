@@ -1,7 +1,26 @@
 # Changelog
 
+## 2.2.0 — Adaptive prediction (unreleased)
+
+- Use recent native read, verification and preparation timings to limit speculative work per session. Back off after repeated unused reads and retry with a smaller range.
+- Learn completed task transitions, short expression preferences and corrections. Offer editable follow-up text after a matching task.
+- Use observed project signals to prioritize tools, skills, workflow, team and plugin proposals. Include unresolved checks in optional context within the existing size limits.
+
+## 2.1.0 — Predictive runtime and orchestration (unreleased)
+
+- Observe direct test imports and successful local changes in DSH. Share bounded preparation between review and regression paths, with cancellation and foreground verification.
+- Expose verified impact through the prediction service, optional context and editable draft completions. Record readiness, late requests, actual reuse, corrections and turn outcomes separately.
+- Match tool schemas from the live registry and propose alternatives after errors. Explicit resume requests can recover previous steps within the same workspace. Proposals carry no execution authority.
+
 ## 2.0.0 — Predictive Cognitive Layer (unreleased)
 
+- Add opt-in workspace history references, pressure-aware context sizing, an optional host pruning request, dependency hints, proposed team roles and confirmed tool preferences.
+- Expose a scoped prediction service for DSH plugins and headless tasks. Rank available tools and skills before a step, learn recurring tool sequences and verify bounded glob-to-read preparation. Keep shared history and prompt additions off by default.
+
+- Compute bounded follow-up results on confirmed quantities and task lists during the source turn. Track preparation, early display, draft matches, copies and subsequent user requests separately.
+- Prepare a local workspace below the latest answer. On confirmation, compare and combine plans, edit a Markdown table or text draft, rearrange a linear flow, or recalculate an arithmetic expression.
+- Add optional in-chat checklists, follow-ups and editable local charts and calculators beneath the latest completed answer. Keep the native editor and message actions intact.
+- Show one leading action in Future Canvas, preview the missing text in the composer dock and move secondary controls into contextual menus. Simplify settings and distinguish document tasks from generic follow-ups.
 - Coordinate draft guidance, conversation follow-ups, learned transitions and explicit canvas choices. Recheck a suggestion against the current editor and branch revision before applying it.
 - Show per-turn read outcomes, measured read time and canvas actions in replay. Keep dashboard totals anonymous and bounded.
 - In balanced mode, reduce idle work after repeated unused preparations and pause optional suggestions after repeated dismissals. Preserve manual controls, scope checks and native fallback.

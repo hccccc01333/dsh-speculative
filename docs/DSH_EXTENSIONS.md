@@ -12,6 +12,10 @@
 - **V1.4 实测**使用 `conversation.input.dock` 的 `useChat`，以 `timeline` 边界和 `legacy` 中可见消息区分等待、流式回复和完成。仅 `completed` 且有正式消息 ID 的结果参与追问。选区入口通过可选的 `conversation.chat.selection-actions` 追加，保留原生引用。测试范围见[实施路线](ROADMAP.md)。
 - **V1.3 实测**见[实施路线](ROADMAP.md)。以下历史记录沿用 [V1.2 隔离浏览器记录](../research/v1.2-ui-verification.json) 中的输入、建议展示、点击写入可编辑草稿且未发送等行为。该记录未覆盖本次提出的新交互。
 
+**V2.1 开发版复核**　隔离 headless 0.3.0-rc.5 实测了正式 `grep`、`read`、`edit` 的 `tools/result` 与 `tools/execute`。搜索结果中的相对路径可以与编辑结果中的绝对路径对应。使用 `tools/change`、服务更换和会话权限事件撤销旧计划。仅在正式读取时通过已有中间件交付结果。详见[测试准备](HARNESS_PREDICTION.md#改动后的测试准备)。
+
+**V2.0 开发版复核** 在隔离 Web 0.3.0-rc.5 中确认 `conversation.chat.turnTail` 的会话、轮次及末条回答序号能和输入区的已完成轮次对应。使用独立列表项，在回答正文和原生操作行之间显示互动。轮末不额外轮询，输入区保留唯一的草稿写入校验。详见[对话内交互](PREDICTIVE_UI.md)。
+
 ## 输入与设置
 
 表内 `conversation/` 代表 `dsh-client-ui-conversation/src/client/`。
@@ -58,3 +62,7 @@
 4. 在浅色、深色、窄屏、键盘和减少动画模式下走查。只记录脱敏后的观察结果，标明宿主版本、测试范围和未覆盖场景。
 
 V1.3 已执行输入区的隔离验证，覆盖范围见[实施路线](ROADMAP.md)。涉及轮末及右栏的检查留给后续版本。
+
+## Harness 预测服务
+
+[后端接入和边界](HARNESS_PREDICTION.md)使用 Cordis 的 `ctx.provide`、`dsh-tools/src/index.ts` 的 `getAll(agent)`、`dsh-tool-skill/src/index.ts` 的 `skill-catalog` 来源及 `dsh-tool-fs-search/src/glob.ts` 的工作目录相对路径。预读沿用现有权限检查。预设任务类型只决定排序。

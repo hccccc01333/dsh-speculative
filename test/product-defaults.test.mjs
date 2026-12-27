@@ -17,6 +17,11 @@ test('verified low-risk product capabilities default on; paid/network/persistent
   assert.equal(c.nextIntentMode ?? c.nextIntentMode, 'local');
   assert.equal(c.idlePrepare, true);
   assert.equal(c.proactiveHints, false);
+  assert.equal(c.harnessContext, false);
+  assert.equal(c.sharedHistory, false);
+  assert.equal(c.historySearch, false);
+  assert.equal(c.predictivePruning, false);
+  assert.deepEqual(c.workspaceGroups, []);
   assert.equal(c.extraModelCallsPerTurn, 0);
   assert.equal(c.networkPrediction, false);
   assert.equal(c.persistentLearning, false);

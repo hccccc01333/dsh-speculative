@@ -30,6 +30,7 @@ import { createIdlePreparer } from './src/interaction/idle-preparer.runtime.js';
 import { IntentMemoryStore } from './src/prediction/intent-memory.runtime.js';
 import { SessionPredictionStore } from './src/prediction/session-predictions.runtime.js';
 import { SuggestionFeedbackTracker } from './src/interaction/suggestion-feedback.runtime.js';
+import { createHarnessPrediction } from './src/prediction/harness-runtime.js';
 import { FutureMemory, classifyAction } from './src/prediction/future-memory.js';
 import { WorkflowLibrary } from './src/prediction/workflow-library.js';
 import { CognitiveGuide } from './src/prediction/cognitive.js';
@@ -132,6 +133,11 @@ export function readConfig(raw) {
     nextIntentMode: ['off', 'shadow', 'local', 'model'].includes(config.nextIntentMode) ? config.nextIntentMode : 'local',
     idlePrepare: config.idlePrepare !== false,
     proactiveHints: config.proactiveHints === true,
+    harnessContext: config.harnessContext === true,
+    sharedHistory: config.sharedHistory === true,
+    historySearch: config.historySearch === true,
+    predictivePruning: config.predictivePruning === true,
+    workspaceGroups: Array.isArray(config.workspaceGroups) ? config.workspaceGroups : [],
     attributionMode: config.attributionMode === 'shadow' ? 'shadow' : 'active',
     extraModelCallsPerTurn: integer(config.extraModelCallsPerTurn, 0, 0, 100),
     networkPrediction: config.networkPrediction === true,
@@ -366,7 +372,7 @@ export function apply(ctx, rawConfig) {
   // actually leaves DSH's inbox can teach preferences or start a new turn.
   ctx.on('agent/inbox/claimed', ({ agent, message, turn }) => {
     const id = agent?.id;
-    if (!config.draftEnabled || !id || message?.role !== 'user' || message.source?.kind !== 'user' || !Array.isArray(message.content)) return;
+    if (!id || message?.role !== 'user' || message.source?.kind !== 'user' || !Array.isArray(message.content)) return;
     const text = message.content.filter(b => b?.type === 'text' && typeof b.text === 'string')
       .map(b => b.text).join('\n').trim().slice(0, config.maxDraftChars);
     const key = message.id ?? turn;
@@ -384,6 +390,9 @@ export function apply(ctx, rawConfig) {
       if (memoryEnabled() && hit.weight > 0) accept = intentMemory.pendingAcceptance(id, item.id);
       break;
     }
+    const run = harnessPrediction.begin(id, turn, text,
+      text.length < config.maxDraftChars && message.content.every(b => b?.type === 'text' && typeof b.text === 'string'));
+    if (run?.matched && guidanceEnabled() && canvas.activity(id)) canvas.activity(id).resultMatched = true;
     if (text && !/^[/!]/.test(text)) {
       if (guidanceEnabled()) confirmGuidance(id, agent, text);
       // A short acknowledgement can resolve a prediction without replacing
@@ -392,15 +401,20 @@ export function apply(ctx, rawConfig) {
       if (concrete) intentMemory.confirmSubmission(id, text);
       if (config.nextIntentMode !== 'off' && (concrete || canvas.token(id))) {
         const snapshot = intentMemory.snapshot(id);
-        if (snapshot) canvas.confirm(id, snapshot, intentMemory.predict(id), intentEngine.plans(id), undefined, text, turn);
+        if (snapshot) {
+          canvas.confirm(id, snapshot, intentMemory.predict(id), intentEngine.plans(id), undefined, text, turn);
+          if (run?.count && guidanceEnabled() && !director(id)?.quiet && canvas.activity(id)) {
+            canvas.activity(id).anticipated = run.count;
+          }
+        }
       }
     }
-    if ((memoryEnabled() || canvas.activity(id)) && Number.isInteger(turn)) {
+    if ((run || memoryEnabled() || canvas.activity(id)) && Number.isInteger(turn)) {
       const generation = canvas.generation(id);
       const scope = workingDirectory.ensure(agent, AbortSignal.timeout(config.prefetchTimeoutMs))
         .then(cwd => {
           const workspace = sha256Text(path.resolve(cwd));
-          if (canvas.bindWorkspace(id, generation, workspace) === false) {
+          if (run?.bind(cwd) === false || canvas.bindWorkspace(id, generation, workspace) === false) {
             clearPreparation(id);
             intentMemory.clear(id);
             suggestionFeedback.clearSession(id);
@@ -417,7 +431,9 @@ export function apply(ctx, rawConfig) {
     }
   });
   ctx.on('session/event', (session, event) => {
+    if (['permission/preset', 'approval/policy', 'sandbox/mode'].includes(event?.type)) harnessPrediction.impact?.clear(session?.id);
     if (event?.type === 'turn/end') {
+      harnessPrediction.finish(session?.id, event.data?.turn, event.data?.reason?.kind);
       canvas.finish(session?.id, event.data?.turn, event.data?.reason?.kind);
       future.finish(session?.id, event.data?.turn, event.data?.reason?.kind);
     }
@@ -432,7 +448,7 @@ export function apply(ctx, rawConfig) {
     if (exec?.name !== 'read' || exec.host !== undefined || speculation.getStore()) return next();
     const id = exec.agent?.id;
     const activity = canvas.activity(id);
-    if (activity?.outcome !== 'running') return next();
+    try { harnessPrediction.impact?.formal(exec); } catch { /* optional timing */ }
     const started = performance.now();
     let ok = false;
     try {
@@ -442,7 +458,11 @@ export function apply(ctx, rawConfig) {
     } finally {
       const hit = serving.get(exec);
       serving.delete(exec);
-      if (canvas.activity(id) === activity && activity.outcome === 'running') {
+      try {
+        if (ok && hit) harnessPrediction.readFeedback(exec, hit, performance.now() - started);
+        harnessPrediction.impact?.settle(exec, hit, ok);
+      } catch { /* telemetry only */ }
+      if (canvas.activity(id) === activity && activity?.outcome === 'running') {
         const kind = ok ? hit?.kind ?? 'native' : 'failed';
         activity[kind]++;
         if (ok && hit?.source) activity.preparedHits++;
@@ -591,10 +611,10 @@ export function apply(ctx, rawConfig) {
   // Resolve scope outside the inbox hook's critical path. A newer claim,
   // privacy clear or session disposal invalidates an unfinished lookup.
   const guidanceEnabled = () => config.proactiveHints && !['off', 'shadow'].includes(config.nextIntentMode);
-  const director = id => canvas.director(id, {
+  const director = (id, learnedType) => canvas.director(id, {
     learning: memoryEnabled(), balanced: dashboardSettings.mode === 'balanced',
     budget: config.idlePrepare ? config.maxPrefetch : 0,
-  });
+  }, learnedType);
   const pendingGuidance = new Map();
   function clearGuidance(id) {
     if (id === undefined) { pendingGuidance.clear(); guidance.clearAll(); }
@@ -620,6 +640,7 @@ export function apply(ctx, rawConfig) {
     const cap = mode === 'conservative' ? 1 : mode === 'aggressive' ? 4 : 2;
     config.maxPrefetch = Math.min(cap, dashboardSettings.backgroundConcurrency);
     config.idlePrepare = idleAllowed && mode !== 'conservative';
+    if (!config.idlePrepare) harnessPrediction.clearAll();
     if (!config.idlePrepare) {
       idlePreparer?.clearAll();
       intentEngine.clearAll();
@@ -671,6 +692,7 @@ export function apply(ctx, rawConfig) {
   const feedback = new FeedbackStore();
   const performanceStats = { trackedSavedMs: 0, trackedSavedHits: 0 };
   const trackHit = (source, sessionId, savedMs = 0, callId = null, service = 'exact') => {
+    harnessPrediction.hit(source);
     feedback.noteHit(source, sessionId);
     if (typeof callId === 'string') predictionRuntime?.noteService?.(sessionId, callId, service);
     if (typeof savedMs === 'number' && savedMs > 0) {
@@ -729,6 +751,8 @@ export function apply(ctx, rawConfig) {
     resolvePath,
     fsVersion,
     fsIdentity,
+    validateTask: (entry, exec) => harnessPrediction.impact?.validateTask(entry, exec),
+    onNative: (exec, ms) => harnessPrediction.readFeedback(exec, null, ms),
     onServe: (exec, kind, source) => serving.set(exec, { kind, source }),
     onRead: (agentId, filePath) => {
       history.record(agentId, filePath);
@@ -745,7 +769,34 @@ export function apply(ctx, rawConfig) {
     return valid;
   });
 
+  const harnessPrediction = createHarnessPrediction({
+    config, learning: memoryEnabled, tools: ctx.tools, getService, audit,
+    store, versionOf: fsVersion, validate: service.validateReference,
+    getAgent: id => {
+      const agent = agents.get(id);
+      if (agent?.session && getService('workingDirectory')?.host?.(agent.session) !== undefined) return;
+      return agent;
+    },
+    cwdOf: workingDirectory.ensure, drop: (id, source) => store.dropPrefetched(id, source),
+    schedule: (snapshot, candidates) => prefetcher?.schedule(snapshot, candidates),
+  });
+  ctx.provide?.('speculativePrediction', harnessPrediction.api);
+  // Cordis may return a new proxy on every get(). Track actual service changes.
+  ctx.on('internal/service', name => {
+    if (name === 'sessionQuery') harnessPrediction.revokeHistory();
+    if (['tools', 'workingDirectory', 'agents', 'fs', 'permission'].includes(name)) harnessPrediction.impact?.clearAll();
+  });
+  ctx.on('tools/change', () => harnessPrediction.impact?.clearAll());
+  ctx.on('agent/pre-step', async (event, next) => {
+    const decision = await next();
+    try { return await harnessPrediction.preStep(event, decision); } catch { return decision; }
+  }, { prepend: true });
+  ctx.on('tools/result', (exec, result) => {
+    if (speculation.getStore()) return;
+    try { harnessPrediction.observe(exec, result); } catch { /* host evidence is optional */ }
+  });
   function clearPreparation(sessionId) {
+    harnessPrediction.clear(sessionId);
     future.clear(sessionId);
     clearGuidance(sessionId);
     canvas.clear(sessionId);
@@ -758,6 +809,7 @@ export function apply(ctx, rawConfig) {
     store.dropAgent(sessionId);
   }
   ctx.effect(() => () => {
+    harnessPrediction.close();
     future.clearAll();
     void workflows.close().catch(() => {});
     clearGuidance();
@@ -773,6 +825,7 @@ export function apply(ctx, rawConfig) {
     const keep = new Set();
     if (['draft-cancelled', 'user-changed-intent', 'final-intent-mismatch', 'stale-revision'].includes(failure)) {
       for (const ref of intentEngine.readyReferences(sessionId)) keep.add(ref);
+      for (const ref of harnessPrediction.impact?.references(sessionId) ?? []) keep.add(ref);
       const tx = transactions.latestCommittedForSession(sessionId);
       if (tx && failure === 'draft-cancelled') {
         for (const { meta } of transactions.committedResults(tx.id)) {
@@ -929,7 +982,8 @@ export function apply(ctx, rawConfig) {
     if (!prefetcher || typeof resolvePath !== 'function') return next();
     try {
       const absolute = await resolvePath(exec.agent, exec.signal, args.file_path);
-      await prefetcher.waitFor(exec.agent.id, absolute, args.file_path, config.inFlightWaitMs);
+      const waitMs = harnessPrediction.waitLimit(exec, absolute);
+      if (waitMs > 0) await prefetcher.waitFor(exec.agent.id, absolute, args.file_path, waitMs);
     } catch {
       // Waiting for in-flight work is opportunistic; native path remains available.
     }
@@ -1694,6 +1748,7 @@ export function apply(ctx, rawConfig) {
         ...performanceStats,
         schedulerTotalDurationMs: typeof prefetchScheduler?.stats === 'function' ? prefetchScheduler.stats().totalDurationMs : 0,
       },
+      harnessPrediction: harnessPrediction.api.stats(),
       idlePreparation: { ...idlePreparation, ...(idlePreparer ? idlePreparer.stats() : {}), mode: config.idlePrepare ? config.nextIntentMode : 'off' },
       nextIntent: {
         mode: config.nextIntentMode,
@@ -1790,6 +1845,18 @@ export function apply(ctx, rawConfig) {
             }
             if (canvasWorkspace !== canvas.workspace(sessionId) || !matchesDraft()) return reply(empty);
             const policy = director(sessionId);
+            if (guidanceEnabled() && config.idlePrepare && policy && !policy.quiet && !policy.manual &&
+                workspace && url.searchParams.has('draftRevision') && draft?.rawPhase === 'plain' &&
+                !draftPreview.guidance && !request.signal.aborted) {
+              const ready = harnessPrediction.result(sessionId, liveDraft, sha256Text(path.resolve(workspace)));
+              if (ready) draftPreview.result = { ...ready, revision: canvas.token(sessionId) };
+              else if (liveDraft && agent) {
+                const impact = await harnessPrediction.completion(agent, liveDraft);
+                if (!matchesDraft() || request.signal.aborted || !guidanceEnabled() ||
+                    canvasWorkspace !== canvas.workspace(sessionId) || director(sessionId)?.revision !== policy.revision) return reply(empty);
+                if (impact) draftPreview.impact = impact;
+              }
+            }
             const entry = sessionPredictions.query(sessionId, { instanceId: instanceId ?? null, turnId: url.searchParams.get('turnId') ?? null, revision: revisionParam !== null && revisionParam !== '' && Number.isInteger(Number(revisionParam)) ? Number(revisionParam) : null });
             if (!entry) return new Response(JSON.stringify({ ...empty, draftPreview, director: policy }), { status: 200, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
             const plans = intentEngine.plans(sessionId).filter(plan =>
@@ -1869,10 +1936,12 @@ export function apply(ctx, rawConfig) {
                 if (before.localLearning !== dashboardSettings.localLearning) {
                   future.clearAll();
                   canvas.resetPolicy();
+                  harnessPrediction.clearAll();
                   suggestionFeedback.clearAll();
                   intentMemory.clearLearning();
                   sessionPredictions.clearAll();
                 }
+                if (before.proactiveHints !== dashboardSettings.proactiveHints) harnessPrediction.discardResults();
                 config.proactiveHints = dashboardSettings.proactiveHints;
                 applyRuntimeMode(dashboardSettings.mode);
                 dashboardSettingsPersisted = false;
@@ -1905,6 +1974,7 @@ export function apply(ctx, rawConfig) {
             future.clearAll();
             clearGuidance();
             canvas.clearAll();
+            harnessPrediction.clearAll();
             intentMemory.clearAll();
             draftPreviewMemory.clearAll();
             idlePreparer?.clearAll();
@@ -1933,7 +2003,7 @@ export function apply(ctx, rawConfig) {
             commandStore?.clear();
             searchReuse.clear();
             toolPreviews.clear();
-            try { await workflows.clear(); } catch { return Response.json({ cleared: false }, { status: 503 }); }
+            try { await workflows.clear(); await harnessPrediction.clearPreferences(); } catch { return Response.json({ cleared: false }, { status: 503 }); }
             return new Response(JSON.stringify({ cleared: true, learning: intentMemory.stats() }), {
               status: 200,
               headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
@@ -2027,7 +2097,8 @@ export function apply(ctx, rawConfig) {
           else if (payload) result = canvas.control(id, payload, intentEngine.plans(id),
             (taskId, intentId) => intentEngine.requestCancel(id, taskId, intentId),
             (taskId, intentId) => intentEngine.restoreShared(id, intentId, taskId));
-          return reply({ ...canvas.view(id, intentEngine.plans(id)), director: director(id), memory, result });
+          if (revision !== canvas.token(id)) harnessPrediction.discardResults(id);
+          return reply({ ...canvas.view(id, intentEngine.plans(id)), director: director(id, memory?.next?.id), memory, result });
         },
       }),
       'dsh-speculative:canvas-route',
@@ -2067,6 +2138,20 @@ export function apply(ctx, rawConfig) {
             const activity = canvas.activity(id);
             if (payload?.revision !== undefined && (!activity || payload.revision !== canvas.token(id))) {
               return Response.json({ recorded: false, weight: 0, settled: false });
+            }
+            if (['result-shown', 'result-copied', 'result-dismissed'].includes(event)) {
+              const draft = drafts?.get(id);
+              const valid = () => guidanceEnabled() && config.idlePrepare && draft && drafts.get(id) === draft &&
+                draft.rawPhase === 'plain' && draft.phase === 'plain' && draft.instanceId === payload.draftInstance &&
+                draft.revision === payload.draftRevision && payload.revision === canvas.token(id) && !request.signal.aborted;
+              if (!valid()) return Response.json({ recorded: false });
+              try {
+                const cwd = await workingDirectory.ensure(agents?.get?.(id), request.signal);
+                const ready = cwd && valid() && harnessPrediction.result(id, draft.text, sha256Text(path.resolve(cwd)));
+                const recorded = canvas.resultFeedback(id, ready, payload.key, event);
+                if (recorded && event === 'result-dismissed') harnessPrediction.discardResults(id);
+                return Response.json({ recorded });
+              } catch { return Response.json({ recorded: false }); }
             }
             const visible = typeof id === 'string' ? sessionPredictions.query(id)?.predictions ?? [] : [];
             const current = canvas.ordered(id, visible, true).some(p => p.id === payload?.intentId);

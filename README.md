@@ -9,8 +9,8 @@
 </p>
 
 <p align="center">
-  A local, read-only predictive acceleration plugin for DeepSeek Harness.<br>
-  Predicts likely next needs and read-only tool work, turns high-value needs into evidence plans, and prepares them ahead of time.<br>
+  A predictive runtime for DeepSeek Harness, delivered as a plugin.<br>
+  It uses task and tool events to anticipate the next step and prepare read-only material, even in headless sessions.<br>
   <sub>Wrong, stale or mismatched work is dropped. DSH native tools always run as the fallback.</sub>
 </p>
 
@@ -99,9 +99,33 @@ dsh plugin --profile my-profile remove '@local/dsh-speculative'
 
 Uninstalling does not automatically delete optional `.state` data files; remove them manually if desired. See [FAQ](docs/FAQ.md) for troubleshooting.
 
+## 2.2.0 · Adaptive prediction (in development)
+
+After two completed development-to-verification transitions in a session, typing “Continue” can offer an editable regression plan. Enable proactive hints and local learning to try this. Observed project scripts, imports, tool failures and available skills influence the next suggestion.
+
+The headless runtime also reduces read depth, concurrency and waiting when preparation goes unused or verification offsets the expected benefit. [Decision rules and scope](docs/HARNESS_PREDICTION.md#v22-决策和学习)
+
+## 2.1.0 · Preparing for changes (in development)
+
+When a test directly imports a source file seen during a DSH search or read, a successful edit to that source can prepare the related test in the background. Review and regression planning share one bounded read, even without a chat client. No test command runs. Formal reads recheck the workspace, tools, file versions and requested range before reuse.
+
+With proactive hints enabled, typing “Review” can offer a completion with the verified test file count. Accepting it edits the draft only. [Service API, settings and verification](docs/HARNESS_PREDICTION.md)
+
 ## 2.0.0 · Predictive Cognitive Layer (in development)
 
-Choose **Prioritize** in Future Canvas. With hints enabled, the empty composer favors that direction. You can edit the draft before sending. Replay shows canvas changes, idle preparation and how DSH served each turn’s reads.
+The [Harness prediction service](docs/HARNESS_PREDICTION.md) also runs in headless sessions. It ranks currently available tools and skills using task, project and calendar signals. A single eligible search result can trigger a bounded read ahead of the formal request. Shared history and additional model context are opt-in.
+
+Enable **Completions and next-step hints** in the plugin settings and save. Use the checklist below a completed answer to copy selected points or prepare a follow-up draft. Try “Compare sales: Spring 24, Summer 36, Autumn 42” to edit the chart in the conversation. Changes stay local and temporary.
+
+Future Canvas highlights one next step. Choose **Use in draft** to edit it, or **Later** to keep it in the session inbox. Choose **••• → First** on another direction to change the suggestion. With hints enabled, the answer follows your choice. The composer provides a fallback if the host lacks a turn tail. Click a completion to insert only the missing text. You decide when to send.
+
+With hints enabled in balanced mode, try “Analyze sales: East 40 units, West 60 units”. On the confirmed request the plugin prepares possible follow-up results locally. Once the answer finishes, type “Difference?” to see the prepared range before sending. This feature accepts a limited set of structured quantities and task lists.
+
+Ask for two onboarding plans with headings and bullet points. Open the prepared workspace to compare, edit and combine selected items. Structured answers can also open as editable Markdown tables, text drafts or linear flow diagrams. Basic arithmetic requests get an editable calculator. Copy or insert your work before switching sessions or typing in the composer.
+
+[Interface comparison](showcase/README.md) · [Design notes and references in Chinese](docs/PREDICTIVE_UI.md)
+
+Replay shows canvas changes, idle preparation and how DSH served each turn’s reads.
 
 Balanced mode adjusts idle work and optional suggestions using recent outcomes in the current session. Proactive hints remain off by default. [Workflow and limits](docs/ROADMAP.md)
 
@@ -109,7 +133,7 @@ Balanced mode adjusts idle work and optional suggestions using recent outcomes i
 
 Open **Future Canvas → Future Memory**. After two rounds of “Explain this concept” followed by “Give me an exercise”, the next completed explanation can suggest another exercise. Choose **Later** to keep a direction in the inbox. Interrupted requests can be restored to an empty draft.
 
-Review a repeated workflow or type “draft workflow” in the canvas command field. Keep the edited steps in this session, or separately confirm a workspace save. Generating a Skill preview and downloading `SKILL.md` each require confirmation. The plugin never installs or runs the Skill. [Usage and limits](docs/ROADMAP.md) · [Privacy](docs/PRIVACY.md)
+Review a repeated workflow or type “draft workflow” under **Adjust directions**. Keep the edited steps in this session, or separately confirm a workspace save. Generating a Skill preview and downloading `SKILL.md` each require confirmation. The plugin never installs or runs the Skill. [Usage and limits](docs/ROADMAP.md) · [Privacy](docs/PRIVACY.md)
 
 ## 1.6.0 · Cognitive Augmentation
 
@@ -119,9 +143,9 @@ Open **Future Canvas** after asking about a mortgage, comparing values such as �
 
 ## 1.5.0 · Future Canvas
 
-Open a new tab in the DSH right sidebar and choose **Future Canvas**. Send a goal to see possible next steps and the read-only work they share. Select a direction to keep, prioritize or cancel it. Select two to merge them. The canvas command field accepts phrases such as “keep”, “merge”, “final plan” and “what if we go offline?”. The [Chinese walkthrough](docs/ROADMAP.md) includes more examples.
+Open a new tab in the DSH right sidebar and choose **Future Canvas**. Send a goal to see possible next steps and the read-only work they share. Open **•••** to keep, prioritize or cancel a direction. Select two titles to merge them. The command field under **Adjust directions** accepts phrases such as “keep”, “merge”, “final plan” and “what if we go offline?”. The [Chinese walkthrough](docs/ROADMAP.md) includes more examples.
 
-**Magnet** shows related directions and shared tasks. **Use in draft** fills an empty editor for review. **Replay** compares suggestions with what you actually send. Closing the tab stops polling. Canvas works independently of proactive hints and makes no extra model calls.
+**Adjust directions → Magnet** shows related directions and shared tasks. **Use in draft** fills an empty editor for review. **Replay** compares suggestions with what you actually send. Closing the tab stops polling. Canvas works independently of proactive hints and makes no extra model calls.
 
 ## 1.4.0 · Predictive Conversation
 
@@ -181,6 +205,8 @@ All optional. Full list and defaults live in `readConfig` in [`index.js`](index.
 | `regionReuse` | `verified` | `off` native only · `shadow` audit only · `verified` serve validated ranges |
 | `idlePrepare` / `nextIntentMode` | `true` / `local` | Local idle preparation; `off` disables, `shadow` counts only, `model` falls back local without budget |
 | `proactiveHints` | `false` | Completions and next-step hints |
+| `historySearch` / `sharedHistory` | `false` / `false` | Search explicitly referenced topics in the same workspace / share recent tool patterns |
+| `harnessContext` / `predictivePruning` | `false` / `false` | Add bounded context / request host pruning of long tool outputs under pressure |
 | `retainCompatibleJobs` | `true` | Keep identical in-flight read work across revisions |
 | `inFlightWaitMs` | `25` | Hard cap for a formal read waiting on matching in-flight work |
 | `searchReuseEnabled` | `false` | Controls streamed and committed grep reuse. Both require a verified query version even when enabled. Retention is 3 seconds. |
@@ -221,7 +247,7 @@ Read the full [Privacy Notice](docs/PRIVACY.md).
 
 ## Documentation
 
-- [Future UI product design](docs/FUTURE_UI.md) · [DSH extension points](docs/DSH_EXTENSIONS.md) · [V1.2.1–V2.0 roadmap](docs/ROADMAP.md) (Chinese)
+- [Future UI product design](docs/FUTURE_UI.md) · [DSH extension points](docs/DSH_EXTENSIONS.md) · [V1.2.1–V2.2 roadmap](docs/ROADMAP.md) (Chinese)
 - [FAQ and troubleshooting](docs/FAQ.md)
 - [Privacy Notice](docs/PRIVACY.md)
 - [Release review V1.2](research/v1.2-release-review.md)

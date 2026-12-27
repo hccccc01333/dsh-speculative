@@ -42,10 +42,11 @@ test('client module uses one input dock for both drafts and suggestions', () => 
 
   assert.deepEqual(injectedSlots, [
     'conversation.input.dock',
+    'conversation.chat.turnTail',
     'conversation.chat.selection-actions',
     'plugins.tab',
   ]);
-  assert.equal(registrations.length, 3);
+  assert.equal(registrations.length, 4);
 
   const status = registrations.find(({ options }) => options.id === 'dsh-speculative-predictive');
   assert.ok(status);
@@ -111,6 +112,28 @@ test('status and dashboard components render aggregate stats with a stub React',
 
   const dashboard = registrations.find(({ options }) => options.id === 'dsh-speculative-dashboard');
   const page = dashboard.component();
+  const settings = page.children.find(c => c?.props?.savedSettings);
+  const states = [];
+  let cursor = 0;
+  fakeReact.useState = initial => {
+    const cell = states[cursor++] ??= { value: initial };
+    return [cell.value, value => { cell.value = value; }];
+  };
+  const renderSettings = () => {
+    cursor = 0;
+    return settings.type(settings.props);
+  };
+  const controls = renderSettings();
+  assert.deepEqual(elements(controls, 'input').filter(i => i.props.role === 'switch').map(i => i.props.checked), [false, true]);
+  assert.equal(guideButton(controls, 'Balanced').props['aria-pressed'], true);
+  guideButton(controls, 'Conservative').props.onClick();
+  const updated = renderSettings();
+  assert.equal(guideButton(updated, 'Conservative').props['aria-pressed'], true);
+  assert.equal(elements(updated, 'input').find(i => i.props.type === 'number').props.value, 1);
+  const privacy = elements(controls, 'details').find(d => guideButton(d, 'Confirm clear'));
+  assert.ok(privacy && !privacy.props?.open);
+  assert.match(textOf(privacy), /saved workflows in every workspace/);
+  assert.match(textOf(page), /Extra prediction calls/);
   const diagnostics = page.children.find(c => c?.type === 'details');
   assert.equal(diagnostics.props.open, undefined);
   assert.match(textOf(diagnostics), /Download diagnostics/);
@@ -245,6 +268,26 @@ function composer(t, { enabled = true, placeholder = true } = {}) {
     }
     assert.fail('canvas render loop');
   };
+  fixture.tail = (seq = 12, turn = 1) => {
+    const tailHooks = [], viewHooks = [];
+    const run = (component, props, state) => {
+      hooks = state;
+      cursor = 0; effects = [];
+      try {
+        const node = component(props);
+        effects.forEach(fn => fn());
+        return node;
+      } finally { hooks = dockHooks; }
+    };
+    const read = () => {
+      const widget = run(bindings.get('conversation.chat.turnTail').component, { sessionId: fixture.id, turn: { turn }, seq }, tailHooks);
+      return typeof widget?.type === 'function' ? run(widget.type, widget.props, viewHooks) : widget;
+    };
+    read.close = () => { for (const hook of tailHooks) hook?.cleanup?.(); };
+    t.after(read.close);
+    read();
+    return read;
+  };
   fixture.memoryPanel = async values => {
     fixture.memory = { token: 'current', inbox: [], ...values };
     const panel = await fixture.panel(true);
@@ -370,6 +413,8 @@ test('an edit immediately removes the empty suggestion, partial predictions only
   assert.equal(c.insertions.length, 0);
   await c.render(360);
   assert.equal(c.hint(), 'completion');
+  assert.equal(c.button().props['data-prefix'], '检查相关');
+  assert.equal(c.button().children[0], '测试与验收方式');
   c.button().props.onClick();
   assert.deepEqual(c.insertions[0], { suffix: '测试与验收方式', span: { start: 4, end: 4, draftRev: 2 } });
   await c.type('检查相关');
@@ -718,11 +763,11 @@ test('older loaded prompts are never attributed to a later turn without a user m
   assert.equal(await c.render(800), null);
 });
 
-test('the optional Quote surface can be absent without affecting input or dashboard', () => {
+test('the optional tail and Quote surfaces can be absent without affecting input or dashboard', () => {
   const installed = [];
   captured.factory(() => ({ createElement() {} })).apply({ slots: {
     inject(name, fn) {
-      if (name === 'conversation.chat.selection-actions') throw new Error('Quote is not installed');
+      if (name.startsWith('conversation.chat.')) throw new Error('Optional slot not installed');
       fn();
     },
     register({ name }) { installed.push(name); },
@@ -1153,4 +1198,388 @@ test('a new manual decision revokes an already visible conversational suggestion
   c.data = { director: { revision: 'b', manual: true, canvasOnly: true } };
   await c.button().props.onClick();
   assert.equal(c.insertions.length, 0);
+});
+
+test('the canvas exposes one primary action and keeps branch management local until confirmed', async t => {
+  const c = composer(t);
+  await c.render();
+  let panel = await c.panel(true);
+  const byClass = cls => elements(panel, 'button').filter(b => b.props.className === cls);
+  assert.equal(byClass('use primary').length, 1);
+  assert.equal(byClass('use').length, 1);
+  assert.equal(guideButton(panel, 'First'), undefined);
+  assert.equal(guideButton(panel, 'Keep'), undefined);
+  byClass('pop')[1].props.onClick();
+  panel = await c.panel(true);
+  assert.ok(guideButton(panel, 'First'));
+  assert.ok(guideButton(panel, 'Keep'));
+  assert.equal(byClass('pop')[1].props['aria-expanded'], true);
+  byClass('pick')[0].props.onClick();
+  panel = await c.panel(true);
+  assert.equal(guideButton(panel, 'Merge'), undefined);
+  byClass('pick')[1].props.onClick();
+  panel = await c.panel(true);
+  assert.match(JSON.stringify(panel), /Compare options \+ Pick one/);
+  assert.ok(guideButton(panel, 'Merge'));
+  guideButton(panel, 'Deselect').props.onClick();
+  panel = await c.panel(true);
+  assert.equal(guideButton(panel, 'Merge'), undefined);
+  assert.equal(c.canvasRequests.filter(r => r.payload).length, 0);
+  assert.equal(c.insertions.length, 0);
+});
+
+test('a learned direction can lead without expanding memory, and an explicit priority wins', async t => {
+  const c = composer(t);
+  c.timeline = { director: { learnedBranch: 'b' } };
+  c.memory = { token: 'm', inbox: [], next: { count: 2, total: 3, text: 'Pick one' } };
+  await c.render();
+  const lead = panel => elements(panel, 'button').find(b => b.props.className === 'use primary').props['aria-label'];
+  const panel = await c.panel(true);
+  assert.match(lead(panel), /Pick one/);
+  assert.match(JSON.stringify(panel), /Chosen 2 times before/);
+  const renderMemory = await c.memoryPanel(c.memory);
+  assert.equal(renderMemory().props.open, false);
+  await c.panel(false);
+  c.timeline.priority = 'a';
+  assert.match(lead(await c.panel(true)), /Compare options/);
+});
+
+test('formatting alone does not turn a heading into a concept or displace a document action', async t => {
+  const c = composer(t);
+  exchange(c, { request: '分析用户访谈', answer: '**缩短首次配置**\n\n把五项减少到两项。' });
+  await c.render();
+  assert.equal(c.hint(), undefined);
+  c.data.predictions = [{ id: 'sort', confidence: 0.7, source: ['document-task'], description: '按用户影响和改动成本排出优先级' }];
+  await c.render(5000);
+  assert.equal(c.hint(), 'next');
+  assert.equal(c.placeholder(), undefined);
+  assert.equal(c.button().children[0], '按用户影响和改动成本排出优先级');
+  assert.equal(c.input.draft, '');
+});
+
+test('only a newly prioritized suggestion can return after typing and clearing a draft', async t => {
+  const c = composer(t);
+  exchange(c);
+  await c.render();
+  assert.equal(c.hint(), 'followup');
+  await c.type('My own idea');
+  await c.type('');
+  assert.equal(c.hint(), undefined);
+  let panel = await c.panel(true);
+  elements(panel, 'button').filter(b => b.props.className === 'pop')[1].props.onClick();
+  panel = await c.panel(true);
+  const director = { manual: true, preferred: 'p', revision: 'manual-2' };
+  c.data = { director, predictions: [{ id: 'p', description: 'Pick one', confidence: .71 }] };
+  c.timeline = { result: 'ok', priority: 'b', director };
+  await guideButton(panel, 'First').props.onClick();
+  await c.render();
+  assert.equal(c.button().children[0], 'Pick one');
+  assert.equal(c.input.draft, '');
+  c.dismiss();
+  assert.equal(await c.render(6000), null);
+});
+
+function interviewTail(c) {
+  exchange(c, { request: '分析用户访谈', answer: '**缩短首次配置**\n\n让步骤更少。\n\n**让导出更容易发现**\n\n显示入口。' });
+  c.data = { director: { revision: 'r' }, predictions: [
+    { id: 'rank', type: 'prioritize-feedback', source: ['document-task'], description: '排优先级', confidence: .7 },
+    { id: 'trace', type: 'trace-feedback', source: ['document-task'], description: '查访谈原话', confidence: .64 },
+  ] };
+  return c.tail();
+}
+
+test('the latest matching answer owns the checklist and sends only checked items into a draft', async t => {
+  const c = composer(t);
+  const old = c.tail(11);
+  const read = interviewTail(c);
+  assert.equal(await c.render(), null);
+  assert.equal(old(), null);
+  assert.equal(c.placeholder(), undefined);
+  assert.equal(elements(read(), 'input').length, 2);
+  assert.match(JSON.stringify(read()), /排优先级/);
+  assert.doesNotMatch(JSON.stringify(read()), /PRIVATE_REASONING/);
+  elements(read(), 'input')[0].props.onChange({ target: { checked: false } });
+  assert.match(JSON.stringify(read()), /查访谈原话/);
+  const insert = () => elements(read(), 'button').find(b => b.props.className === 'write');
+  elements(read(), 'input')[1].props.onChange({ target: { checked: false } });
+  assert.ok(insert().props.disabled);
+  elements(read(), 'input')[1].props.onChange({ target: { checked: true } });
+  await insert().props.onClick();
+  assert.equal(c.input.draft, '查访谈原话\n• 让导出更容易发现');
+  await c.render();
+  assert.equal(read(), null);
+});
+
+test('inline controls validate the current revision and yield to typing, dismissal and explicit priority', async t => {
+  const c = composer(t);
+  const read = interviewTail(c);
+  Object.assign(c.data.director, { manual: true, preferred: 'rank' });
+  await c.render();
+  elements(read(), 'input')[0].props.onChange({ target: { checked: false } });
+  assert.match(JSON.stringify(read()), /排优先级/);
+  const stale = elements(read(), 'button').find(b => b.props.className === 'write');
+  await c.type('自己的文本');
+  assert.equal(read(), null);
+  await stale.props.onClick();
+  assert.equal(c.input.draft, '自己的文本');
+  assert.equal(c.insertions.length, 0);
+});
+
+test('a chat tail has no independent poll and falls back to the dock on unmount', async t => {
+  const c = composer(t);
+  exchange(c);
+  const read = c.tail();
+  assert.equal(await c.render(), null);
+  assert.match(JSON.stringify(read()), /认知负荷/);
+  assert.equal(c.canvasRequests.length, 0);
+  read.close();
+  await c.render();
+  assert.equal(c.hint(), 'followup');
+});
+
+test('inline charts respond locally to changed values, preserve the draft and honor dismissal', async t => {
+  const c = composer(t);
+  const read = c.tail();
+  exchange(c, { request: '对比销量：春季24件，夏季36件，秋季42件', answer: '秋季最高。' });
+  await c.render();
+  assert.equal(read().props['data-lab'], 'chart');
+  elements(read(), 'input')[1].props.onChange({ target: { value: '57' } });
+  assert.match(JSON.stringify(elements(read(), 'output')), /57/);
+  assert.equal(c.input.draft, '');
+  elements(read(), 'button').find(b => b.props.className === 'dismiss').props.onClick();
+  await c.render();
+  assert.equal(read(), null);
+});
+
+test('a tail stays quiet by default even on a chart request', async t => {
+  const c = composer(t, { enabled: false });
+  const read = c.tail();
+  exchange(c, { request: '对比销量：甲12件，乙13件', answer: '乙多一件。' });
+  await c.render();
+  assert.equal(read(), null);
+});
+
+test('a changed direction revokes a checked follow-up, and copying the list is local', async t => {
+  const c = composer(t);
+  const read = interviewTail(c);
+  const clipboard = Object.getOwnPropertyDescriptor(globalThis.navigator, 'clipboard');
+  const copies = [];
+  Object.defineProperty(globalThis.navigator, 'clipboard', { configurable: true,
+    value: { writeText: async value => copies.push(value) } });
+  t.after(() => {
+    if (clipboard) Object.defineProperty(globalThis.navigator, 'clipboard', clipboard);
+    else delete globalThis.navigator.clipboard;
+  });
+  await c.render();
+  elements(read(), 'input')[1].props.onChange({ target: { checked: false } });
+  await guideButton(read(), '复制清单').props.onClick();
+  assert.deepEqual(copies, ['- [ ] 缩短首次配置']);
+  c.data = { director: { revision: 'cancelled' }, predictions: [] };
+  await elements(read(), 'button').find(b => b.props.className === 'write').props.onClick();
+  assert.equal(c.insertions.length, 0);
+  await c.render();
+  assert.equal(read(), null);
+});
+
+test('inline extraction ignores code, links and reasoning while the native selection keeps context', async t => {
+  const c = composer(t);
+  const read = interviewTail(c);
+  exchange(c, { request: '分析用户访谈', answer: [
+    '~~~', '**Hidden**', '~~~', '## 查找文件', '## 改进搜索', '**[link](file)**',
+  ].join('\n') });
+  await c.render();
+  const labels = elements(read(), 'label').map(x => x.children[1]);
+  assert.deepEqual(labels, ['查找文件', '改进搜索']);
+  const action = c.bindings.get('conversation.chat.selection-actions').component({
+    sessionId: c.id, readText: () => '改进搜索',
+  });
+  action.props.onClick();
+  assert.match(c.input.draft, /支持「改进搜索」的访谈原话/);
+});
+
+async function workspace(t, request, answer, kind) {
+  const c = composer(t);
+  const read = c.tail();
+  exchange(c, { request, answer });
+  c.data.director = { revision: 'active' };
+  await c.render();
+  assert.equal(read()?.props['data-work'], kind);
+  assert.equal(elements(read(), 'input').length + elements(read(), 'textarea').length, 0);
+  const button = name => guideButton(read(), name).props;
+  button('Open').onClick();
+  const update = (type, i, value) => elements(read(), type)[i].props.onChange({ target: { value } });
+  return { c, read, button, update };
+}
+
+test('a workspace is prepared once, preserves edits on collapse and merges selected, unique plan items', async t => {
+  const { c, read, button, update } = await workspace(t, '给出两个方案',
+    '**方案 A：精简**\n- 更少的设置\n- 收集反馈\n**方案 B：演示**\n- 展示示例\n- 收集反馈', 'compare');
+  assert.equal(elements(read(), 'textarea').length, 4);
+  const check = (i, checked) => elements(read(), 'input')[i].props.onChange({ target: { checked } });
+  check(0, false);
+  check(1, false);
+  assert.equal(button('Preview merge').disabled, true);
+  check(1, true);
+  update('textarea', 2, '可编辑的示例');
+  button('Collapse').onClick();
+  assert.equal(elements(read(), 'textarea').length, 0);
+  await c.render(5500);
+  button('Open').onClick();
+  button('Preview merge').onClick();
+  assert.equal(elements(read(), 'textarea')[0].props.value, '- 收集反馈\n- 可编辑的示例');
+  assert.equal(c.input.draft, '');
+  update('textarea', 0, '最终选择');
+  button('Compare').onClick();
+  button('Preview merge').onClick();
+  assert.equal(elements(read(), 'textarea')[0].props.value, '最终选择');
+  button('Compare').onClick();
+  check(0, true);
+  button('Previous draft').onClick();
+  assert.equal(elements(read(), 'textarea')[0].props.value, '最终选择');
+  await button('Use in draft').onClick();
+  assert.equal(c.input.draft, '最终选择');
+  assert.equal(c.insertions.length, 1);
+});
+
+test('editable Markdown tables retain alignment and escape cell separators', async t => {
+  const { c, read, button, update } = await workspace(t, 'Make a table', '| Task | Time |\n| :--- | ---: |\n| Test | Mon |', 'table');
+  button('+ Add row').onClick();
+  assert.equal(elements(read(), 'tr').length, 3);
+  update('input', 4, 'Review | edit');
+  update('input', 5, 'Wed');
+  await button('Use in draft').onClick();
+  assert.equal(c.input.draft, '| Task | Time |\n| :--- | ---: |\n| Test | Mon |\n| Review \\| edit | Wed |');
+});
+
+test('flow workspaces reorder, rename and extend actual steps before insertion', async t => {
+  const { c, read, button, update } = await workspace(t, 'Make a flowchart', 'Review → Collect → Ship', 'flow');
+  button('↓').onClick();
+  update('input', 2, 'Test');
+  button('+ Add step').onClick();
+  assert.equal(button('Use in draft').disabled, true);
+  update('input', 3, 'Ship');
+  assert.equal(elements(read(), 'li').length, 4);
+  await button('Use in draft').onClick();
+  assert.equal(c.input.draft, 'Collect → Review → Test → Ship');
+});
+
+test('workspace expression evaluation is restricted to arithmetic and never submits', async t => {
+  const { c, read, button, update } = await workspace(t, '计算 (125 + 75) × 6', '1200', 'calc');
+  assert.equal(elements(read(), 'output')[0].children[0], '1200');
+  for (const formula of ['1/0', '1 2', '2 +', 'Math.random()', '((1)', '3 ** 2']) {
+    update('input', 0, formula);
+    assert.equal(button('Use in draft').disabled, true);
+  }
+  update('input', 0, '-5+3*6÷2');
+  await button('Use in draft').onClick();
+  assert.equal(c.input.draft, '-5+3*6÷2 = 4');
+});
+
+test('editing is local and a late workspace write cannot replace a new draft', async t => {
+  const { c, button, update } = await workspace(t, '起草一封信', '亲爱的朋友', 'edit');
+  update('textarea', 0, '新内容');
+  c.delay = Promise.withResolvers();
+  const write = button('Use in draft').onClick();
+  await c.type('just typed');
+  c.delay.resolve();
+  await write;
+  assert.equal(c.input.draft, 'just typed');
+  assert.equal(c.insertions.length, 0);
+});
+
+test('workspace writes fail closed on a changed policy, and retry after a valid recheck', async t => {
+  const { c, button } = await workspace(t, 'Draft an invitation', 'Please join us.', 'edit');
+  c.data = { director: { revision: 'elsewhere', manual: true } };
+  await button('Use in draft').onClick();
+  assert.equal(c.insertions.length, 0);
+  c.data = { director: { revision: 'active' } };
+  await button('Use in draft').onClick();
+  assert.equal(c.input.draft, 'Please join us.');
+});
+
+test('workspace inference respects suppression, manual priority and structural boundaries', async t => {
+  const c = composer(t);
+  const read = c.tail();
+  const options = { request: '给两个方案', answer: '**方案 A**\n- 试用\n**方案 B**\n- 指引' };
+  for (const overrides of [
+    { request: '仅文字，给两个方案' },
+    { answer: '~~~\n' + options.answer + '\n~~~' },
+    { answer: 'token=secret\n' + options.answer },
+    { answer: options.answer + 'a'.repeat(3010) },
+    { reason: 'aborted' },
+    { request: '2026-12-26', answer: 'Saturday' },
+  ]) {
+    exchange(c, { ...options, ...overrides });
+    await c.render();
+    assert.equal(read()?.props['data-work'], undefined);
+  }
+  exchange(c, options);
+  c.data = { director: { revision: 'manual', manual: true, canvasOnly: true } };
+  await c.render(6000);
+  assert.equal(read()?.props['data-work'], undefined);
+});
+
+test('a computed next result can appear before typing, yields immediately and matches only its own turn', async t => {
+  const c = composer(t);
+  const read = c.tail();
+  exchange(c, { request: '分析销量：东区40件，西区60件', answer: '西区高于东区。' });
+  c.data.director = { revision: 'early' };
+  const result = { automatic: true, turn: 1, key: 'share', value: '东区 40%，西区 60%', expiresAt: Date.now() + 10000, revision: 'early' };
+  c.preview = { result };
+  assert.equal(await c.render(), null);
+  assert.equal(read().props['data-kind'], 'prepared');
+  assert.match(JSON.stringify(read()), /东区 40%/);
+  assert.deepEqual(c.events, ['result-shown']);
+  await c.type('下');
+  assert.notEqual(c.hint(), 'prepared');
+  c.preview = { result: { ...result, automatic: false } };
+  await c.type('各项占比是多少');
+  assert.equal(read(), null);
+  assert.equal(c.hint(), 'prepared');
+  assert.equal(c.input.draft, '各项占比是多少');
+  c.preview = { result: { ...result, turn: 7, automatic: false } };
+  await c.type('各项占比是多少？');
+  assert.notEqual(c.hint(), 'prepared');
+  assert.equal(c.insertions.length, 0);
+});
+
+test('an answered question does not trigger a duplicate local result', async t => {
+  const c = composer(t);
+  const read = c.tail();
+  exchange(c, { request: '分析销量：东区40件，西区60件', answer: '西区占比为 60%。' });
+  c.data.director = { revision: 'd' };
+  c.preview = { result: { automatic: true, turn: 1, key: 'share', value: '40% / 60%', expiresAt: Date.now() + 10000, revision: 'd' } };
+  await c.render();
+  assert.equal(read(), null);
+  assert.equal(c.events.length, 0);
+});
+
+for (const stale of [false, true]) {
+  test('2.1 verified change impact only inserts the current suffix, stale=' + stale, async t => {
+    const c = composer(t);
+    c.data.director = { revision: 'same' };
+    c.preview = { impact: { revision: 'proof', expiresAt: Date.now() + 10000, text: '检查这次改动对 1 个相关测试文件的影响。' } };
+    await c.render();
+    await c.type('检查');
+    const button = c.button();
+    assert.equal(button.children[0], '这次改动对 1 个相关测试文件的影响。');
+    if (stale) c.preview = { impact: { ...c.preview.impact, revision: 'other' } };
+    await button.props.onClick();
+    assert.deepEqual(c.insertions.map(i => i.suffix), stale ? [] : ['这次改动对 1 个相关测试文件的影响。']);
+  });
+}
+
+test('2.2 a predicted handoff from 继续 only appends the reviewed words and never starts the proposed activity', async t => {
+  const c = composer(t);
+  c.data.director = { revision: 'same' };
+  const suffix = '核对发布条件和未完成的验收项。';
+  c.preview = { impact: { revision: 'turn-7', expiresAt: Date.now() + 10000, text: '继续' + suffix } };
+  await c.render();
+  await c.type('继续');
+  assert.equal(c.button().children[0], suffix);
+  assert.deepEqual(c.insertions, []);
+  await c.button().props.onClick();
+  assert.equal(c.insertions.length, 1);
+  assert.equal(c.insertions[0].suffix, suffix);
+  assert.equal(c.insertions[0].span.start, 2);
 });

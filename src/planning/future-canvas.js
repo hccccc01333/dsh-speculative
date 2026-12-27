@@ -97,7 +97,7 @@ export function turnPolicy(current, replay, { learning, balanced, budget }) {
   const reduced = learning && balanced && budget > 1 && samples.length === 3 &&
     samples.every(a => !a.preparedHits);
   const quiet = learning && balanced &&
-    rows.slice(0, 3).filter(a => a.dismissed).length >= 2;
+    rows.slice(0, 3).filter(a => a.dismissed || a.resultDismissed).length >= 2;
   return { quiet, reduced, budget: reduced ? 1 : budget, samples: samples.length };
 }
 
@@ -122,6 +122,8 @@ export class FutureCanvas {
         if (!row.activity) continue;
         row.activity.dismissed = row.activity.displayed = row.activity.inserted = false;
         row.activity.afterPreparation = false;
+        delete row.activity.followUp;
+        delete row.activity.resultDismissed;
       }
     }
   }
@@ -175,6 +177,32 @@ export class FutureCanvas {
     if (this.#sessions.size > this.#limit) this.clear(this.#sessions.keys().next().value);
   }
 
+  // A server lookup is not a display or a copy. Acknowledge the actual
+  // editor event against the same result and draft, once per path.
+  resultFeedback(id, ready, key, event) {
+    if (!ready || ready.key !== key) return false;
+    const s = this.#get(id);
+    if (s?.activity?.outcome !== 'completed' || s.hostTurn !== ready.turn) return false;
+    if (event === 'result-dismissed') {
+      s.activity.resultDismissed = true;
+      return true;
+    }
+    if (event === 'result-shown') {
+      if (ready.automatic) {
+        s.activity.resultOffered = true;
+        return true;
+      }
+      s.activity.resultLeadMs ??= Math.max(0, Date.now() - ready.readyAt);
+      s.shown ??= new Set();
+      s.shown.add(key);
+      s.activity.resultViews = s.shown.size;
+      return true;
+    }
+    if (event !== 'result-copied') return false;
+    s.activity.resultCopied = true;
+    return true;
+  }
+
   activity(id) { return this.#get(id)?.activity; }
 
   bindWorkspace(id, generation, workspace) {
@@ -195,6 +223,9 @@ export class FutureCanvas {
       for (const { activity: a } of [s, ...s.replay]) {
         if (!a) continue;
         totals.turns++;
+        for (const field of ['anticipated', 'resultOffered', 'resultViews', 'resultCopied', 'resultMatched', 'resultDismissed']) {
+          if (a[field]) totals[field] = (totals[field] ?? 0) + Number(a[field]);
+        }
         for (const field of ['exact', 'range', 'native', 'failed', 'preparedHits', 'displayed', 'inserted', 'dismissed']) {
           totals[field] += Number(a[field]);
         }
@@ -210,13 +241,15 @@ export class FutureCanvas {
     state.activity.outcome = reason === 'completed' ? 'completed' : reason === 'aborted' ? 'aborted' : 'failed';
   }
 
-  director(id, options) {
+  director(id, options, learnedType) {
     const s = this.#get(id);
     if (!s?.activity) return;
     const policy = turnPolicy(s.activity, s.replay, options);
     const chosen = s.branches.find(b => b.id === s.priority && active(b));
     const preferred = chosen && !chosen.sources.length ? s.intents.get(chosen.types[0]) : undefined;
-    return { ...policy, revision: s.revision, preferred, canvasOnly: s.folded || (!!chosen && !preferred),
+    const learnedBranch = options.learning && learnedType
+      ? s.branches.find(b => active(b) && !b.sources.length && b.types.includes(learnedType))?.id : undefined;
+    return { ...policy, revision: s.revision, preferred, learnedBranch, canvasOnly: s.folded || (!!chosen && !preferred),
       manual: !!chosen || s.folded || s.branches.some(b => b.archived && !b.origin) };
   }
 

@@ -78,3 +78,25 @@ test('intent memory handles incremental tasks, corrections, topic switch, eviden
   assert.ok(store.stats().expirations >= 1);
   store.clearAll();
 });
+
+test('interview feedback and meeting notes offer distinct next actions in the language of the request', () => {
+  const store = new IntentMemoryStore();
+  for (const [request, expected] of [
+    ['分析 feedback.md 里的用户访谈，找出改进方向', [/优先级/, /原话/, /验证问题/]],
+    ['整理会议纪要', [/负责人/, /已定事项/, /邮件/]],
+    ['Review the customer feedback in notes.md', [/Prioritize/, /quotes/, /interview/]],
+  ]) {
+    store.confirmSubmission(request, request);
+    const choices = store.predict(request);
+    assert.equal(choices.length, 3);
+    choices.forEach((choice, i) => {
+      assert.match(choice.description, expected[i]);
+      assert.ok(choice.source.includes('document-task'));
+      assert.deepEqual(choice.possibleTools, ['read']);
+    });
+  }
+  store.confirmSubmission('x', '根据用户访谈记录，按用户影响和改动成本排出优先级');
+  assert.ok(!store.predict('x').some(p => p.type === 'prioritize-feedback'));
+  store.confirmSubmission('x', '检查 feedback.js 中用户反馈模块的测试');
+  assert.equal(store.predict('x')[0].type, 'inspect-tests');
+});

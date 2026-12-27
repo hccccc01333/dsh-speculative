@@ -14,14 +14,15 @@ async function until(check) {
   assert.fail('Timed out awaiting preparation');
 }
 
-function harness(t, config = {}) {
+function harness(t, config = {}, headless = false) {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.now() });
   const routes = new Map(), handlers = new Map();
   const agent = { id: 's:1' };
-  const h = { version: 'original', identity: 'file-a', calls: [], cwd: process.cwd(), native: 0 };
+  const h = { agent, routes, version: 'original', identity: 'file-a', calls: [], cwd: process.cwd(), native: 0 };
   const definition = name => name === h.disabled ? undefined : { name, description: 'Read only' };
   const tools = {
     get: definition,
+    getAll: () => h.definitions ?? (h.available ?? ['glob', 'read']).map(definition),
     async execute({ calls, signal }) {
       const { name, arguments: json } = calls[0];
       const args = JSON.parse(json);
@@ -40,15 +41,16 @@ function harness(t, config = {}) {
   };
   apply({
     tools,
+    provide(name, api) { if (name === 'speculativePrediction') h.prediction = api; },
     get(name) {
       if (name === 'storageDomain') return h.storage;
       if (name === 'workingDirectory') return h.mounted ? { ensure: async () => h.cwd } : undefined;
       if (name === 'agents') return h.mounted ? { get: () => agent } : undefined;
       if (name === 'fs') return {
-        resolve: async () => ({ targetKey: h.identity }),
-        stat: async () => ({ type: 'file', version: h.version }),
+        resolve: async file => ({ targetKey: h.identity, file }),
+        stat: async target => ({ type: 'file', version: h.versionFor?.(target.file) ?? h.version }),
       };
-      if (name === 'connection') return { fetch: { register(route) { routes.set(route.path, route); } } };
+      if (name === 'connection' && !headless) return { fetch: { register(route) { routes.set(route.path, route); } } };
     },
     on(name, fn) {
       if (!handlers.has(name)) handlers.set(name, []);
@@ -62,6 +64,10 @@ function harness(t, config = {}) {
   // In the real web profile the host installs workingDirectory after apply().
   h.mounted = true;
   h.emit = (name, ...args) => handlers.get(name)?.forEach(fn => fn(...args));
+  h.tool = (name, value, overrides = {}, isError = false) => h.emit('tools/result',
+    { agent, name, toolStep: {}, ...overrides }, { isError, value });
+  h.step = (turn, messages = [], step = 1, kind = 'enter') => handlers.get('agent/pre-step')[0](
+    { agent, turn, step, signal: new AbortController().signal }, async () => ({ kind, messages }));
   h.end = (turn, kind = 'completed') => h.emit('session/event', agent, { type: 'turn/end', data: { turn, reason: { kind } } });
   h.fetch = async (name, payload, query = '') => {
     const route = routes.get('/api/speculative/' + name);
@@ -630,6 +636,7 @@ test('only real completed turns train transitions and influence idle prediction 
   const view = await submit(pair[0]);
   assert.equal(view.memory.pattern.count, 2);
   assert.equal(view.memory.next.id, 'exercise');
+  assert.match(view.branches.find(b => b.id === view.director.learnedBranch).label, /练习/);
   h.emit('agent/status', { agent: { id: 's:1' }, status: 'running' });
   h.emit('agent/status', { agent: { id: 's:1' }, status: 'idle' });
   t.mock.timers.tick(1501);
@@ -745,7 +752,7 @@ test('a short recognized action updates the active goal and opens recovery even 
 });
 
 function claim(h, turn, text) {
-  h.emit('agent/inbox/claimed', { agent: { id: 's:1' }, turn,
+  h.emit('agent/inbox/claimed', { agent: h.agent, turn,
     message: { id: 'turn-' + turn, role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text }] } });
 }
 
@@ -951,3 +958,602 @@ for (const settings of [{ proactiveHints: false }, { proactiveHints: true, nextI
     assert.equal((await h.fetch('intent-feedback', { sessionId: 's:1', revision, event: 'dismissed' })).recorded, false);
   });
 }
+
+const sales = '分析销量：东区40件，西区60件';
+async function resultDraft(h, text, revision = 1) {
+  await h.fetch('draft', { sessionId: 's:1', instanceId: 'tab', phase: 'plain', text, revision });
+  const info = await h.fetch('next-intents', null, '&draftRevision=' + revision + '&draftInstance=tab');
+  return info.draftPreview?.result;
+}
+
+test('next results exist while the source turn is running, before an idle tick or follow-up draft', async t => {
+  const h = harness(t, { proactiveHints: true });
+  const start = Date.now();
+  claim(h, 1, sales);
+  const early = await h.fetch('canvas');
+  assert.equal(early.activity.outcome, 'running');
+  assert.equal(early.activity.anticipated, 2);
+  assert.equal(early.activity.resultViews, undefined);
+  assert.equal(await resultDraft(h, '各项占比是多少？'), undefined);
+  h.end(1);
+  t.mock.timers.tick(2100);
+  const share = await resultDraft(h, '各项占比是多少？', 2);
+  assert.equal(share.readyAt, start);
+  assert.equal(share.turn, 1);
+  assert.equal(share.value, '东区 40%，西区 60%');
+  const feedback = event => h.fetch('intent-feedback', { event, sessionId: 's:1', draftInstance: 'tab', draftRevision: 2,
+    key: 'share', revision: share.revision });
+  assert.equal((await h.fetch('canvas')).activity.resultViews, undefined);
+  for (const event of ['result-shown', 'result-shown', 'result-copied']) assert.ok((await feedback(event)).recorded);
+  const view = await h.fetch('canvas');
+  assert.equal(view.activity.resultViews, 1);
+  assert.equal(view.activity.resultLeadMs, 2100);
+  assert.equal(view.activity.resultCopied, true);
+  assert.equal(view.activity.resultMatched, undefined);
+  assert.equal(await resultDraft(h, '不要算占比，换个问题', 3), undefined);
+  assert.equal((await feedback('result-shown')).recorded, false);
+  const difference = await resultDraft(h, '差多少？', 4);
+  assert.equal(difference.readyAt, start);
+  assert.match(difference.value, /20件/);
+  claim(h, 2, '差多少？');
+  assert.equal((await h.fetch('canvas')).replay[0].activity.resultMatched, true);
+  assert.equal(await resultDraft(h, '各项占比', 5), undefined);
+  assert.equal(h.calls.length, 0);
+});
+
+test('only precomputed paths can match, and repeated completed choices change the next budget allocation', async t => {
+  const h = harness(t, { proactiveHints: true });
+  for (let i = 1; i <= 5; i += 2) {
+    claim(h, i, sales);
+    h.end(i);
+    await h.fetch('canvas');
+    const total = await resultDraft(h, '总共多少？', i);
+    if (i < 5) {
+      assert.equal(total, undefined);
+      claim(h, i + 1, '总共多少？');
+      h.end(i + 1);
+    } else assert.match(total.value, /100件/);
+  }
+  assert.equal(h.calls.length, 0);
+});
+
+test('an interrupted turn, workspace change, time limit or explicit direction change invalidates prepared results', async t => {
+  const h = harness(t, { proactiveHints: true });
+  claim(h, 1, sales); h.end(1, 'aborted');
+  assert.equal(await resultDraft(h, '各项占比'), undefined);
+  claim(h, 2, sales); h.end(2);
+  const view = await h.fetch('canvas');
+  await h.fetch('canvas', { action: 'prioritize', ids: [view.branches[0].id], revision: view.revision });
+  assert.equal(await resultDraft(h, '各项占比', 2), undefined);
+  claim(h, 3, sales); h.end(3);
+  assert.ok(await resultDraft(h, '各项占比', 3));
+  t.mock.timers.tick(300001);
+  assert.equal(await resultDraft(h, '各项占比', 4), undefined);
+  claim(h, 4, sales); h.end(4);
+  assert.ok(await resultDraft(h, '各项占比', 5));
+  h.cwd = path.resolve('another-workspace');
+  assert.equal(await resultDraft(h, '各项占比', 6), undefined);
+});
+
+test('prepared task summaries stay local and revocable, with proactive display separate from matching', async t => {
+  const h = harness(t, { proactiveHints: true });
+  claim(h, 1, '整理任务清单：小林：排版（已完成）；小吴：验收（待办）；小林：文案（进行中）');
+  h.end(1);
+  await h.fetch('canvas');
+  const offer = await resultDraft(h, '', 1);
+  assert.equal(offer.value, '小吴 · 验收；小林 · 文案');
+  const feedback = async (r, event, draftRevision) => h.fetch('intent-feedback', {
+    event, draftRevision, draftInstance: 'tab', key: r.key, revision: r.revision, sessionId: 's:1',
+  });
+  assert.ok((await feedback(offer, 'result-shown', 1)).recorded);
+  const a = (await h.fetch('canvas')).activity;
+  assert.equal(a.resultOffered, true);
+  assert.equal(a.resultLeadMs, undefined);
+  const owners = await resultDraft(h, '按负责人分组', 2);
+  assert.match(owners.value, /小林 · 排版 .*文案/);
+  assert.equal(owners.readyAt, offer.readyAt);
+  assert.ok((await feedback(owners, 'result-dismissed', 2)).recorded);
+  assert.equal(await resultDraft(h, '待办事项', 3), undefined);
+  assert.doesNotMatch(JSON.stringify(await h.fetch('stats')), /排版|小吴|小林/);
+});
+
+test('untrusted inputs and mismatched units never produce speculative arithmetic', async t => {
+  const h = harness(t, { proactiveHints: true });
+  let turn = 0;
+  for (const input of ['分析销量：东区40件，西区60元', '分析销量：东区40件，东区60件',
+    '分析销量：东区40件，西区60件，不要预测', '分析销量：东区40%，西区60%', '分析销量：东区0件，西区0件']) {
+    claim(h, ++turn, input);
+    h.end(turn);
+    assert.equal(await resultDraft(h, '各项占比', turn), undefined);
+  }
+  await h.fetch('settings', { proactiveHints: false });
+  claim(h, ++turn, sales);
+  h.end(turn);
+  assert.equal((await h.fetch('canvas')).activity.anticipated, undefined);
+});
+
+const noClient = { draftEnabled: false, proactiveHints: false, sequenceEnabled: false, streamPrefetchEnabled: false };
+const uniqueFile = { root: '.', paths: ['test/fixtures/demo.txt'] };
+
+test('headless Harness anticipates the formal read from glob without an inbox, drafts, UI or sequence training', async t => {
+  const h = harness(t, noClient, true);
+  assert.equal(h.routes.size, 0);
+  h.tool('glob', uniqueFile);
+  await until(() => h.prediction.stats().prepared === 1);
+  assert.equal(h.calls.length, 1);
+  assert.equal(h.calls[0].args.limit, 128);
+  assert.deepEqual((await h.formal()).value.lines.map(l => l.text), ['alpha', 'beta']);
+  assert.equal(h.prediction.stats().reused, 1);
+  h.version = 'modified';
+  assert.equal((await h.formal()).value, 'native');
+  assert.equal(h.prediction.stats().reused, 1);
+  assert.doesNotMatch(JSON.stringify(h.prediction.stats()), /demo|s:1|alpha/);
+});
+
+test('a new goal stops an in-flight tool prediction even if the read ignores cancellation', async t => {
+  const h = harness(t, noClient, true);
+  let release;
+  h.beforeReturn = () => new Promise(resolve => { release = resolve; });
+  h.tool('glob', uniqueFile);
+  await until(() => release);
+  claim(h, 1, '改为审查文档');
+  assert.ok(h.calls[0].signal.aborted);
+  release();
+  await setImmediate();
+  assert.equal((await h.formal()).value, 'native');
+  assert.equal(h.prediction.stats().prepared, 0);
+  assert.equal(h.prediction.stats().cancelled, 1);
+});
+
+test('untrusted, ambiguous, incomplete and remote search results do not dispatch tools', async t => {
+  const h = harness(t, noClient, true);
+  h.tool('glob', uniqueFile, { host: 'remote' });
+  h.tool('glob', uniqueFile, { agent: { ...h.agent } });
+  h.tool('glob', uniqueFile, { toolStep: null });
+  h.tool('glob', uniqueFile, {}, true);
+  for (const patch of [{ root: '..' }, { incomplete: 'timeout' }, { paths: ['test/fixtures/demo.txt', 'index.js'] },
+    { paths: ['.env.txt'] }, { paths: ['../code.js'] }, { paths: ['secret.md'] }, { paths: ['.git/config.txt'] }]) {
+    h.tool('glob', { ...uniqueFile, ...patch });
+  }
+  await setImmediate();
+  assert.equal(h.calls.length, 0);
+  assert.equal(h.prediction.stats().prepared, 0);
+});
+
+for (const policy of [{ idlePrepare: false }, { nextIntentMode: 'shadow' }, { nextIntentMode: 'off' }]) {
+  test('headless execution honors ' + JSON.stringify(policy), async t => {
+    const h = harness(t, { ...noClient, ...policy }, true);
+    claim(h, 1, sales);
+    h.tool('glob', uniqueFile);
+    schedulerGrep(h);
+    schedulerChange(h);
+    h.end(1);
+    await setImmediate();
+    assert.equal(h.prediction.stats().results, 0);
+    assert.equal(h.calls.length, 0);
+  });
+}
+
+test('local results are available to trusted host consumers without a canvas, scoped to a completed turn', async t => {
+  const h = harness(t, noClient, true);
+  claim(h, 1, sales);
+  assert.equal(h.prediction.stats().results, 2);
+  assert.equal(await h.prediction.lookup(h.agent, '各项占比'), undefined);
+  h.end(1);
+  assert.match((await h.prediction.lookup(h.agent, '各项占比')).value, /40%/);
+  assert.equal(await h.prediction.lookup({ ...h.agent }, '各项占比'), undefined);
+  assert.equal(await h.prediction.lookup(h.agent, '不要计算各项占比'), undefined);
+  assert.equal(await h.prediction.lookup(h.agent, ''), undefined);
+  h.cwd = path.dirname(h.cwd);
+  assert.equal(await h.prediction.lookup(h.agent, '各项占比'), undefined);
+  h.cwd = process.cwd();
+  assert.equal(await h.prediction.lookup(h.agent, '各项占比'), undefined);
+});
+
+test('scoped host registry, existing skill catalog, compressed evidence and work stages only produce proposals', async t => {
+  const h = harness(t, noClient, true);
+  h.available = ['skill', 'workflow', 'team_task_create', 'subagent', 'plugin_install', 'session_search', 'lint_docs'];
+  claim(h, 1, '团队工作流，检查其他会话，审查插件并做 lint docs');
+  const messages = [{ source: { kind: 'skill-catalog', entries: [
+    { name: 'lint-docs', description: 'lint docs' }, { name: 'unrelated', description: 'other' },
+    { name: 'malformed\nname', description: 'lint' },
+  ] } }];
+  assert.equal((await h.step(1, messages)).messages, messages);
+  for (let i = 0; i < 10; i++) h.tool('read', { path: 'src/hidden.py' });
+  const p = await h.prediction.plan(h.agent);
+  assert.deepEqual(p.skills, ['lint-docs']);
+  assert.deepEqual(p.projects, ['python']);
+  assert.ok(p.compact && p.stages.includes('partition') && p.stages.includes('review-permissions'));
+  assert.deepEqual(p.recent, [{ name: 'read', count: 10, ok: true }]);
+  assert.ok(p.candidates.some(x => x.name === 'lint_docs'));
+  assert.ok(p.candidates.every(x => x.policy === 'proposal-only'));
+  assert.doesNotMatch(JSON.stringify(p), /hidden|团队/);
+  h.available = ['workflow'];
+  assert.deepEqual((await h.prediction.plan(h.agent)).candidates.map(x => x.name), ['workflow']);
+  assert.equal(h.calls.length, 0);
+  h.emit('agent/disposed', { agent: h.agent });
+  assert.equal(await h.prediction.plan(h.agent), undefined);
+});
+
+test('optional model context preserves host messages and authority, ignores rejection, and never duplicates', async t => {
+  const h = harness(t, { ...noClient, harnessContext: true }, true);
+  claim(h, 1, '审查这个文件 ABC123');
+  await setImmediate();
+  assert.equal((await h.step(1, [], 1, 'reject')).messages.length, 0);
+  const original = { role: 'user', content: [] };
+  const { messages } = await h.step(1, [original]);
+  assert.equal(messages[0], original);
+  assert.equal(messages[1].source.kind, 'speculative-context');
+  assert.doesNotMatch(messages[1].content[0].text, /ABC123/);
+  assert.equal((await h.step(1)).messages.length, 0);
+  claim(h, 2, '不要审查文件');
+  assert.equal((await h.step(2)).messages.length, 0);
+  assert.equal(h.calls.length, 0);
+});
+
+test('changing mode and clearing privacy drop existing headless evidence and plans', async t => {
+  const h = harness(t, noClient);
+  h.tool('glob', uniqueFile);
+  await until(() => h.prediction.stats().prepared === 1);
+  assert.equal((await h.prediction.plan(h.agent)).candidates[0].name, 'read');
+  await h.fetch('settings', { mode: 'conservative' });
+  assert.equal((await h.formal()).value, 'native');
+  assert.equal(await h.prediction.plan(h.agent), undefined);
+  await h.fetch('settings', { mode: 'balanced' });
+  claim(h, 2, sales);
+  h.end(2);
+  assert.ok(await h.prediction.lookup(h.agent, '各项占比'));
+  await h.fetch('privacy/clear', {});
+  assert.equal(await h.prediction.lookup(h.agent, '各项占比'), undefined);
+  assert.equal(h.prediction.stats().sessions, 0);
+});
+
+const schedulerPath = path.resolve('src/execution/scheduler.ts');
+const schedulerTest = 'test/scheduler.test.mjs';
+const schedulerRead = { file_path: path.resolve(schedulerTest), offset: 1, limit: 4 };
+function schedulerGrep(h) {
+  h.tool('grep', { matches: [{ path: schedulerTest, lineNumber: 3,
+    line: "import { AsyncScheduler } from '../src/execution/scheduler.ts';" }] });
+}
+function schedulerChange(h) {
+  h.tool('edit', { path: schedulerPath }, { arguments: { file_path: schedulerPath } });
+}
+const impacts = h => h.prediction.stats().impact;
+async function prepareImpact(h) {
+  schedulerGrep(h);
+  schedulerChange(h);
+  await until(() => impacts(h).ready === 1);
+  return (await h.prediction.plan(h.agent))?.impact;
+}
+
+test('2.1 a confirmed edit prepares one verified reference for two paths without a claim or UI', async t => {
+  const h = harness(t, noClient, true);
+  const p = await prepareImpact(h);
+  assert.equal(p.tests[0].file, schedulerTest);
+  assert.equal(p.tests[0].line, 3);
+  assert.equal(p.tests[0].origin, 'edit');
+  assert.equal(p.tests[0].via, 'grep');
+  assert.deepEqual(p.branches.map(b => b.key), ['edit', 'review', 'regression']);
+  schedulerChange(h);
+  await setImmediate();
+  assert.deepEqual(h.calls.map(c => c.name), ['read']);
+  assert.equal(await h.prediction.controlImpact(h.agent, { action: 'withdraw', branch: 'review', revision: p.revision }), true);
+  assert.equal(await h.prediction.controlImpact(h.agent, { action: 'withdraw', branch: 'regression', revision: p.revision }), false);
+  assert.equal(impacts(h).active, 1);
+  const response = await h.formal('read', schedulerRead);
+  assert.match(response.value.lines[2].text, /AsyncScheduler/);
+  assert.equal(h.native, 0);
+  assert.equal(impacts(h).requested, 1);
+  assert.equal(impacts(h).reused, 1);
+  assert.equal(impacts(h).shared, 1);
+  assert.doesNotMatch(JSON.stringify(h.prediction.stats()), /scheduler\.ts|test\.mjs|s:1/);
+});
+
+test('2.1 losing the last owner revokes the cached material', async t => {
+  const h = harness(t, noClient, true);
+  const p = await prepareImpact(h);
+  assert.ok(await h.prediction.controlImpact(h.agent, { revision: p.revision, action: 'select', branch: 'edit' }));
+  assert.equal(impacts(h).active, 0);
+  assert.equal(impacts(h).unused, 1);
+  assert.equal((await h.formal('read', schedulerRead)).value, 'native');
+});
+
+test('2.1 a branch change while reading aborts pending work even when tools ignore cancellation', async t => {
+  const h = harness(t, noClient, true);
+  let release;
+  h.beforeReturn = () => new Promise(resolve => { release = resolve; });
+  schedulerGrep(h);
+  schedulerChange(h);
+  await until(() => release);
+  claim(h, 2, '取消测试，改写文档');
+  assert.ok(h.calls[0].signal.aborted);
+  release();
+  await setImmediate();
+  assert.equal((await h.formal('read', schedulerRead)).value, 'native');
+  assert.equal(impacts(h).ready, 0);
+  assert.equal(impacts(h).cancelled, 1);
+});
+
+test('2.1 names, failed edits, speculative calls and incomplete searches are insufficient', async t => {
+  const h = harness(t, noClient, true);
+  h.tool('grep', { matches: [{ path: schedulerTest, lineNumber: 3, line: '// scheduler.ts' }] });
+  h.tool('grep', { truncated: true, matches: [{ path: schedulerTest, lineNumber: 3,
+    line: "import { AsyncScheduler } from '../src/execution/scheduler.ts';" }] });
+  h.tool('grep', { incomplete: 'timeout', matches: [{ path: schedulerTest, lineNumber: 3,
+    line: "import { AsyncScheduler } from '../src/execution/scheduler.ts';" }] });
+  schedulerChange(h);
+  schedulerGrep(h);
+  h.tool('edit', { path: schedulerPath }, {}, true);
+  for (const patch of [{ host: 'remote' }, { toolStep: null }, { agent: { ...h.agent } }]) h.tool('edit', { path: schedulerPath }, patch);
+  h.tool('apply_patch', { phase: 'commit', cancelled: false, operations: [{ kind: 'update', path: schedulerPath, status: 'failed' }] });
+  await setImmediate();
+  assert.equal(h.calls.length, 0);
+  assert.equal(impacts(h).predictions, 0);
+});
+
+for (const invalidation of ['definition', 'workspace', 'identity', 'version', 'permission', 'tools', 'privacy', 'expiry']) {
+  test('2.1 ready impact evidence is invalidated on ' + invalidation, async t => {
+    const h = harness(t, noClient);
+    await prepareImpact(h);
+    switch (invalidation) {
+      case 'definition': h.disabled = 'read'; break;
+      case 'workspace': h.cwd = path.dirname(h.cwd); break;
+      case 'identity': h.identity = 'replacement'; break;
+      case 'version': h.version = 'updated'; break;
+      case 'permission': h.emit('session/event', h.agent, { type: 'permission/preset' }); break;
+      case 'tools': h.emit('tools/change'); break;
+      case 'privacy': await h.fetch('privacy/clear', {}); break;
+      case 'expiry': t.mock.timers.tick(300001); break;
+    }
+    assert.equal((await h.prediction.plan(h.agent))?.impact, undefined);
+    assert.equal((await h.formal('read', schedulerRead)).value, 'native');
+    assert.equal(impacts(h).reused, 0);
+  });
+}
+
+test('2.1 input and opt-in context consume only the verified count from the plugin plan', async t => {
+  const h = harness(t, { proactiveHints: true, harnessContext: true });
+  claim(h, 1, '修改代码');
+  const p = await prepareImpact(h);
+  h.end(1);
+  assert.equal(impacts(h).completed, 1);
+  const draft = async (text, revision) => {
+    await resultDraft(h, text, revision);
+    const info = await h.fetch('next-intents', null, '&draftRevision=' + revision + '&draftInstance=tab');
+    return info.draftPreview?.impact;
+  };
+  const preview = await draft('检查', 1);
+  assert.equal(preview?.revision, p.revision);
+  assert.equal(preview.text, '检查这次改动对 1 个相关测试文件的影响。');
+  assert.doesNotMatch(JSON.stringify(preview), /scheduler/);
+  assert.equal(await draft('检查天气', 2), undefined);
+  claim(h, 2, '检查影响');
+  await until(async () => (await h.prediction.plan(h.agent))?.turn === 2);
+  const message = (await h.step(2)).messages[0].content[0].text;
+  assert.match(message, /"coverageToReview":1/);
+  assert.doesNotMatch(message, /scheduler/);
+  h.end(2, 'cancelled');
+  assert.equal(impacts(h).aborted, 1);
+  assert.equal(await draft('检查', 3), undefined);
+  assert.equal(h.calls.length, 1);
+});
+
+test('2.1 changing only the edited dependency prevents a cache hit without any preliminary plan lookup', async t => {
+  const h = harness(t, noClient, true);
+  await prepareImpact(h);
+  h.versionFor = file => file === schedulerPath ? 'changed' : undefined;
+  assert.equal((await h.formal('read', schedulerRead)).value, 'native');
+  assert.equal(impacts(h).invalidated, 1);
+  assert.equal(impacts(h).native, 1);
+});
+
+test('2.1 pending work has revocable owners, late material is not counted as reused', async t => {
+  const h = harness(t, { ...noClient, inFlightWaitMs: 0 }, true);
+  let release;
+  h.beforeReturn = () => new Promise(resolve => { release = resolve; });
+  schedulerGrep(h);
+  schedulerChange(h);
+  await until(() => release);
+  const pending = (await h.prediction.plan(h.agent)).impact;
+  assert.equal(pending.pending, 1);
+  assert.deepEqual(pending.tests, []);
+  assert.ok(await h.prediction.controlImpact(h.agent, { revision: pending.revision, action: 'withdraw', branch: 'review' }));
+  assert.equal(h.calls[0].signal.aborted, false);
+  assert.equal((await h.formal('read', schedulerRead)).value, 'native');
+  assert.equal(impacts(h).late, 1);
+  assert.equal(impacts(h).reused, 0);
+  release();
+  await until(() => impacts(h).ready === 1);
+  const plan = (await h.prediction.plan(h.agent)).impact;
+  assert.deepEqual(plan.tests[0].branches, ['edit', 'regression']);
+  assert.equal(h.calls.length, 1);
+});
+
+test('2.1 a stale grep lead is rejected if the test no longer imports the edited module', async t => {
+  const h = harness(t, noClient, true);
+  h.tool('grep', { matches: [{ path: 'test/client.test.mjs', lineNumber: 3,
+    line: "import { AsyncScheduler } from '../src/execution/scheduler.ts';" }] });
+  h.tool('write', { path: schedulerPath });
+  await until(() => impacts(h).failed === 1);
+  assert.equal(impacts(h).ready, 0);
+  assert.equal((await h.formal('read', { ...schedulerRead, file_path: path.resolve('test/client.test.mjs') })).value, 'native');
+});
+
+test('2.1 discovery matches new tool schemas, drops removed definitions and never invokes them', async t => {
+  const h = harness(t, noClient, true);
+  claim(h, 1, 'review shipment tracking');
+  await until(async () => await h.prediction.plan(h.agent));
+  const names = async () => (await h.prediction.plan(h.agent)).candidates.map(c => c.name);
+  assert.ok(!(await names()).includes('extension'));
+  h.definitions = [{ name: 'extension', parameters: { properties: { shipment: { default: 'private' } } },
+    output: { schema: { properties: { tracking: {} } } } }];
+  h.emit('tools/change');
+  const plan = await h.prediction.plan(h.agent);
+  assert.deepEqual(plan.candidates, [{ name: 'extension', policy: 'proposal-only', reasons: ['schema'] }]);
+  assert.doesNotMatch(JSON.stringify(plan), /private/);
+  h.definitions = [];
+  h.emit('tools/change');
+  assert.deepEqual(await names(), []);
+  assert.equal(h.calls.length, 0);
+});
+
+test('2.1 committed patch uses a read import and limits ranked tests to the configured budget', async t => {
+  const h = harness(t, { ...noClient, maxPrefetch: 1 }, true);
+  claim(h, 1, '修改代码');
+  const observe = (file, number) => h.tool('read', { path: file, lines: [
+    { number, text: "import { AsyncScheduler } from '../src/execution/scheduler.ts';" },
+  ] });
+  observe(schedulerTest, 3);
+  const patch = () => h.tool('apply_patch', { phase: 'commit', cancelled: false, operations: [
+    { path: schedulerPath, status: 'completed', kind: 'update' },
+    { path: schedulerPath, status: 'completed', kind: 'update' },
+  ] });
+  patch();
+  await until(() => impacts(h).ready === 1);
+  assert.equal((await h.prediction.plan(h.agent)).impact.tests[0].via, 'read');
+  await h.formal('read', schedulerRead);
+  h.end(1);
+  claim(h, 2, '修改下一处代码');
+  observe('test/git-prefetch.test.mjs', 8);
+  observe(schedulerTest, 3);
+  patch();
+  await until(() => impacts(h).ready === 2);
+  assert.equal(h.calls.length, 2);
+  assert.ok(h.calls.every(call => call.args.file_path === schedulerRead.file_path));
+  assert.equal(impacts(h).active, 1);
+});
+
+test('2.1 a different check or an immediately aborted task suppresses all pending preparation', async t => {
+  const h = harness(t, noClient, true);
+  claim(h, 1, '修改代码');
+  schedulerGrep(h);
+  schedulerChange(h);
+  h.end(1, 'aborted');
+  claim(h, 2, '修复代码');
+  await prepareImpact(h);
+  claim(h, 3, '检查天气');
+  assert.equal(impacts(h).active, 0);
+  assert.equal((await h.formal('read', schedulerRead)).value, 'native');
+  assert.equal(h.calls.length, 1);
+});
+
+test('2.1 revoking the editing tool invalidates evidence before a formal call', async t => {
+  const h = harness(t, noClient, true);
+  await prepareImpact(h);
+  h.disabled = 'edit';
+  assert.equal((await h.formal('read', schedulerRead)).value, 'native');
+  assert.equal(impacts(h).reused, 0);
+});
+
+test('2.1 file preparation disabled leaves no pending or ready test reads', async t => {
+  const h = harness(t, { ...noClient, prefetchEnabled: false }, true);
+  schedulerGrep(h);
+  schedulerChange(h);
+  await setImmediate();
+  assert.equal(impacts(h).changes, 0);
+  assert.equal(impacts(h).active, 0);
+  assert.equal(h.calls.length, 0);
+  assert.equal((await h.formal('read', schedulerRead)).value, 'native');
+});
+
+test('2.2 learned development to verification handoff shapes draft and context, correction revokes it', async t => {
+  const h = harness(t, { proactiveHints: true, harnessContext: true });
+  async function complete(turn, text) {
+    claim(h, turn, text);
+    await until(async () => (await h.prediction.plan(h.agent))?.turn === turn);
+    h.end(turn);
+  }
+  const draft = async (text, revision) => {
+    await resultDraft(h, text, revision);
+    return (await h.fetch('next-intents', null, '&draftRevision=' + revision + '&draftInstance=tab')).draftPreview?.impact;
+  };
+  await complete(1, '开始开发 V1.0');
+  await complete(2, '详细说明回归测试计划，内部代号 XYZ');
+  await complete(3, '开始开发 V1.1');
+  assert.equal(await draft('继续', 1), undefined);
+  await complete(4, '逐步列出验收步骤');
+  await complete(5, '开始开发 V1.2');
+  const p = await h.prediction.plan(h.agent);
+  assert.deepEqual(p.next, { task: 'tests', observations: 2, policy: 'proposal-only', style: 'detailed', reason: 'completed-sequence' });
+  const offer = await draft('继续', 2);
+  assert.match(offer?.text, /^继续.*回归.*逐步/);
+  assert.equal(await draft('继续写文档', 3), undefined);
+  assert.doesNotMatch(JSON.stringify([p, offer]), /XYZ|内部代号/);
+  claim(h, 6, '继续');
+  await until(async () => (await h.prediction.plan(h.agent))?.turn === 6);
+  assert.match((await h.step(6)).messages[0].content[0].text, /"nextTask":"tests"/);
+  h.end(6);
+  claim(h, 7, '不要回归，先写文档');
+  h.end(7);
+  await complete(8, '开始开发 V1.3');
+  assert.equal((await h.prediction.plan(h.agent)).next, undefined);
+  assert.equal(await draft('继续', 4), undefined);
+  assert.equal(h.calls.length, 0);
+});
+
+test('2.2 actual corrections, released owners and cold probes affect the next scheduled read', async t => {
+  const h = harness(t, noClient, true);
+  await prepareImpact(h);
+  for (let i = 1; i <= 3; i++) {
+    const { impact } = await h.prediction.plan(h.agent);
+    assert.ok(await h.prediction.controlImpact(h.agent, { action: 'select', branch: 'edit', revision: impact.revision }));
+    if (i < 3) {
+      schedulerChange(h);
+      await until(() => impacts(h).ready === i + 1);
+    }
+  }
+  const budget = async () => (await h.prediction.plan(h.agent)).budget;
+  assert.equal((await budget()).paths[0].reason, 'unused');
+  schedulerChange(h);
+  schedulerChange(h);
+  await until(async () => (await budget()).skipped === 2);
+  assert.equal(h.calls.length, 3);
+  schedulerChange(h);
+  await until(() => impacts(h).ready === 4);
+  assert.equal(h.calls[3].args.limit, 64);
+  assert.equal((await budget()).paths[0].last, 'probe');
+  assert.ok((await h.formal('read', schedulerRead)).value.lines.length);
+  assert.equal((await budget()).paths[0].hits, 1);
+  assert.equal((await budget()).active, 0);
+});
+
+test('2.2 verified files and task scope feed the same recommendation, and revocation removes the evidence', async t => {
+  const h = harness(t, noClient, true);
+  claim(h, 1, '开始开发 V2.2');
+  await prepareImpact(h);
+  const p = await h.prediction.plan(h.agent);
+  assert.equal(p.project.relatedTests, 1);
+  assert.equal(p.next.reason, 'direct-import');
+  assert.equal(p.context[0].kind, 'tests');
+  assert.ok(p.project.unresolved.includes('verify-change'));
+  assert.ok(p.routes.every(r => r.policy === 'proposal-only'));
+  h.emit('tools/change');
+  const after = await h.prediction.plan(h.agent);
+  assert.equal(after.project.relatedTests, 0);
+  assert.equal(after.context.some(row => row.kind === 'tests'), false);
+  assert.notEqual(after.next?.reason, 'direct-import');
+});
+
+test('2.2 the single-match path learns real reads independently and respects the shared concurrency limit', async t => {
+  const h = harness(t, { ...noClient, maxPrefetch: 1 }, true);
+  let release;
+  h.beforeReturn = () => new Promise(resolve => { release = resolve; });
+  h.tool('glob', uniqueFile);
+  await until(() => release);
+  schedulerGrep(h);
+  schedulerChange(h);
+  const budget = async () => (await h.prediction.plan(h.agent))?.budget;
+  await until(async () => (await budget())?.paths[0].last === 'capacity');
+  assert.equal((await budget()).active, 1);
+  assert.equal(h.calls.length, 1);
+  release();
+  await until(() => h.prediction.stats().prepared === 1);
+  assert.ok((await h.formal()).value.lines);
+  const after = await budget();
+  assert.equal(after.active, 0);
+  assert.equal(after.paths[1].hits, 1);
+  assert.equal(after.paths[0].hits, 0);
+  assert.equal((await h.formal('read', schedulerRead)).value, 'native');
+  assert.equal(typeof (await budget()).paths[1].nativeMs, 'number');
+  assert.doesNotMatch(JSON.stringify(after), /scheduler|demo|fixtures/);
+});

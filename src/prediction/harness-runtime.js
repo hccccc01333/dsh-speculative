@@ -1,0 +1,499 @@
+import path from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { sha256Text } from '../hash.js';
+import { prepareResults, requestedResult } from '../planning/next-results.js';
+import { orchestrate, correction, saveTransition, forecastCompletion } from './task-forecast.js';
+import { createReadBudget } from './read-budget.js';
+import { changedPaths } from '../planning/test-references.js';
+import { createChangeImpact } from '../planning/change-impact.js';
+import { WorkspaceLibrary } from './workflow-library.js';
+import { packageSignal, workspaceLinks } from './workspace-links.js';
+import { contextBrief, forecastPressure, recallQuery, searchPrior } from './harness-context.js';
+import { assemblePlan, catalogOf, localDay, projectSignal, taskFeatures, validName } from './harness-plan.js';
+
+const keyOf = cwd => sha256Text(path.resolve(cwd));
+const source = 'harness-glob';
+function singleFile(value) {
+  if (value?.root !== '.' || value.incomplete !== undefined || value.truncated ||
+      !Array.isArray(value.paths) || value.paths.length !== 1) return;
+  const file = value.paths[0];
+  if (typeof file !== 'string' || file.length > 240 || !/^[\p{L}\p{N}_ ./\\-]+$/u.test(file) ||
+      !/\.(?:[cm]?[jt]sx?|py|go|rs|java|md|txt)$/i.test(file) ||
+      /secret|credential|password|token|private|node_modules/i.test(file) ||
+      file.split(/[/\\]/).some(p => !p || p.startsWith('.') || p !== p.trim())) return;
+  return file;
+}
+
+// The only effect allowed from a proposal is a bounded, guarded file read.
+// All other consumers see detached data, never a dispatch or permission token.
+export function createHarnessPrediction({ config, learning, getAgent, cwdOf, tools, schedule, drop, store, versionOf, validate, getService = () => undefined, audit = () => {} }) {
+  const sessions = new Map(), history = [], manifests = new Map();
+  let closed = false;
+  const validChoices = rows => Array.isArray(rows) && rows.length <= 64 && rows.every(row =>
+    Array.isArray(row) && row.length === 3 && validName(row[0]) && validName(row[1]) &&
+    ['prefer', 'avoid'].includes(row[2]));
+  const library = new WorkspaceLibrary(() => getService('storageDomain'), 'speculative_preferences', validChoices);
+  const choices = new Map();
+  const groups = Array.isArray(config.workspaceGroups) ? config.workspaceGroups.slice(0, 32)
+    .filter(Array.isArray).map(g => new Set(g.slice(0, 16).filter(p => typeof p === 'string' && path.isAbsolute(p)).map(keyOf))) : [];
+  const stats = { routePredictions: 0, routeMatches: 0, turns: 0, plans: 0, forecasts: 0, matches: 0, results: 0, prepared: 0, reused: 0, cancelled: 0, contexts: 0,
+    searches: 0, references: 0, pressureSteps: 0, pruned: 0 };
+  const enabled = () => !closed && config.idlePrepare && !['off', 'shadow'].includes(config.nextIntentMode);
+  const impact = store && createChangeImpact({ config, enabled, learning, getAgent, cwdOf, tools, schedule,
+    store, versionOf, validate, audit,
+    admission: (id, bounds) => {
+      const state = sessions.get(id);
+      if (!current(state)) return;
+      const ticket = state.budget.reserve('change-impact', 0.9, state.pressure?.mode, 'local-read', bounds);
+      if (!ticket) audit({ event: 'change-impact', outcome: 'skipped',
+        reason: state.budget.last('change-impact') });
+      return ticket;
+    } });
+  const current = state => enabled() && state && sessions.get(state.id) === state;
+  function cancel(state) {
+    if (!state?.read) return;
+    if (!state.read.ready) stats.cancelled++;
+    state.read.ticket?.outcome(false);
+    state.read.controller.abort();
+    state.read = undefined;
+    drop(state.id, source);
+  }
+  function clear(id, replacing = false) {
+    if (!replacing) impact?.clear(id);
+    sessions.get(id)?.search?.abort();
+    clearTimeout(sessions.get(id)?.recall?.expiry);
+    cancel(sessions.get(id));
+    sessions.delete(id);
+  }
+  function clearAll() {
+    impact?.clearAll();
+    for (const id of sessions.keys()) clear(id);
+    history.length = 0;
+    manifests.clear();
+    choices.clear();
+  }
+  function discardResults(id) {
+    for (const state of sessions.values()) if (id === undefined || id === state.id) state.batch = undefined;
+  }
+  function loadChoices(state) {
+    if (!config.persistentLearning || !learning() || !state.features.task) return;
+    const previous = choices.get(state.scope);
+    void library.read(state.scope).then(({ saved }) => {
+      if (current(state) && learning() && choices.get(state.scope) === previous && validChoices(saved)) {
+        choices.set(state.scope, saved);
+      }
+    }).catch(() => {});
+  }
+  async function setPreference(agent, command) {
+    if (!config.persistentLearning || !learning()) return 'disabled';
+    const { turn, tool, action, confirm } = command ?? {};
+    if (confirm !== true || !Number.isInteger(turn) || !validName(tool) ||
+        !['prefer', 'avoid', 'forget'].includes(action)) return 'invalid';
+    const start = sessions.get(agent?.id);
+    const task = start?.features.task;
+    try {
+      if (!task || start.turn !== turn || !current(start) || !start.scope || getAgent(start.id) !== agent) return 'stale';
+      const { available, saved } = await library.read(start.scope);
+      if (!available) return 'unavailable';
+      const next = (saved ?? []).filter(([kind, name, choice]) => kind !== task ||
+        (name !== tool && !(action === 'prefer' && choice === 'prefer')));
+      if (action !== 'forget') next.push([task, tool, action]);
+      if (next.length > 64) return 'limit';
+      const valid = () => current(start) && learning() && getAgent(start.id) === agent &&
+        (action === 'forget' || tools.getAll(agent).some(t => t.name === tool));
+      if (!await scoped(agent, state => state === start && valid())) return 'stale';
+      const status = await library.save(start.scope, next, valid, saved);
+      if (status === 'ok' && current(start) && learning()) choices.set(start.scope, next);
+      return status;
+    } catch { return 'unavailable'; }
+  }
+  function revokeHistory() {
+    for (const state of sessions.values()) {
+      state.search?.abort();
+      clearTimeout(state.recall?.expiry);
+      state.search = state.recall = undefined;
+    }
+  }
+  function prepareHistory(state, cwd, text) {
+    if (!config.historySearch || !learning() || state.features.blocked || state.outcome !== 'running') return;
+    const query = recallQuery(text);
+    if (!query) return;
+    try {
+      const agent = getAgent(state.id), header = agent?.session?.header;
+      const service = getService('sessionQuery');
+      if (!service?.searchSessions || service.config?.openAt === 'never' || header?.id !== state.id || header.cwd !== cwd || !path.isAbsolute(cwd)) return;
+      const controller = new AbortController();
+      const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(Math.min(3000, config.prefetchTimeoutMs))]);
+      state.search = controller;
+      stats.searches++;
+      void searchPrior(service, header, query, signal).then(hits => {
+        if (signal.aborted || !current(state) || state.outcome !== 'running' || getAgent(state.id) !== agent ||
+            agent.session.header.cwd !== cwd || !learning() || !getService('sessionQuery')) return;
+        const expiry = setTimeout(() => { state.recall = undefined; }, 300000);
+        expiry.unref?.();
+        state.recall = { hits, expiry, until: Date.now() + 300000 };
+        audit({ event: 'history-search', outcome: 'completed', count: hits.length });
+        stats.references += hits.length;
+      }).catch(() => {
+        if (!controller.signal.aborted) audit({ event: 'history-search', outcome: signal.aborted ? 'timeout' : 'unavailable' });
+      }).finally(() => {
+        if (state.search === controller) state.search = undefined;
+      });
+    } catch { /* Unsupported or inactive DSH services are a normal miss. */ }
+  }
+  function prior(state) {
+    const recall = state.recall;
+    if (!recall || !learning() || Date.now() >= recall.until || !getService('sessionQuery')) return [];
+    return recall.hits;
+  }
+  function observePressure(state, agent, selection) {
+    try {
+      const session = agent.session;
+      if (!session || !state.scope || state.features.blocked) return;
+      const route = JSON.stringify([selection?.provider, selection?.model]);
+      const header = session.requestHeader?.()?.config;
+      const switched = header && selection && (selection.model !== header.model || selection.provider !== header.provider);
+      state.pressure = switched ? undefined :
+        forecastPressure(getService('tokenMeter')?.contextPressure(session), state.pressure, route);
+      const pressure = state.pressure;
+      if (!pressure || pressure.mode === 'normal') return;
+      stats.pressureSteps++;
+      // The DSH pruner creates recoverable replacement events. It does not
+      // call a model. A paid summary remains solely under the host's policy.
+      if (!config.predictivePruning || state.pruneAttempted || session.header?.id !== state.id ||
+          !session.header.cwd || keyOf(session.header.cwd) !== state.scope) return;
+      const pruner = getService('toolResultPruner');
+      if (!pruner?.pruneSession) return;
+      state.pruneAttempted = true;
+      const result = pruner.pruneSession(session);
+      if (Array.isArray(result?.pruned)) {
+        stats.pruned += result.pruned.length;
+        audit({ event: 'context-prune', outcome: pressure.mode, count: result.pruned.length });
+      }
+    } catch { /* Do not retry a partial host mutation in the same turn. */ }
+  }
+  function save(state) {
+    if (!learning() || !state.scope || state.saved || state.outcome !== 'completed') return;
+    state.saved = true;
+    saveTransition(state);
+    if (!state.features.task || !state.success.length) return;
+    const row = { task: state.features.task, tools: state.success.slice(), projects: [...state.projects],
+      ...localDay() };
+    state.samples = [...state.samples, row].slice(-16);
+    if (config.sharedHistory) {
+      history.push({ scope: state.scope, owner: state.owner, row });
+      if (history.length > 128) history.shift();
+    }
+  }
+  function begin(id, turn, text, prepare = true) {
+    const old = sessions.get(id);
+    if (Number.isInteger(turn)) impact?.claim(id, text);
+    clear(id, true);
+    if (!enabled() || !id) return;
+    const followUp = old?.batch && old.outcome === 'completed' && Date.now() < old.batch.expiresAt
+      ? requestedResult(text) : undefined;
+    const resume = learning() && /^(?:继续|恢复上次任务|继续上次任务|resume|continue)[。.!！]?$/i.test(text?.trim());
+    const failed = old?.steps.at(-1)?.ok === false;
+    const interrupted = resume && old?.scope && old.outcome !== 'completed' && (old.success.length || failed)
+      ? { scope: old.scope, tools: old.success.slice(-4), failed } : undefined;
+    const state = { id, turn, budget: old?.budget ?? createReadBudget(config, learning), resume, interrupted, scope: undefined, previous: old?.scope ?? old?.previous, outcome: 'running',
+      modified: !!(resume && old?.modified),
+      previousTask: learning() && old?.outcome === 'completed' && old.scope ? old.features.task ?? (old.resume ? old.previousTask : undefined) : undefined,
+      transitions: learning() ? old?.transitions ?? [] : [],
+      avoid: learning() ? correction(text) ?? old?.avoid : undefined,
+      manifest: old?.manifest, revision: randomUUID(), pressure: old?.pressure, features: taskFeatures(text), steps: [], events: 0, success: [], projects: new Set(old?.projects),
+      owner: old?.owner ?? Symbol(), samples: old?.samples ?? [], catalog: old?.catalog ?? [],
+      preferences: old?.preferences ?? [], followUp: learning() ? followUp : undefined };
+    const preference = state.preferences.length === 2 && state.preferences[0] === state.preferences[1]
+      ? state.preferences[0] : undefined;
+    if (prepare && Number.isInteger(turn) && !state.features.blocked) {
+      state.batch = prepareResults(text, config.maxPrefetch, preference);
+      stats.results += state.batch?.results.size ?? 0;
+    }
+    sessions.set(id, state);
+    if (sessions.size > config.maxDraftSessions) clear(sessions.keys().next().value);
+    stats.turns++;
+    return { bind(cwd) {
+      if (!current(state)) return;
+      const scope = keyOf(cwd);
+      if ((state.previous && state.previous !== scope) || (state.scope && state.scope !== scope)) {
+        clear(id);
+        return false;
+      }
+      state.scope = scope;
+      loadChoices(state);
+      if (prepare && !state.search) prepareHistory(state, cwd, text);
+      save(state);
+      return true;
+    }, matched: !!old?.batch?.results.has(followUp), count: state.batch?.results.size };
+  }
+  function finish(id, turn, reason) {
+    const state = sessions.get(id);
+    if (!state || (state.turn != null && state.turn !== turn) || state.outcome !== 'running') return;
+    impact?.finish(id, reason);
+    state.outcome = reason;
+    state.endedAt = Date.now();
+    // A new inbox claim can arrive in the same tick as turn/end. Carry only
+    // the choice ID. Nothing is consumable until the workspace is rebound.
+    if (reason === 'completed' && state.followUp && learning()) {
+      state.preferences = [state.followUp, ...state.preferences].slice(0, 2);
+    }
+    cancel(state);
+    state.search?.abort();
+    if (reason !== 'completed') {
+      state.batch = undefined;
+      clearTimeout(state.recall?.expiry);
+      state.recall = undefined;
+    }
+    save(state);
+  }
+  function result(id, text, scope) {
+    const state = sessions.get(id);
+    if (!current(state) || !scope || state.scope !== scope || state.outcome !== 'completed') return;
+    const batch = state.batch;
+    if (!batch || Date.now() >= batch.expiresAt) { state.batch = undefined; return; }
+    const key = text ? requestedResult(text) : batch.results.keys().next().value;
+    if (batch.results.has(key)) return { key, automatic: !text, value: batch.results.get(key),
+      turn: state.turn, readyAt: batch.readyAt, expiresAt: batch.expiresAt };
+  }
+  function plan(state, agent, available = tools.getAll?.(agent) ?? []) {
+    if (!current(state) || !state.scope || state.features.blocked ||
+        !['running', 'completed'].includes(state.outcome)) return;
+    const related = scope => groups.some(g => g.has(scope) && g.has(state.scope));
+    const shared = config.sharedHistory && learning();
+    const links = shared ? workspaceLinks(manifests, state.scope, related) : new Map();
+    const others = !shared ? [] : history.filter(h => h.owner !== state.owner &&
+      (h.scope === state.scope || related(h.scope))).map(h => ({ ...h.row, link: links.get(h.scope) }));
+    const preferences = learning() ? choices.get(state.scope) ?? [] : [];
+    const value = assemblePlan(state, available, learning() ? [...state.samples, ...others] : [], Date.now(), preferences);
+    if (learning() && state.resume && !state.events) {
+      const interrupted = state.interrupted?.scope === state.scope ? state.interrupted : undefined;
+      const previous = interrupted ?? state.samples.at(-1) ?? (shared && history.findLast(h => h.scope === state.scope)?.row);
+      const tools = previous?.tools?.slice(-4).filter(name => available.some(d => d?.name === name) &&
+        !preferences.some(([, tool, choice]) => tool === name && choice === 'avoid'));
+      if (tools?.length) {
+        value.recovery = { policy: 'proposal-only', source: interrupted ? 'interrupted' : 'completed', tools };
+        value.stages.unshift('verify-workspace', 'review-previous-steps');
+      }
+    }
+    if (links.size) value.workspace = {
+      dependencies: [...links.values()].filter(role => role === 'dependency').length,
+      dependents: [...links.values()].filter(role => role === 'dependent').length,
+    };
+    if (state.pressure) {
+      const { used, capacity, growth, forecast, mode } = state.pressure;
+      value.pressure = { used, capacity, growth, forecast, mode };
+      if (mode !== 'normal') value.compact = true;
+    }
+    const hits = prior(state);
+    if (hits.length) {
+      value.references = hits.length;
+      value.priorActions = [...new Set(hits.map(h => h.action).filter(Boolean))];
+    }
+    value.budget = state.budget.snapshot(state.pressure?.mode);
+    stats.plans++;
+    return value;
+  }
+  async function scoped(agent, fn, timeout = config.prefetchTimeoutMs) {
+    try {
+      const state = sessions.get(agent?.id);
+      if (!current(state) || getAgent(state.id) !== agent) return;
+      const signal = AbortSignal.timeout(timeout);
+      let stop;
+      const expired = new Promise(resolve => { stop = () => resolve(undefined); });
+      signal.addEventListener('abort', stop, { once: true });
+      let cwd;
+      try { cwd = await Promise.race([cwdOf(agent, signal), expired]); }
+      finally { signal.removeEventListener('abort', stop); }
+      if (!cwd || signal.aborted || !current(state) || getAgent(state.id) !== agent) return;
+      const scope = keyOf(cwd);
+      if (state.scope !== scope) { if (state.scope) clear(state.id); return; }
+      return fn(state);
+    } catch { /* A missing host service is a normal miss. */ }
+  }
+  async function verifiedPlan(agent, timeout) {
+    const state = sessions.get(agent?.id);
+    if (!state) return;
+    const [bound, evidence] = await Promise.all([
+      scoped(agent, s => s === state, timeout),
+      impact?.view(agent, timeout).catch(() => undefined),
+    ]);
+    if (!bound || !current(state)) return;
+    try {
+      if (getAgent(state.id) !== agent) return;
+      const available = tools.getAll?.(agent) ?? [];
+      const value = plan(state, agent, available);
+      if (!value) return;
+      if (evidence) value.impact = evidence;
+      return orchestrate(value, state, learning(), available);
+    } catch { return; }
+  }
+  async function completion(agent, text) {
+    if (!/^(?:继续|继续，|接下来|Continue|Next)$/i.test(text)) return impact?.completion(agent, text);
+    const state = sessions.get(agent?.id);
+    if (!current(state) || state.outcome !== 'completed' || !learning()) return;
+    const plan = await verifiedPlan(agent, 80);
+    const full = forecastCompletion(plan, text);
+    const expiresAt = Math.min(state.endedAt + 300000, ...(plan?.impact?.tests.map(test => test.expiresAt) ?? []));
+    if (!full || !current(state) || !learning() || Date.now() >= expiresAt) return;
+    return { text: full, revision: state.revision + (plan.impact?.revision ?? ''), expiresAt };
+  }
+  const api = Object.freeze({
+    version: 1,
+    setPreference,
+    plan: agent => verifiedPlan(agent),
+    controlImpact: async (agent, command) => {
+      try { return !!await impact?.control(agent, command); } catch { return false; }
+    },
+    recall: agent => scoped(agent, state => prior(state).map(hit => ({ ...hit }))),
+    lookup: (agent, text) => scoped(agent, state => typeof text === 'string' && text.trim()
+      ? result(state.id, text, state.scope) : undefined),
+    stats: () => ({ ...stats, sessions: sessions.size, impact: impact?.stats() }),
+  });
+
+  async function prepareRead(state, agent, file, bind) {
+    const job = { controller: new AbortController(), file };
+    state.read = job;
+    const signal = AbortSignal.any([job.controller.signal, AbortSignal.timeout(config.prefetchTimeoutMs)]);
+    try {
+      const workspace = path.resolve(await cwdOf(agent, signal));
+      if (signal.aborted || !current(state) || getAgent(state.id) !== agent || state.read !== job) return;
+      if (bind) bind(workspace);
+      if (current(state) && !state.scope && (!state.previous || state.previous === keyOf(workspace))) {
+        state.scope = keyOf(workspace);
+      }
+      if (!current(state) || state.scope !== keyOf(workspace)) return;
+      job.absolute = path.resolve(workspace, file);
+      job.ticket = state.budget.reserve(source, 0.85, state.pressure?.mode);
+      if (!job.ticket) return;
+      const ref = await schedule({ sessionId: state.id, revision: state.turn ?? 0, taskId: source, workspace, signal },
+        [{ id: 'file.read', capability: 'file.read', arguments: { path: file, offset: 1, limit: job.ticket.decision.lines }, confidence: 0.85, source }]);
+      if (ref && !signal.aborted && current(state) && state.read === job) {
+        job.ready = true;
+        stats.prepared++;
+      }
+    } catch { /* Never turn speculation into a foreground failure. */ }
+    finally {
+      job.ticket?.done();
+      if (!job.ready) {
+        job.ticket?.outcome(false);
+        if (state.read === job) state.read = undefined;
+      }
+    }
+  }
+
+  function observe(exec, response) {
+    const agent = exec?.agent, id = agent?.id;
+    if (!enabled() || !id || exec.host !== undefined || exec.toolStep == null || exec.signal?.aborted ||
+        !validName(exec.name) || getAgent(id) !== agent) return;
+    let state = sessions.get(id), bind;
+    const mutation = ['edit', 'write', 'str_replace_editor', 'apply_patch'].includes(exec.name);
+    if ((!state || (state.turn == null && state.outcome !== 'running')) && (exec.name === 'glob' || mutation)) {
+      bind = begin(id, undefined, '', false)?.bind;
+      state = sessions.get(id);
+      if (state) state.features = { topics: [], terms: [] };
+    }
+    if (state?.turn != null && (state.features.blocked || state.outcome !== 'running')) return;
+    impact?.observe(exec, response);
+    if (!state || state.outcome !== 'running') return;
+    if (mutation && bind) {
+      const signal = AbortSignal.timeout(config.prefetchTimeoutMs);
+      void Promise.resolve(cwdOf(agent, signal)).then(cwd => { if (!signal.aborted) bind(cwd); }).catch(() => {});
+    }
+    const name = exec.name, ok = response?.isError === false;
+    if (state.forecast) {
+      if (ok && state.forecast.includes(name)) stats.matches++;
+      if (ok && state.route === name) stats.routeMatches++;
+      state.route = undefined;
+      state.forecast = undefined;
+    }
+    if (state.interrupted) state.interrupted = undefined;
+    const last = state.steps.at(-1);
+    state.events++;
+    if (last?.name === name && last.ok === ok) last.count++;
+    else state.steps = [...state.steps, { name, ok, count: 1 }].slice(-6);
+    if (ok && state.success.length < 16 && state.success.at(-1) !== name) state.success.push(name);
+    if (ok && state.scope && name === 'read') {
+      const signal = packageSignal(response.value, state.scope);
+      if (signal !== undefined) state.manifest = signal;
+      if (signal === null) manifests.delete(state.scope);
+      if (signal && config.sharedHistory && learning() && groups.some(g => g.has(state.scope))) {
+        manifests.set(state.scope, signal);
+      }
+    }
+    if (ok && mutation && changedPaths(name, exec.arguments, response.value)?.some(file => typeof file === 'string' && file)) {
+      state.modified = true;
+    }
+    if (ok && /write|edit|patch|replace|bash|pwsh|terminal/i.test(name)) {
+      state.manifest = undefined;
+      if (state.scope) manifests.delete(state.scope);
+    }
+    if (name === 'read' && ok) {
+      const project = projectSignal(response.value?.path);
+      if (project) state.projects.add(project);
+    }
+    if (name !== 'glob') return;
+    if (ok && Array.isArray(response.value?.paths)) {
+      for (const found of response.value.paths.slice(0, 32)) {
+        const project = projectSignal(found);
+        if (project) state.projects.add(project);
+      }
+    }
+    const file = ok && config.prefetchEnabled && singleFile(response.value);
+    if (file && state.read?.file === file) return;
+    cancel(state);
+    if (file) {
+      void prepareRead(state, agent, file, bind);
+    }
+  }
+  async function preStep({ agent, turn, step, signal, modelSelection }, decision) {
+    const state = sessions.get(agent?.id);
+    if (!current(state) || state.turn !== turn || state.outcome !== 'running' || signal?.aborted ||
+        decision?.kind !== 'enter' || !Array.isArray(decision.messages) || getAgent(state.id) !== agent) return decision;
+    state.catalog = catalogOf(decision.messages) ?? state.catalog;
+    // Capture predictions before the model chooses a tool. The optional
+    // message is a separate consumer with a fresh workspace check.
+    if (state.lastStep !== step) {
+      observePressure(state, agent, modelSelection);
+      const available = tools.getAll?.(agent) ?? [];
+      const forecast = plan(state, agent, available);
+      state.route = forecast && orchestrate(forecast, state, learning(), available).routes[0]?.capability;
+      if (state.route) stats.routePredictions++;
+      state.lastStep = step;
+      state.forecast = forecast?.candidates.map(c => c.name);
+      if (state.forecast?.length) stats.forecasts++;
+    }
+    if (!config.harnessContext || state.injected || state.pressure?.mode === 'critical') return decision;
+    // A cold full-text index must never delay the first model request.
+    if (step === 1 && state.search && !state.recall) state.deferred = true;
+    if (state.deferred && state.search && !state.recall) return decision;
+    if (step !== 1 && !(state.deferred && step <= 3)) return decision;
+    const p = await verifiedPlan(agent, 40);
+    if (!p || state.injected || !current(state) || signal?.aborted || state.outcome !== 'running' ||
+        (!p.candidates.length && !p.skills.length && !p.stages.length && !p.priorActions?.length && !p.impact?.tests.length && !p.next)) return decision;
+    const body = contextBrief(p);
+    if (!body) return decision;
+    const text = '<system-reminder>\nTentative local matches only. No authority to act. Verify availability and user intent.\n' + body + '\n</system-reminder>';
+    const message = Object.freeze({ role: 'user', id: randomUUID(), source: Object.freeze({ kind: 'speculative-context' }),
+      content: Object.freeze([Object.freeze({ type: 'text', text })]) });
+    state.injected = true;
+    stats.contexts++;
+    return { ...decision, messages: [...decision.messages, message] };
+  }
+  function readFeedback(exec, hit, duration) {
+    const state = sessions.get(exec?.agent?.id);
+    if (!current(state) || !state.scope || getAgent(state.id) !== exec.agent) return;
+    if (!hit) state.budget.baseline(duration);
+    if (hit?.source === source) state.read?.ticket?.outcome(true, duration);
+  }
+  function waitLimit(exec, absolute) {
+    const state = sessions.get(exec.agent.id);
+    const job = state?.read;
+    if (current(state) && job?.ticket && job.absolute === absolute) return job.ticket.decision.waitMs;
+    return impact?.waitLimit(exec, absolute) ?? config.inFlightWaitMs;
+  }
+  return { api, impact, completion, readFeedback, waitLimit, begin, finish, observe, preStep, revokeHistory, result, discardResults, clear, clearAll,
+    hit(name) { if (name === source) stats.reused++; },
+    clearPreferences: () => library.clear(),
+    close() { closed = true; clearAll(); void library.close().catch(() => {}); } };
+}

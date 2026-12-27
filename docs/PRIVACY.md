@@ -1,6 +1,14 @@
 # Privacy
 
-DSH Speculative is a local read-only plugin. It does not have its own network service, telemetry endpoint, ads, or bundled model provider.
+DSH Speculative prepares local read-only tool results. Optional history and context features use DSH services. It does not have its own network service, telemetry endpoint, ads, or bundled model provider.
+
+## Harness prediction in the development version
+
+- Adaptive prediction keeps the last 16 completed task transitions as category and style labels in the session. A correction can suppress a category until the user returns to it. The read budget uses up to eight local timing samples per source and up to eight native read times. No new persistent store is created. Project summaries use recognized script names and counts of workspace dependencies. Script bodies stay out of recommendations.
+- A successful foreground search or read may reveal a local test import. A subsequent edit can cause a bounded read of the test file. The service keeps up to 128 references per tracked session, valid for five minutes. The current agent's trusted DSH plugins can request verified relative paths and line numbers. The optional draft completion and model context receive only a count for this feature. No tests are launched.
+- With local learning on, a session can retain up to 16 successful tool sequences and a ranking of up to 32 relevant test paths in memory. `sharedHistory` allows a bounded set of tool names, dates, task categories and project signals across sessions. Workspace groups are explicit. File contents and prepared reads are never shared across agents.
+- `historySearch` separately permits scoped DSH history searches. Matching excerpts can be returned to trusted plugins. `harnessContext` can add a small message to the user's normal model request. That message can incur input costs and be retained by DSH or the user's configured provider. It excludes excerpts and file contents.
+- `predictivePruning` allows the host to replace long tool results in session context when supported. `persistentLearning` allows confirmed tool preferences in the local `speculative_preferences` domain. These options and cross-session features are off by default. See [Harness settings and limits](HARNESS_PREDICTION.md).
 
 ## What is processed locally
 

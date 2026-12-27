@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>下一步，如何出现？ · DSH Speculative 界面走查</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#191f2b;--blue:#2757bf;--sub:#586273;--line:#dce0e6}
+body{margin:0;background:#f6f7fa;color:var(--ink);font:15px/1.8 system-ui,"Microsoft YaHei",sans-serif}
+header,footer,main{width:min(94%,1470px);margin:auto}
+header,footer,.bar,nav,button{display:flex;align-items:center}
+header,footer,.bar{justify-content:space-between}
+header{height:74px;border-bottom:1px solid var(--line);font-size:16px}
+header strong{display:flex;align-items:center;gap:10px;letter-spacing:-.4px}
+header svg{color:var(--blue)}
+code,.tag,button span{font:12px/1.4 ui-monospace,Consolas,monospace;letter-spacing:.08em}
+code,.tag,button[aria-pressed=true] span{color:var(--blue)}
+main{display:grid;grid-template-columns:minmax(280px,26%) 1fr;gap:4%;padding:34px 0}
+h1{font-size:clamp(26px,2.3vw,38px);letter-spacing:-.045em;line-height:1.45;margin:8px 0 12px}
+p{color:var(--sub);margin:6px 0 22px;text-wrap:pretty}
+nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:3px}
+button{gap:7px;padding:5px 7px;color:inherit;cursor:pointer;background:none;border:0;border-radius:8px;text-align:left;font:inherit}
+button span{color:var(--sub)}
+button:hover{background:#e9edf3}
+button[aria-pressed=true]{background:#e4ebfc;color:var(--blue);font-weight:600}
+nav button{font-size:14px}
+:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.note{border-top:1px solid var(--line);margin-top:24px;padding-top:19px}
+h2{font-size:19px;line-height:1.5;margin:0 0 8px}
+figure{margin:0;min-width:0}
+.bar{margin-bottom:12px;font-size:13px;color:var(--sub)}
+a{color:var(--blue);text-underline-offset:4px}
+.stage{display:flex;justify-content:center;align-items:center;background:#e9edf4;border-radius:14px;height:clamp(520px,calc(100vh - 240px),880px);overflow:hidden;border:1px solid #dee3eb}
+img{display:block;max-width:100%;max-height:100%;object-fit:contain;box-shadow:0 0 0 1px #172c4f0a,0 6px 32px #1527480b}
+footer{padding:16px 0;border-top:1px solid var(--line);font-size:13px;color:var(--sub);gap:12px;flex-wrap:wrap}
+@media(max-width:1040px){
+header{height:56px}header code{font-size:10px}
+main{display:flex;flex-direction:column;padding:16px 0;gap:12px}
+nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:3px}
+button{font-size:14px;gap:8px;padding:7px}
+.note{padding-top:12px;margin-top:14px}p{font-size:14px;margin-bottom:10px}
+.stage{height:auto;min-height:150px}img{max-height:78vh}
+}
+</style>
+<header><strong><svg aria-hidden="true" width="24" height="26" viewBox="0 0 24 26" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="5" cy="4" r="2.8"/><path d="M5 7v9q0 6 6 6h5M5 7q0 4 6 4h5"/><circle cx="19" cy="11" r="3" fill="currentColor"/><circle cx="19" cy="22" r="3"/></svg>DSH Speculative</strong><code>V2.0 / UI REVIEW</code></header>
+<main>
+<section>
+<div class="tag">交互走查　/　预测式工作区</div>
+<h1>下一步，如何出现？</h1>
+<p>两套建议各有可取之处。选中想保留的部分，在原地合成一份可以继续改的草稿。</p>
+<nav aria-label="切换实机画面"></nav>
+<div class="note" aria-live="polite" aria-atomic="true"><h2></h2><p></p></div>
+</section>
+<figure>
+<div class="bar"><span id="caption"></span><a target="_blank" rel="noopener" id="full">查看原图 ↗</a></div>
+<div class="stage"><img alt=""></div>
+</figure>
+</main>
+<footer><span>隔离环境实机截图 · DSH Web 0.3.0-rc.5 · 本地脚本回答 · 已手动开启建议</span><span>可用 ← → 切换画面</span></footer>
+<script>
+const scenes=[
+ ['ready-work','工作区入口','先读回答，再决定是否展开','识别到两套可比较的方案时，工作区已在本地准备好。入口展示原文标题，点「展开」才会看到操作区。','工作区 · 方案对照准备就绪'],
+ ['workspace-final','并排调整','从两套方案中挑选内容','在精简配置与示例引导之间挑选。这里改写了 A 的第一条，取消两条不需要的内容。两个相同的指标合并为一条。','工作区 · 两个方案，三条不同内容'],
+ ['merged-final','合并改写','只带走想保留的部分','合并预览先列出勾选的条目。图中已经手动改写为一段话。可以返回对照或填入 DSH 草稿，只有你能发送。','工作区 · 手工改写后的合并稿'],
+ ['work-small','窄屏对照','单栏保留方案分组','在 360 px 深色模式下，A 和 B 上下排列。勾选和改写保持有效，合并按钮为宿主的滚动控件留出空间。','工作区 · 深色窄屏'],
+ ['table-work','编辑表格','接着修改任务表','直接编辑表头、负责人和时间，也能增加行。复制或填入草稿时保留 Markdown 表格结构。','工作区 · 表格'],
+ ['edit-work','修改文字','先在原文副本上编辑','试用邀请可以在对话内重写，原始回答不动。完成后再把定稿交给输入框。','工作区 · 文字编辑器'],
+ ['calc-work','调整算式','把乘数从 6 改到 8','从请求中取出算式，用本地四则运算重新计算。输入框和上方的原回答均不改变。','工作区 · 四则计算器'],
+ ['flow-start','流程图','沿着流程逐步调整','根据箭头分隔的原文生成顺序图。修改节点文字、上移下移或添加步骤，检查完成后把新顺序填入草稿。','工作区 · 线性流程图'],
+ ['in-chat','回答内勾选','把回答变成清单','刚读完访谈分析，两条改进就已列在回答下方。选中两项可以继续排序，也能直接复制成 Markdown 清单。','当前版 · DSH 对话正文下方'],
+ ['single','只选一项','查证这一项就够了','取消勾选首次配置，只留下导出入口。对这段访谈，下一步随即从排序切换为查原话。点「填入草稿」后还能修改。','当前版 · 所选内容影响建议'],
+ ['inline-dark','单栏对话','不用打开侧栏','在 420 px 的窄屏上，清单跟着回答排列。大按钮便于触碰，原生发送键保持独立。','当前版 · 深色主题'],
+ ['chart','比较数据','直接拿数据试一试','在请求中给出春、夏、秋三季的销量。回答后出现可编辑的条形图，秋季以 42 件居首。','当前版 · 试算前'],
+ ['adjusted','修改数值','如果夏季卖了 57 件？','修改右侧数值，最高项变成夏季。图表根据新范围重新缩放。原回答保持不变，点「还原参数」即可复原。','当前版 · 试算后'],
+ ['result','侧栏初稿','先看一条可做的事','把三种可能放到不同层级。输入区只给一条建议，右栏再列出查证原话和设计下一轮访谈。文件核验只说明材料可用。','上轮方案 · 输入区与未来画布'],
+ ['before','对照旧版','先前的选择负担','同一段回答下，旧版把加粗标题误当成概念。右栏列了十五个分支操作，其中两个方向都在建议做摘要。','旧版 · 相同请求和回答'],
+ ['suffix','继续输入','只补上蓝色部分','我已输入「按用户影响」。灰色文字帮我确认衔接，点击后只追加「和改动成本排出优先级」。我仍可编辑或撤销。','补全 · 输入框上方的预览'],
+ ['changed','改选方向','我的选择排在前面','打开查证原话旁的更多操作，点「优先」。画布和输入区都改为查原话。已有的草稿不会被覆盖。','上轮方案 · 改变优先方向'],
+ ['dark','窄屏画布','单栏仍能看清层次','深色主题下保留主按钮和分支线。点「稍后」可把想法放进本会话的收件箱，暂时不需要的操作收在更多菜单。','窄屏 · 420 px 深色主题'],
+ ['preferences','设置隐私','决定何时得到帮助','主动建议默认关闭。可独立调整会话学习和准备模式。额外预测调用次数直接可见，细分统计按需展开。','设置 · 输入、隐私与准备模式']
+];
+const get=s=>document.querySelector(s);
+let active=0;
+function display(i){
+ active=(i+scenes.length)%scenes.length;
+ const [file,label,title,note,caption]=scenes[active];
+ get('img').src=get('#full').href=file+'.jpg';
+ get('img').alt=caption+'。'+note;
+ get('h2').textContent=title;
+ get('.note p').textContent=note;
+ get('#caption').textContent=caption;
+ buttons.forEach((b,j)=>b.setAttribute('aria-pressed',j===active));
+}
+const buttons=scenes.map((scene,i)=>{
+ const b=document.createElement('button'),num=document.createElement('span');
+ num.textContent=String(i+1).padStart(2,'0');
+ b.append(num,scene[1]);b.onclick=()=>display(i);
+ get('nav').append(b);return b;
+});
+document.addEventListener('keydown',e=>{
+ if(e.altKey||e.ctrlKey||e.metaKey||!['ArrowLeft','ArrowRight'].includes(e.key))return;
+ e.preventDefault();display(active+(e.key==='ArrowLeft'?-1:1));buttons[active].focus();
+});
+display(0);
+</script>
+</html>
