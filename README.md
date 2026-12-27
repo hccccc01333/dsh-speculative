@@ -99,6 +99,12 @@ dsh plugin --profile my-profile remove '@local/dsh-speculative'
 
 Uninstalling does not automatically delete optional `.state` data files; remove them manually if desired. See [FAQ](docs/FAQ.md) for troubleshooting.
 
+## 3.0.0 · Inline predictions (in development)
+
+In DSH Web, type “Summarize the” and pause. Press **→** when the phrase shortcut appears, **Tab** to accept the remaining text, or **Esc** to dismiss. Accepting edits the draft. You control sending.
+
+Basic local completion is on by default. Enable **Context and next-step suggestions** in plugin settings for follow-ups, file previews and task plans. Private mode disables draft prediction. The installation commands above still target the published version.
+
 ## 2.5.0 · Predictive task handoff
 
 After DSH changes a file, open Future Canvas to inspect the proposed review. Enable proactive hints to see a plan under the answer as well. Insert the draft, then send it unchanged to carry the plan forward and track matching tool results in the canvas. Editing it starts a fresh task. [Scope and privacy](docs/PRIVACY.md)
@@ -127,9 +133,9 @@ With proactive hints enabled, typing “Review” can offer a completion with th
 
 The [Harness prediction service](docs/HARNESS_PREDICTION.md) also runs in headless sessions. It ranks currently available tools and skills using task, project and calendar signals. A single eligible search result can trigger a bounded read ahead of the formal request. Shared history and additional model context are opt-in.
 
-Enable **Completions and next-step hints** in the plugin settings and save. Use the checklist below a completed answer to copy selected points or prepare a follow-up draft. Try “Compare sales: Spring 24, Summer 36, Autumn 42” to edit the chart in the conversation. Changes stay local and temporary.
+Enable **Context and next-step suggestions** in the plugin settings and save. Use the checklist below a completed answer to copy selected points or prepare a follow-up draft. Try “Compare sales: Spring 24, Summer 36, Autumn 42” to edit the chart in the conversation. Changes stay local and temporary.
 
-Future Canvas highlights one next step. Choose **Use in draft** to edit it, or **Later** to keep it in the session inbox. Choose **••• → First** on another direction to change the suggestion. With hints enabled, the answer follows your choice. The composer provides a fallback if the host lacks a turn tail. Click a completion to insert only the missing text. You decide when to send.
+Future Canvas highlights one next step. Choose **Use in draft** to edit it, or **Later** to keep it in the session inbox. Choose **••• → First** on another direction to change the suggestion. With hints enabled, the answer follows your choice. The composer provides a fallback if the host lacks a turn tail. Accept a completion to insert only the missing text. You decide when to send.
 
 With hints enabled in balanced mode, try “Analyze sales: East 40 units, West 60 units”. On the confirmed request the plugin prepares possible follow-up results locally. Once the answer finishes, type “Difference?” to see the prepared range before sending. This feature accepts a limited set of structured quantities and task lists.
 
@@ -149,7 +155,7 @@ Review a repeated workflow or type “draft workflow” under **Adjust direction
 
 ## 1.6.0 · Cognitive Augmentation
 
-Enable **Completions and next-step hints** to see one suggestion with a reason. For example, send “Use first-person narration in this story”, then type “Continue this story”. Edit, use or dismiss the reminder. Only you send the draft. Hints are off by default.
+Enable **Context and next-step suggestions** to see one suggestion with a reason. For example, send “Use first-person narration in this story”, then type “Continue this story”. Edit, use or dismiss the reminder. Only you send the draft. Hints are off by default.
 
 Open **Future Canvas** after asking about a mortgage, comparing values such as “Compare: A 12, B 18” or exploring constant speed. Expand the calculator, chart or experiment to adjust its inputs locally. These tools work with hints off and require no extra model calls.
 
@@ -161,11 +167,11 @@ Open a new tab in the DSH right sidebar and choose **Future Canvas**. Send a goa
 
 ## 1.4.0 · Predictive Conversation
 
-With **Completions and next-step hints** enabled, a short goal and a possible tool action may appear while DSH is waiting. They disappear when the response starts. A completed reply can offer one editable follow-up. Expand **Explore** for another angle, or select a short phrase and use **Explain with an example** alongside the native Quote action. No extra model calls are made. These hints are off by default.
+With **Context and next-step suggestions** enabled, a short goal and a possible tool action may appear while DSH is waiting. They disappear when the response starts. A completed reply can offer one editable follow-up. Expand **Explore** for another angle, or select a short phrase and use **Explain with an example** alongside the native Quote action. No extra model calls are made. These hints are off by default.
 
 ## 1.3.0 · Predictive Input
 
-In **Plugins → Speculative**, enable **Completions and next-step hints** and save. An empty composer may show one unsent next question. While typing, you can accept a short suffix, refine the request or review a clarification. Every insertion is editable and undoable. You send the message yourself.
+In **Plugins → Speculative**, enable **Context and next-step suggestions** and save. An empty composer may show one unsent next question. While typing, you can accept a short suffix, refine the request or review a clarification. Every insertion is editable and undoable. You send the message yourself.
 
 Try typing “Explain with a concrete” to see a continuation. Complex requests can show goals and constraints. Attachment reminders only suggest filenames already mentioned in the draft.
 
@@ -189,7 +195,7 @@ Try typing “Explain with a concrete” to see a continuation. Complex requests
 | **Intent → evidence planning** | Idle work shares one bounded read per named file. Code, documents, papers and tables use 128, 96, 192 and 1 leading lines respectively. Conversation alone needs no tool call. Estimated benefit guides scheduling and is excluded from measured savings. |
 | **Evidence pool & metadata** | Stores bounded references only. Real stored reads derive document heading index, paper section index, code symbol index, or CSV/TSV field schema; raw file text is not copied into the pool. |
 | **Idle preparation** | After 1.5s stable idle, predicts and prepares bounded low-cost tasks (budget follows the active mode); cancels immediately on typing, submission, tool/model or session activity. |
-| **Input assistance** | Off by default. One native placeholder or adjacent hint at a time, with session and draft checks before showing progress. |
+| **Input assistance** | Local inline completion by default. Conversation-aware suggestions are opt-in. Preparation status is bound to the session and draft. |
 | **Feedback lifecycle** | `displayed/clicked/inserted/edited/submitted/dismissed/abandoned/failed` are tracked separately. Click/insert are telemetry only; actual submit earns full weight, edited+submit partial, dismiss negative, failed/abandoned zero; a terminal outcome settles once. |
 | **Attribution & learning** | Formal call id snapshots candidates; only a successful call actually served by verified evidence earns reward. Native/tool-failure/wrong/expired never rewarded. Accepted suggestion feedback updates local preference counts. |
 | **Dashboard** | Input preferences, privacy and learning controls, usage summary and expandable diagnostics. |
@@ -216,7 +222,7 @@ All optional. Full list and defaults live in `readConfig` in [`index.js`](index.
 | `enabled` | `true` | Master switch |
 | `regionReuse` | `verified` | `off` native only · `shadow` audit only · `verified` serve validated ranges |
 | `idlePrepare` / `nextIntentMode` | `true` / `local` | Local idle preparation; `off` disables, `shadow` counts only, `model` falls back local without budget |
-| `proactiveHints` | `false` | Completions and next-step hints |
+| `proactiveHints` | `false` | Context and next-step suggestions |
 | `dialogueMode` | `local` | Local preview, `private`, or explicitly authorized `collaborate` / `guide` |
 | `historySearch` / `sharedHistory` | `false` / `false` | Search explicitly referenced topics in the same workspace / share recent tool patterns |
 | `harnessContext` / `predictivePruning` | `false` / `false` | Add bounded context / request host pruning of long tool outputs under pressure |
@@ -252,7 +258,7 @@ Read the full [Privacy Notice](docs/PRIVACY.md).
 - In 1.2.1 the first dependency chain covers explicit requests to inspect tests for a single named JS/TS source file. It searches `test/<stem>.test.*` and reads at most one match. Other layouts and general cross-file dependency graphs remain unsupported.
 - Range tiers use fixed size/hint thresholds today; they are not yet adapted from historical hit rate or resource pressure.
 - Multi-segment reuse only joins verified cached pieces. A missing gap falls back to native, whose result is then cached; there is no separate background gap-fetch before fallback.
-- Completions use an adjacent action. Native inline decoration and Tab arbitration remain unverified in DSH.
+- Version 2.5 used an adjacent action. Version 3.0 uses a separate presentation layer and editor-scoped keys on supported Web composers.
 - Personalization is session-local by default. Saved workflows and long-term workspace memory require separate confirmation.
 - Dashboard overview counters are cumulative/session-scoped, not reset by calendar day.
 - Canvas commands and replay use local text matching. Scenario previews cover a limited set of assumptions. If you disable the plugin with a canvas tab open, DSH may keep the tab and show an unavailable-view notice.

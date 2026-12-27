@@ -1849,15 +1849,20 @@ export function apply(ctx, rawConfig) {
               const definition = ctx.tools?.get?.('read', agent);
               const expected = new Set(draft.candidates.filter(c => c.capability === 'file.read')
                 .map(c => path.resolve(workspace, c.arguments.path)));
-              let verified = 0;
+              const verified = [];
               for (const [file, { resultRef, cwd }] of refs) {
                 if (cwd !== workspace) continue;
                 if (await service.validateReference({ agent, definition, signal: request.signal }, resultRef, file)) {
-                  verified++;
+                  verified.push(path.basename(file));
                   expected.delete(file);
                 }
               }
-              if (verified && !expected.size) state = 'ready';
+              if (verified.length && !expected.size) {
+                state = 'ready';
+                if (matchesDraft() && url.searchParams.has('draftRevision') && guidanceEnabled()) {
+                  draftPreview.files = verified.slice(0, 3);
+                }
+              }
             }
             Object.assign(draftPreview, { instanceId: draft?.instanceId, revision: draft?.revision, state, pending: !!prefetcher?.pendingFor(draft) });
             const revisionParam = url.searchParams.get('revision');

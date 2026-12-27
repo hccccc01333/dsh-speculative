@@ -281,12 +281,26 @@ test('input progress is scoped to the current draft and cleared when its read go
   gate.resolve();
   await until(async () => !(await h.fetch('stats')).prefetch.active);
   assert.equal((await query()).draftPreview.state, 'ready');
+  assert.equal((await query()).draftPreview.files, undefined);
   h.identity = 'file-b';
   assert.equal((await query()).draftPreview.state, 'idle');
   await h.fetch('draft', { ...draft, text: '另一个问题', revision: 8 });
   assert.equal((await query()).draftPreview, undefined);
   assert.equal((await query(8)).draftPreview.state, 'idle');
   assert.equal(JSON.stringify(await h.fetch('stats')).includes('另一个问题'), false);
+});
+
+test('3.0 exposes validated filenames only to the matching draft while proactive suggestions are enabled', async t => {
+  const h = harness(t, { proactiveHints: true });
+  const query = () => h.fetch('next-intents', null, '&draftRevision=8&draftInstance=owner');
+  await h.fetch('draft', { sessionId: 's:1', instanceId: 'owner', phase: 'plain', revision: 8, text: '请读取 test/fixtures/demo.txt' });
+  await until(() => h.calls.length);
+  await until(async () => !(await h.fetch('stats')).prefetch.active);
+  assert.deepEqual((await query()).draftPreview.files, ['demo.txt']);
+  assert.equal((await h.fetch('next-intents')).draftPreview?.files, undefined);
+  assert.equal((await h.fetch('next-intents', null, '&draftRevision=8&draftInstance=another')).draftPreview, undefined);
+  h.identity = 'stale';
+  assert.equal((await query()).draftPreview.files, undefined);
 });
 
 test('sending, rejected messages and synthetic messages cannot confirm a draft or award a preference', async t => {

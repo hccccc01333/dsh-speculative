@@ -747,7 +747,7 @@ window.__ModuleLoader__.load({
       @container(max-width:405px){.dsh-dialogue .pieces{grid-template-columns:1fr}.dsh-dialogue .strand .primary{margin:0}}
     `;
 
-    function DialoguePreview({ view, rows, draft, apply, dismiss, streaming, selection }) {
+    function DialoguePreview({ view, rows, draft, apply, dismiss, streaming, selection, motion }) {
       const [chosen, choose] = React.useState(selection.kind);
       const [opened, open] = React.useState(selection.open);
       const expanded = !!draft || !!chosen;
@@ -794,6 +794,7 @@ window.__ModuleLoader__.load({
         setFailed(!ok); setBusy(false);
       };
       return h('section', { className: 'dsh-future dsh-dialogue', 'data-kind': 'dialogue', 'aria-label': tr('对话推演', 'Dialogue preview') },
+        motion?.(phrase, apply, dismiss, label(branch.kind)),
         h('style', null, dialogueCSS),
         h('div', { className: 'strand' }, cue('branch', 18),
           h('strong', null, view.conflict ? tr('可能要换个方向', 'Possible change of direction')
@@ -2021,8 +2022,321 @@ window.__ModuleLoader__.load({
             h('div', { className: 'item' }, tr('实际发送 → ', 'Sent → '), r.actual)))));
     }
 
+    // DSH rc.5 exposes a revision-checked insertion action, but no ghost slot.
+    // Scope the adapter to the dock's own composer. Never edit Lexical's DOM.
+    const editorSelector = '[data-composer-card] [data-input-scroll] [data-composer-input]';
+    function MotionDock(props) {
+      const anchor = React.useRef(null);
+      const [surface, setSurface] = React.useState(null);
+      React.useLayoutEffect(() => {
+        const seat = anchor.current?.closest('[data-composer-seat]');
+        if (!seat) return;
+        let editor, clean, frame;
+        const connect = () => {
+          const roots = seat.querySelectorAll(editorSelector);
+          const node = roots.length === 1 ? roots[0] : null;
+          if (node === editor) return;
+          clean?.();
+          editor = node;
+          if (!node) { setSurface(null); return; }
+          const doc = node.ownerDocument;
+          let active = true;
+          const sync = () => {
+            if (!active) return;
+            const focused = doc.activeElement === node;
+            const selection = doc.getSelection();
+            const collapsed = focused && selection?.isCollapsed && node.contains(selection.anchorNode);
+            const offset = collapsed ? selection.anchorOffset : -1;
+            const target = collapsed ? selection.anchorNode : null;
+            setSurface(old => old?.node === node && old.focused === focused && old.offset === offset &&
+              old.target === target ? old : { node, focused, offset, target });
+          };
+          const schedule = () => {
+            cancelAnimationFrame(frame);
+            frame = requestAnimationFrame(sync);
+          };
+          node.addEventListener('focus', sync);
+          node.addEventListener('blur', sync);
+          doc.addEventListener('selectionchange', schedule);
+          sync();
+          clean = () => {
+            active = false;
+            cancelAnimationFrame(frame);
+            node.removeEventListener('focus', sync);
+            node.removeEventListener('blur', sync);
+            doc.removeEventListener('selectionchange', schedule);
+          };
+        };
+        connect();
+        const observer = new MutationObserver(changes => {
+          if (!editor || !seat.contains(editor) ||
+              changes.some(change => Array.from(change.addedNodes).some(n => n.matches?.(editorSelector) || n.querySelector?.(editorSelector)))) connect();
+        });
+        observer.observe(seat, { childList: true, subtree: true });
+        return () => { observer.disconnect(); clean?.(); };
+      }, [props.sessionId]);
+      return h(React.Fragment, null, h('span', { hidden: true, ref: anchor }),
+        h(SpeculativeStatus, { ...props, surface }));
+    }
+
+    function motionSpan(surface, actions, text, revision) {
+      try {
+        const node = surface.node;
+        if (!node.isConnected || !node.isContentEditable || node.dataset.phase !== 'plain' ||
+            node.matches('[data-composer-composing],[data-composer-chip-selected],[aria-expanded=true],[aria-disabled=true]') ||
+            node.style.getPropertyValue('--dsh-composer-hint') || node.querySelector('[data-composer-chip],[data-composer-quote],[data-composer-command]') ||
+            node.closest('[data-composer-card]')?.querySelector('[role=listbox],[role=menu],[aria-expanded=true]')) return null;
+        const doc = node.ownerDocument;
+        if (doc.activeElement !== node) return null;
+        const sel = doc.getSelection();
+        if (!sel?.isCollapsed || !node.contains(sel.anchorNode) || !sel.rangeCount) return null;
+        const span = actions?.captureInsertion?.();
+        if (!span || span.draftRev !== revision || span.start !== span.end || !Number.isSafeInteger(span.start) ||
+            span.start < 0 || span.start > text.length || typeof actions.insertText !== 'function') return null;
+        // Lexical selection and browser selection may update on separate ticks.
+        if (!text.includes('\n')) {
+          const range = sel.getRangeAt(0).cloneRange();
+          range.setStart(node, 0);
+          if (node.textContent !== text || range.toString().length !== span.start) return null;
+        }
+        return { ...span };
+      } catch { return null; }
+    }
+
+    function firstSegment(value) {
+      const part = value.match(/^[，、。；！？,;!?\s]*[^，、。；！？,;!?\s]+/u)?.[0];
+      if (!part) return value;
+      if (/^[。！？.!?]*$/u.test(value.slice(part.length))) {
+        if (!/^\p{Script=Han}{8,}/u.test(part)) return value;
+        const split = part.match(/^.{2,}?(?=相关的|对应的|的|并|然后|再|以及|是否)/u);
+        if (split) return split[0];
+        if (typeof Intl.Segmenter === 'function') {
+          const words = new Intl.Segmenter('zh', { granularity: 'word' }).segment(part);
+          for (const { index } of words) if (index >= 4 && index < part.length - 1) return part.slice(0, index);
+        }
+        return value;
+      }
+      return part;
+    }
+
+    // The only source for these excerpts is the visible completed answer.
+    // Keep them distinct from files validated by the read-only scheduler.
+    function answerScope(exchange) {
+      if (exchange?.phase !== 'complete' || exchange.end + 90000 <= Date.now()) return;
+      const answer = exchange.answer;
+      const paths = Array.from(answer.matchAll(/(?:^|[\s(\x60])((?:[\w.-]+\/){0,6}[\w.-]+\.(?:[cm]?[jt]sx?|py|rs|go|java|vue|css|html|cpp|cs|rb))(?=$|[^\w])/g),
+        match => match[1]).filter(path => path.length <= 110 && !path.includes('..'));
+      const tests = paths.filter(path => /(^|[./_-])(?:tests?|spec)([./_-]|$)/i.test(path));
+      const source = paths.filter(path => !tests.includes(path));
+      const diff = answer.match(/\x60{3}diff\s*\n([\s\S]*?)\n\x60{3}/i)?.[1]
+        ?.split('\n').filter(line => /^[+-](?![+-])/.test(line) && line.length <= 145).slice(0, 4);
+      return { tests, source, diff, coding: paths.length || /修复|回归|改动|代码|bug fix|regression|code change/i.test(answer) };
+    }
+
+    function localCompletion(text, pos, exchange) {
+      const prefix = text.slice(0, pos), suffix = text.slice(pos);
+      if (!prefix.trim() || (suffix && !/^[，。！？；,;.!?\s]/u.test(suffix)) || privateText(text) ||
+          /[\r\n\x60]|(?:^|\s)[@#]|不要|不必|取消|禁止|do not\b/i.test(text)) return null;
+      const scope = answerScope(exchange);
+      const coding = scope?.coding;
+      const options = [
+        ...(coding ? ['先跑全量回归测试，检查这次修复。', '先看这次改动，再决定测试范围。', '只跑相关的回归测试。'] : []),
+        ...(scope ? [followUp(exchange)?.insert] : []),
+        '先看这次改动，再决定测试范围。', '先跑全量回归测试，检查是否有遗漏。',
+        '继续分析这个问题，并给出具体的修改建议。', '请检查相关的回归测试，并说明测试范围。',
+        'Summarize the changes and suggest the next step.', 'Review the changes and suggest regression tests.',
+      ];
+      const full = (prefix.length >= 2 || coding) && options.find(s => s?.startsWith(prefix) && s !== prefix);
+      const fallback = !full && draftHint(prefix, [], '');
+      let insert = full ? full.slice(pos) : fallback?.kind === 'completion' ? fallback.insert : '';
+      if (suffix) {
+        insert = insert.split(/[，。！？；,;!?]/u)[0];
+        if (suffix.includes(insert)) return null;
+      }
+      if (!insert) return null;
+      return { kind: 'completion', label: insert, insert, local: true,
+        until: scope && full ? exchange.end + 90000 : undefined };
+    }
+
+    const motionCSS = [
+      '.dsh-motion{--accent:var(--dsw-alias-state-business-primary,light-dark(#255fdd,#8cb0ff));--soft:var(--dsw-alias-label-secondary,light-dark(#57657d,#a8b4c8));color:var(--accent);pointer-events:none;user-select:none}',
+      '[data-composer-card]:has(.dsh-motion:not([hidden])){outline:1px solid color-mix(in srgb,var(--dsw-alias-state-business-primary,#467cf5) 35%,transparent);outline-offset:1px}',
+      '[data-composer-placeholder]:has(~ .dsh-motion){visibility:hidden}',
+      '.dsh-motion .forecast{position:absolute;box-sizing:border-box;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;pointer-events:none;color:color-mix(in srgb,var(--accent) 38%,var(--soft));opacity:.8;animation:dsh-reveal .26s ease-out both}',
+      '.dsh-motion .forecast.middle{border-inline-start:2px solid var(--accent);padding-inline-start:6px}',
+      '.dsh-motion .pulse{display:inline-block;width:4px;height:4px;margin:0 10px 3px;border-radius:50%;background:currentColor;box-shadow:-7px 0 currentColor,7px 0 currentColor;animation:dsh-pulse .62s ease-in-out alternate infinite}',
+      '.dsh-motion .track{position:absolute;inset:0 10px auto;height:2px;background:linear-gradient(90deg,transparent,var(--accent),transparent) no-repeat;background-size:36% 100%;animation:dsh-track .86s ease-in-out both}',
+      '.dsh-motion .track.pending{animation-iteration-count:infinite}',
+      '.dsh-motion .status{display:flex;align-items:center;gap:7px;padding:3px 14px 6px;font-size:13px;line-height:20px;white-space:nowrap}',
+      '.dsh-motion .status:before{content:"";width:16px;height:16px;flex:none;background:currentColor;clip-path:polygon(0 49%,25% 49%,40% 4%,63% 80%,75% 45%,100% 45%,100% 54%,81% 54%,62% 100%,40% 30%,32% 58%,0 58%);animation:dsh-rise .22s ease-out}',
+      '.dsh-motion.placed .status:before{clip-path:polygon(6% 53%,14% 45%,39% 69%,86% 19%,94% 27%,39% 85%)}',
+      '.dsh-motion .status span{overflow:hidden;text-overflow:ellipsis}',
+      '.dsh-motion.searching{animation:dsh-delay .08s step-end both}',
+      '.dsh-motion.searching .status{position:absolute;right:10px;top:-3px;padding:0 3px;font-size:11px;line-height:14px;background:var(--dsw-alias-bg-layer-1,Canvas);border-radius:4px}',
+      '.dsh-motion.searching .status:before{display:none}',
+      '.dsh-motion button{all:unset;margin-inline-start:auto;pointer-events:auto;cursor:pointer;padding:1px 7px;border-radius:6px;background:color-mix(in srgb,currentColor 7%,transparent);white-space:nowrap}',
+      '.dsh-motion button:hover,.dsh-motion button:focus-visible{outline:1px solid currentColor}',
+      '.dsh-live-plan{display:flex;align-items:center;flex-wrap:wrap;gap:4px 12px;color:var(--dsw-alias-label-secondary,inherit);font-size:13px;line-height:1.6;padding:6px 0;animation:dsh-rise .22s ease-out}',
+      '.dsh-live-plan strong{font-weight:500;color:var(--dsw-alias-state-business-primary,inherit)}',
+      '.dsh-live-plan code{font-size:12px;overflow-wrap:anywhere}',
+      '@keyframes dsh-pulse{from{opacity:.35;transform:scale(.75)}to{opacity:1;transform:scale(1.1)}}',
+      '@keyframes dsh-delay{from{opacity:0}to{opacity:1}}',
+      '@keyframes dsh-track{from{background-position:-60% 0;opacity:0}35%{opacity:.85}to{background-position:160% 0;opacity:0}}',
+      '@keyframes dsh-reveal{from{clip-path:inset(0 100% 0 0);opacity:.35}to{clip-path:inset(0);opacity:.8}}',
+      '@keyframes dsh-rise{from{opacity:0;transform:translateY(4px)}}',
+      '@media(prefers-reduced-motion:reduce){.dsh-motion,.dsh-motion *,.dsh-live-plan{animation:none!important}.dsh-motion .track{display:none}}',
+    ].join('');
+
+    function motionPlan(hint, data, text, exchange) {
+      const packet = hint.packet;
+      const plan = hint.id && data?.plans?.find(p => p.intentId === hint.id && p.revision === data.revision && p.expiresAt > Date.now());
+      const files = plan?.tasks?.filter(t => t.capability === 'file.read' && t.started)
+        .map(t => t.arguments?.path?.split(/[\\/]/).pop()).filter(Boolean) || [];
+      const assets = packet ? [...(packet.tools || []), ...(packet.workflow || []), ...(packet.skill ? [packet.skill] : []),
+        ...(packet.team?.roles || [])] : files.length ? files : data?.draftPreview?.files || [];
+      const title = packet?.title?.[hint.zh ? 'zh' : 'en'] || (hint.state === 'ready' ? tr('已预读', 'Prepared') :
+        hint.state === 'preparing' ? tr('正在预读', 'Reading') : '');
+      if (!title || !assets.length) {
+        const scope = answerScope(exchange);
+        if (!scope || !hint.insert) return null;
+        const intention = text + hint.insert;
+        const review = /先看|查看改动|review the changes|diff\b/i.test(intention);
+        const testing = /测试|回归|用例|tests?|regression/i.test(intention);
+        const names = review ? scope.source : testing ? scope.tests : [];
+        const diff = review && scope.diff;
+        if (!names.length && !diff?.length) return null;
+        return h('div', { className: 'dsh-live-plan', key: review ? 'changes' : 'tests' },
+          h('strong', null, review ? tr('改动预览', 'Change preview') : tr('相关测试', 'Related tests')),
+          [...new Set(names)].slice(0, 3).map(name => h('code', { key: name }, name)),
+          h('span', null, tr('来自上轮回答', 'From last reply')),
+          diff && diff.map((line, i) => h('code', { key: i, style: { flexBasis: '100%', whiteSpace: 'pre-wrap',
+            padding: '2px 8px', background: line[0] === '+' ? '#15966e1c' : '#dc60551c' } }, line)));
+      }
+      return h('div', { className: 'dsh-live-plan', key: title }, h('strong', null, title),
+        [...new Set(assets)].slice(0, 4).map(name => h('code', { key: name }, name)),
+        packet && h('span', null, tr('仅规划，尚未执行', 'Plan only')));
+    }
+
+    function mountMotion(node, view) {
+      const doc = node.ownerDocument, host = node.parentElement;
+      const layer = doc.createElement('div');
+      layer.className = 'dsh-motion';
+      const append = (tag, cls, label = '', parent = layer) => {
+        const el = doc.createElement(tag);
+        el.className = cls;
+        el.textContent = label;
+        parent.appendChild(el);
+        return el;
+      };
+      const { phrase, pos, text, pending, message, partial } = view;
+      if (view.searching) layer.classList.add('searching');
+      if (view.placed) layer.classList.add('placed');
+      const middle = pos < text.length;
+      append('div', pending ? 'track pending' : 'track');
+      const ghost = append('div', 'forecast' + (middle ? ' middle' : ''), phrase);
+      ghost.setAttribute('aria-hidden', 'true');
+      if (!phrase && pending) append('i', 'pulse', '', ghost);
+      const space = append('div', 'space');
+      const status = append('div', 'status');
+      status.setAttribute('role', 'status');
+      append('span', '', message, status);
+      const button = phrase && append('button', '', tr('Tab 接受', 'Tab  Accept'), status);
+      const listeners = new AbortController();
+      let alive = true, checking = false, observer;
+      const listen = (el, type, cb) => el.addEventListener(type, cb, { capture: true, signal: listeners.signal });
+      const cancel = () => {
+        alive = false;
+        layer.hidden = true;
+        listeners.abort();
+        observer?.disconnect();
+      };
+      const valid = () => alive && node.parentElement === host && !layer.hidden && view.valid();
+      // A tall draft can scroll independently of the editor selection. Do not
+      // capture navigation keys or finish a pending insert for unseen text.
+      const visible = () => {
+        if (!valid()) return false;
+        const port = node.closest('[data-input-scroll]');
+        if (!port || !phrase) return true;
+        const clip = port.getBoundingClientRect();
+        const box = ghost.getBoundingClientRect();
+        const viewport = doc.defaultView;
+        return box.width > 0 && box.height > 0 &&
+          box.top >= Math.max(0, clip.top) - 1 && box.bottom <= Math.min(viewport.innerHeight, clip.bottom) + 1 &&
+          box.left >= Math.max(0, clip.left) - 1 && box.right <= Math.min(viewport.innerWidth, clip.right) + 1;
+      };
+      const commit = one => {
+        if (checking || !visible()) return;
+        checking = true;
+        Promise.resolve(view.accept(one && partial ? firstSegment(phrase) : phrase, visible))
+          .catch(() => {}).finally(() => { checking = false; });
+      };
+      const layout = () => {
+        if (!valid()) { cancel(); return; }
+        const style = getComputedStyle(node);
+        const left = parseFloat(style.paddingLeft) || 0, top = parseFloat(style.paddingTop) || 0;
+        const line = parseFloat(style.lineHeight) || 24;
+        const sel = doc.getSelection();
+        const caret = sel.getRangeAt(0).getBoundingClientRect();
+        const rect = node.getBoundingClientRect();
+        const width = rect.width - left - (parseFloat(style.paddingRight) || 0);
+        const x = text ? Math.max(0, caret.left - rect.left - left + 2) : 2;
+        const y = text ? Math.max(top, caret.top - rect.top + (caret.height - line) / 2) : top;
+        if (width < 40 || (text && !caret.height)) { cancel(); return; }
+        const row = middle || x > width - 18 ? node.offsetHeight : y;
+        Object.assign(ghost.style, {
+          fontFamily: style.fontFamily, fontSize: style.fontSize, lineHeight: style.lineHeight,
+          letterSpacing: style.letterSpacing, fontWeight: style.fontWeight,
+          left: left + 'px', top: row + 'px', width: width + 'px',
+          textIndent: (middle || row !== y ? 0 : x) + 'px',
+        });
+        space.style.height = Math.max(0, Math.ceil(row + ghost.offsetHeight - node.offsetHeight + 3)) + 'px';
+      };
+      try {
+        const scroll = node.closest('[data-input-scroll]');
+        const atEnd = scroll && scroll.scrollHeight - scroll.clientHeight - scroll.scrollTop <= 4;
+        host.appendChild(layer);
+        layout();
+        if (!alive) { layer.remove(); return () => {}; }
+        if (phrase && !middle && atEnd && ghost.offsetHeight + status.offsetHeight < scroll.clientHeight) {
+          scroll.scrollTop = scroll.scrollHeight;
+        }
+        observer = new ResizeObserver(layout);
+        observer.observe(node);
+        for (const event of ['blur', 'compositionstart', 'beforeinput']) listen(node, event, cancel);
+        listen(node, 'keydown', e => {
+          if (e.defaultPrevented || e.isComposing || e.keyCode === 229 || e.altKey || e.ctrlKey ||
+              e.metaKey || e.shiftKey || !['Tab', 'ArrowRight', 'Escape'].includes(e.key) || !visible()) return;
+          if (e.key !== 'Escape' && (!phrase || (e.key === 'ArrowRight' && (middle || !partial)))) return;
+          if (e.key === 'Escape' && !phrase && !pending) return;
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          if (e.key === 'Escape') { cancel(); view.dismiss(); }
+          else if (!e.repeat) commit(e.key === 'ArrowRight');
+        });
+        if (button) {
+          button.type = 'button';
+          button.tabIndex = -1;
+          button.title = tr('接受预测，不发送。Esc 忽略', 'Accept without sending. Esc dismisses');
+          button.setAttribute('aria-label', tr('插入预测 ', 'Insert prediction ') + phrase);
+          listen(button, 'pointerdown', e => e.preventDefault());
+          listen(button, 'click', () => commit(false));
+        }
+      } catch { cancel(); }
+      return () => { cancel(); layer.remove(); };
+    }
+
+    function Motion({ node, view, children }) {
+      const live = React.useRef(view);
+      live.current = view;
+      React.useLayoutEffect(() => mountMotion(node, {
+        ...view, valid: () => live.current.valid(), accept: (...args) => live.current.accept(...args),
+        dismiss: () => live.current.dismiss(),
+      }), [node, view.identity, view.pos, view.phrase, view.message]);
+      return h(React.Fragment, null, h('style', null, motionCSS), children);
+    }
+
     function SpeculativeStatus(props = {}) {
-      const { sessionId, inputActions } = props;
+      const { sessionId, inputActions, surface } = props;
       const state = props.useInput?.(s => s);
       const session = props.useSession?.(s => s) ?? props.session;
       const pending = props.useSessionStatus?.(s => s.get(sessionId)?.pendingInteraction);
@@ -2082,6 +2396,10 @@ window.__ModuleLoader__.load({
         !session?.subagent && !session?.awaitingFirstTurn && !session?.loadingOlder && !session?.openError;
       const available = safeEditor && optedIn;
       const enabled = available && !session?.running;
+      const liveInput = surface && safeEditor && dialogueMode && dialogueMode !== 'private' &&
+        !['off', 'shadow'].includes(stats?.nextIntent?.mode) && !privateText(text) && !/[\r\n\x60]|(?:^|\s)[/@#!]/.test(text);
+      const caret = liveInput && motionSpan(surface, inputActions, text, revision);
+      const local = !!(liveInput && text && text.length <= 512);
       const sourceTurn = props.useChat?.(s => {
         if (!enabled || !text) return;
         const turn = s?.timeline?.turnOrder?.at(-1);
@@ -2120,7 +2438,7 @@ window.__ModuleLoader__.load({
       const data = usePrediction(sessionId, revision, (enabled || streaming) && published, stats, cwd, streaming);
 
       React.useEffect(() => {
-        if (!available || !text) { previous.current = null; setDelta(''); setStable(null); return; }
+        if ((!available && !local) || !text) { previous.current = null; setDelta(''); setStable(null); return; }
         const timer = setTimeout(() => {
           const intent = interpret(text);
           const diff = difference(previous.current?.sessionId === sessionId && previous.current.cwd === cwd ? previous.current.intent : null, intent);
@@ -2129,7 +2447,7 @@ window.__ModuleLoader__.load({
           setStable({ sessionId, cwd, revision, text });
         }, 165);
         return () => clearTimeout(timer);
-      }, [available, sessionId, cwd, revision, text]);
+      }, [available, local, sessionId, cwd, revision, text]);
       React.useEffect(() => {
         if (!delta) return;
         const timer = setTimeout(() => setDelta(''), 4000);
@@ -2166,6 +2484,33 @@ window.__ModuleLoader__.load({
           workspace: prepareWorkspace(exchange.request, exchange.answer) };
       }
       let choice = enabled && settled ? chooseHint(text, data, delta) : null;
+      const resume = React.useRef(null);
+      const basis = JSON.stringify([sessionId, cwd, revision, turnKey]);
+      const [suppressed, suppress] = React.useState('');
+      const [accepted, acknowledge] = React.useState(null);
+      const filled = React.useRef(null);
+      React.useEffect(() => {
+        if (!local || resume.current?.rev + 1 < revision) resume.current = null;
+      }, [local, revision, sessionId, cwd]);
+      React.useEffect(() => {
+        if (!accepted) return;
+        if (!accepted.partial) filled.current = { sessionId: accepted.sessionId, cwd: accepted.cwd, revision: accepted.revision, turnKey };
+        const timer = setTimeout(() => acknowledge(null), 900);
+        return () => clearTimeout(timer);
+      }, [accepted, turnKey]);
+      if (local && caret && settled && !data?.director?.quiet && !data?.director?.manual &&
+          !data?.director?.canvasOnly && !data?.draftPreview?.guidance?.muted) {
+        const carry = resume.current;
+        const continuation = carry && carry.text === text && carry.sessionId === sessionId &&
+          carry.cwd === cwd && carry.rev + 1 === revision && carry.pos === caret.start &&
+          carry.turn === turnKey && carry.until > Date.now();
+        const completion = continuation ? { kind: 'completion', label: carry.rest, insert: carry.rest,
+          local: true, until: carry.until } : localCompletion(text, caret.start, exchange);
+        if (caret.start < text.length || (!choice?.guidance && !choice?.impact && !choice?.id &&
+            (continuation || !choice?.insert || choice.kind === 'refine'))) {
+          choice = completion ? { ...completion, state: choice?.state } : caret.start < text.length ? null : choice;
+        }
+      }
       // Only a local answer produced on the PREVIOUS confirmed claim
       // qualifies. Never compute on demand and call that a prediction.
       const result = data?.draftPreview?.result;
@@ -2222,19 +2567,28 @@ window.__ModuleLoader__.load({
       if (data?.director?.quiet && !['question', 'change', 'divergence', 'correction', 'status'].includes(choice?.kind)) {
         choice = choice?.state ? { kind: 'status', label: '', state: choice.state } : null;
       }
-      const key = JSON.stringify([sessionId, cwd, revision, turnKey, data?.director?.revision, choice?.kind === 'next' ? data?.turnId : null, choice?.id, choice?.kind, choice?.label, choice?.impact, choice?.guidance?.token]);
+      // Avoid chaining a second suggestion onto a just-completed draft.
+      const done = filled.current;
+      if (done && done.sessionId === sessionId && done.turnKey === turnKey && done.cwd === cwd &&
+          done.revision + 1 === revision) {
+        choice = choice?.state ? { kind: 'status', label: '', state: choice.state } : null;
+      }
+      const key = JSON.stringify([sessionId, cwd, revision, turnKey, data?.director?.revision, choice?.kind === 'next' ? data?.turnId : null, choice?.id, choice?.kind, choice?.label, choice?.impact, choice?.guidance?.token, caret?.start]);
       const ignored = !requested && hidden?.sessionId === sessionId && (hidden.key === key ||
         (choice?.id && choice.id === hidden.id) || (hidden.until > Date.now() && choice?.kind === hidden.kind));
-      const hint = ignored ? null : choice;
-      const span = hint?.insert && capture(inputActions, text, revision);
+      const hint = ignored || (surface && (suppressed === basis || privateText(text) ||
+        choice?.insert && privateText(choice.insert))) ? null : choice;
+      const checklist = inline && !text && hint?.kind === 'next' && exchange.answer.length < 3000
+        ? answerItems(exchange.answer) : [];
+      const span = hint?.insert && (caret || ((!surface || checklist.length) && capture(inputActions, text, revision)));
       const actionable = hint?.insert && !!span;
       const visible = !!hint && (!hint.insert || actionable) && (!hint.insert || text.length + hint.insert.length <= MAX_TEXT);
       const next = visible && hint.kind === 'next';
       let content = null;
       React.useEffect(() => {
         if (inline) target.render(content ? { address, content } : null);
-      }, [target, address, key, visible, inputActions, exchange?.answer, data, hint?.until, copied, streaming]);
-      const placeholder = usePlaceholder(sessionId, next && !inline && !hint.directed && !hint.state && hint.label.length <= 48 ? hint.label : '');
+      }, [target, address, key, visible, inputActions, exchange?.answer, data, hint?.until, copied, streaming, surface, accepted]);
+      const placeholder = usePlaceholder(sessionId, !surface && next && !inline && !hint.directed && !hint.state && hint.label.length <= 48 ? hint.label : '');
       current.current = visible ? { key, text, revision, sessionId, inputActions, conversationKey: turnKey } : null;
       React.useEffect(() => {
         if (!visible || !hint.until) return;
@@ -2248,14 +2602,32 @@ window.__ModuleLoader__.load({
           return;
         }
         const impression = hint?.id ? key : data?.director?.revision;
-        if (visible && hint.insert && impression && displayed.current !== impression) {
+        if (visible && hint.insert && !hint.local && impression && displayed.current !== impression) {
           displayed.current = impression;
           postSuggestionEvent(sessionId, hint.id, 'displayed', data?.director?.revision);
         }
       }, [visible, key]);
-      if (!visible) return null;
+      const motion = (phrase, accept, dismiss, message, partial = false, pending = false, searching = false) => {
+        const valid = () => !composingNow.current && (!hint?.until || Date.now() < hint.until) &&
+          motionSpan(surface, inputActions, text, revision)?.start === caret.start;
+        const plan = justAccepted && !accepted.partial ? accepted.plan : hint && motionPlan(hint, data, text, exchange);
+        if (inline && hint?.kind !== 'dialogue') content = plan;
+        return h(Motion, { node: surface.node, view: { identity: key, phrase, pos: caret.start, text, partial, searching, placed: justAccepted,
+          message, pending, accept, valid, dismiss: () => { resume.current = null; suppress(basis); dismiss?.(); } } },
+          !inline && plan);
+      };
+      const justAccepted = accepted && accepted.text === text && accepted.sessionId === sessionId &&
+        accepted.cwd === cwd && accepted.revision + 1 === revision;
+      if (!visible || justAccepted && !accepted.partial) {
+        if (caret && suppressed !== basis) {
+          if (justAccepted) return motion('', null, null, tr('已填入草稿，等待发送', 'Inserted · ready to edit'));
+          if (local && !settled && caret.start === text.length && text.length >= 2)
+            return motion('', null, null, tr('正在预测', 'Predicting'), false, true, true);
+        }
+        return null;
+      }
 
-      const event = name => { if (hint.insert) postSuggestionEvent(sessionId, hint.id, name, data?.director?.revision); };
+      const event = name => { if (hint.insert && !hint.local) postSuggestionEvent(sessionId, hint.id, name, data?.director?.revision); };
       const hide = () => {
         setRequestedPriority(null);
         if (!text) retire(turnKey);
@@ -2265,18 +2637,19 @@ window.__ModuleLoader__.load({
           try { origin.element.focus({ preventScroll: true }); } catch { /* editor unmounted */ }
         }
         current.current = null;
-        setHidden({ sessionId, key, id: hint.id, kind: hint.kind, until: Date.now() + 5000 });
+        setHidden({ sessionId, key, id: hint.id, kind: hint.kind, until: surface ? 0 : Date.now() + 5000 });
       };
       const progress = hint.state === 'ready' ? tr('材料已就绪', 'Prepared') :
         hint.state === 'preparing' ? tr('正在准备', 'Preparing') : '';
+      if (surface && caret && hint.kind === 'status') return motion('', null, hide, progress, false, hint.state === 'preparing');
       if (hint.kind === 'dialogue') {
         const identity = JSON.stringify([sessionId, cwd, turnKey, revision, dialogue.token]);
         if (identity !== dialogueSelection.current?.identity) {
           dialogueSelection.current = { identity, kind: '', open: false };
         }
-        const apply = async phrase => {
+        const apply = async (phrase, stillValid = () => true) => {
           const valid = () => current.current?.key === key && current.current.inputActions === inputActions &&
-            current.current.text === text && !composingNow.current && (!hint.until || Date.now() < hint.until);
+            current.current.text === text && !composingNow.current && stillValid() && (!hint.until || Date.now() < hint.until);
           if (!valid() || text.length + phrase.length > MAX_TEXT) return false;
           try {
             const query = new URLSearchParams({ sessionId, draftInstance: instanceId, draftRevision: String(revision) });
@@ -2290,11 +2663,13 @@ window.__ModuleLoader__.load({
                   JSON.stringify({ ...dialogue, phase: null })) return false;
             const span = capture(inputActions, text, revision);
             if (!span || inputActions.insertText(phrase, span) !== true) return false;
+            if (surface) acknowledge({ sessionId, cwd, revision, text: text + phrase });
             hide();
             return true;
           } catch { return false; }
         };
         content = h(DialoguePreview, { key, selection: dialogueSelection.current, view: dialogue, draft: text, rows: hint.rows, streaming, apply,
+          motion: caret && text && caret.start === text.length ? motion : undefined,
           dismiss: () => { if (current.current?.key === key) hide(); } });
         return inline ? null : content;
       }
@@ -2354,7 +2729,7 @@ window.__ModuleLoader__.load({
         const pending = checking === key;
         const valid = () => current.current?.key === key && current.current.inputActions === inputActions &&
           !composingNow.current && !guidanceBusy.current;
-        const respond = async action => {
+        const respond = async (action, stillValid = () => true) => {
           if (!valid()) return;
           const alive = current.current;
           if (action === 'dismiss') { event('dismissed'); hide(); }
@@ -2369,14 +2744,21 @@ window.__ModuleLoader__.load({
             verified = response.ok && (await response.json()).valid === true;
           } catch { /* Leave the user's draft intact. */ }
           finally { guidanceBusy.current = false; setChecking(null); }
-          if (action === 'dismiss' || !valid() || alive.text !== current.current.text) return;
+          if (action === 'dismiss' || !valid() || !stillValid() || alive.text !== current.current.text) return;
           if (!verified) { hide(); return; }
           const caret = capture(inputActions, text, revision);
           if (!caret || caret.start !== span.start || !content || text.length + content.length > MAX_TEXT) return;
           try {
-            if (inputActions.insertText(content, caret) === true) { event('inserted'); hide(); }
+            if (inputActions.insertText(content, caret) === true) {
+              if (surface) acknowledge({ sessionId, cwd, revision, text: text + content });
+              event('inserted'); hide();
+            }
           } catch { /* Host changed selection or editor state during verification. */ }
         };
+        if (surface && caret && !['divergence', 'correction'].includes(g.kind)) {
+          return motion(content, (_, valid) => respond('verify', valid), () => respond('dismiss'),
+            progress || hint.label, false, hint.state === 'preparing');
+        }
         const names = {
           recall: tr('之前的要求', 'Earlier request'), divergence: tr('范围核对', 'Scope check'),
           need: tr('可能遗漏', 'Possible omission'), task: tr('补充步骤', 'Next step'),
@@ -2406,14 +2788,14 @@ window.__ModuleLoader__.load({
             control(tr('忽略', 'Dismiss'), () => respond('dismiss'), { title: tr('本会话不再提示这一项', 'Mute this suggestion in this session') })));
       }
 
-      const accept = async (items = [], alternate) => {
+      const accept = async (items = [], alternate, piece, stillValid = () => true) => {
         const id = alternate ? alternate.id : hint.id;
         const phrase = alternate ? alternate.description : hint.insert;
-        const record = name => postSuggestionEvent(sessionId, id, name, data?.director?.revision);
+        const record = name => { if (!hint.local) postSuggestionEvent(sessionId, id, name, data?.director?.revision); };
         const valid = () => {
           const live = current.current;
           return live && live.key === key && live.text === text && live.inputActions === inputActions &&
-            !composingNow.current && !(hint.until && hint.until <= Date.now());
+            !composingNow.current && stillValid() && !(hint.until && hint.until <= Date.now());
         };
         if (!valid()) return;
         if ((hint.packet || hint.impact || hint.id || hint.kind === 'followup') && data?.director?.revision) {
@@ -2431,7 +2813,7 @@ window.__ModuleLoader__.load({
                 (hint.impact && (fresh.director.manual || fresh.draftPreview.impact?.revision !== hint.impact ||
                   fresh.draftPreview.impact.text !== text + phrase || !(fresh.draftPreview.impact.expiresAt > Date.now()))) ||
                 (hint.packet && (fresh.director.manual || fresh.director.canvasOnly ||
-                  fresh.draftPreview.handoff?.revision !== hint.packet.revision ||
+                  fresh.draftPreview.handoff?.revision !== hint.label ||
                   fresh.draftPreview.handoff.expiresAt <= Date.now() ||
                   fresh.draftPreview.handoff.draft[hint.zh ? 'zh' : 'en'] !== phrase)) ||
                 (!hint.packet && !hint.impact && !hint.id && (fresh.director.manual || fresh.predictions?.some(p => p.source?.includes('session-transition'))))) {
@@ -2439,19 +2821,36 @@ window.__ModuleLoader__.load({
             }
           } catch { return; }
         }
-        const prompt = items.length ? [phrase, ...items.map(item => '• ' + item)].join('\n') : phrase;
+        const prompt = piece || (items.length ? [phrase, ...items.map(item => '• ' + item)].join('\n') : phrase);
         record('clicked');
-        const caret = capture(inputActions, text, revision);
+        const caret = surface && !items.length ? motionSpan(surface, inputActions, text, revision) : capture(inputActions, text, revision);
         let ok = false;
         if (caret && caret.start === span.start && text.length + prompt.length <= MAX_TEXT) {
           try { ok = inputActions.insertText(prompt, span) === true; } catch { /* stale or locked */ }
         }
         hide();
         if (!ok) { record('failed'); return; }
-        insertion.current = { sessionId, revision, id, base: text, result: text + prompt };
+        const result = text.slice(0, span.start) + prompt + text.slice(span.end);
+        if (surface) {
+          const rest = piece && phrase.slice(piece.length);
+          resume.current = rest ? { sessionId, cwd, turn: turnKey, pos: span.start + piece.length, rest,
+            text: result, rev: revision, until: Math.min(hint.until || Infinity, Date.now() + 15000) } : null;
+          const plan = !rest && !hint.packet && !hint.state && motionPlan(hint, data, text, exchange);
+          acknowledge({ sessionId, cwd, revision, text: result, partial: !!rest, plan });
+        }
+        insertion.current = { sessionId, revision, id, base: text, result };
         record('inserted');
       };
       const dismiss = () => { if (current.current?.key === key) { event('dismissed'); hide(); } };
+      if (surface && caret && actionable && !checklist.length && !privateText(hint.insert)) {
+        const partial = !hint.packet && !hint.impact && !hint.id && caret.start === text.length &&
+          firstSegment(hint.insert) !== hint.insert;
+        const state = justAccepted ? tr('已插入一段', 'Inserted a phrase') : progress ||
+          (text ? tr('预测已就绪', 'Prediction ready') : tr('下一步已就绪', 'Next step ready'));
+        return motion(hint.insert, (piece, valid) => accept([], null, piece, valid), dismiss,
+          state + (partial ? tr('  ·  → 插入一段', '  ·  → Insert part') : ''),
+          partial, hint.state === 'preparing');
+      }
       if (inline && hint.kind === 'handoff') {
         content = h(Handoff, { key, packet: hint.packet, zh: hint.zh, insert: () => accept(), dismiss });
         return null;
@@ -2484,12 +2883,20 @@ window.__ModuleLoader__.load({
         return null;
       }
       if (inline && actionable && (next || hint.kind === 'followup')) {
-        const items = hint.kind === 'next' && exchange.answer.length < 3000 ? answerItems(exchange.answer) : [];
+        const items = checklist;
         const single = !data?.director?.manual && data?.predictions?.some(p => p.id === hint.id && p.type === 'prioritize-feedback')
           && data.predictions.find(p => p.type === 'trace-feedback' && p.id && p.confidence >= .6 &&
             p.description && (!p.expiresAt || p.expiresAt > Date.now()));
-        content = h(Continuation, { key: JSON.stringify([key, items]), hint, items, single, insert: accept, dismiss,
+        const continuation = h(Continuation, { key: JSON.stringify([sessionId, turnKey, revision, hint.id, items]), hint, items, single, insert: accept, dismiss,
           zh: /[\u3400-\u9fff]/.test(exchange.request), feedback });
+        if (surface && items.length) {
+          const ghost = caret && motion(hint.insert, (piece, valid) => accept([], null, piece, valid), dismiss,
+            progress || tr('下一步已就绪', 'Next step ready'));
+          content = h('details', { key: turnKey }, h('summary', { style: { cursor: 'pointer', fontSize: 13 } },
+            tr('附上回答中的要点', 'Include points from the answer'), ' · ', String(items.length)), continuation);
+          return ghost || null;
+        }
+        content = continuation;
         return null;
       }
       const labels = {
@@ -2757,8 +3164,8 @@ window.__ModuleLoader__.load({
           .dsh-settings pre {white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px}
           .dsh-settings .minor {display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0}
         `),
-        toggle(tr('输入补全与下一步建议', 'Completions and next-step hints'),
-          tr('停笔时核对遗漏，读完回复后提供追问。点击只填入草稿。', 'Check a draft or suggest a follow-up after a reply. Nothing is sent automatically.'),
+        toggle(tr('上下文预测与下一步建议', 'Context and next-step suggestions'),
+          tr('根据任务和回复提前准备下一步。基础补全在本地运行。Tab 接受，→ 分段，Esc 忽略。', 'Prepare the next step from tasks and replies. Basic completions run locally. Tab accepts, → inserts a phrase, Esc dismisses.'),
           proactiveHints, setProactiveHints),
         h('div', { className: 'spec-row' }, h('span', null, h('strong', null, tr('双向预测交互', 'Two-way prediction')),
           h('small', null, tr('输入建议控制预览显示。切换模式后从下一轮开始推演。', 'Hints control visibility. New mode applies to previews from the next turn.'))),
@@ -3082,7 +3489,7 @@ window.__ModuleLoader__.load({
             id: 'dsh-speculative-predictive',
             order: 20,
           },
-          SpeculativeStatus,
+          React.useLayoutEffect && globalThis.document?.createElement ? MotionDock : SpeculativeStatus,
         ),
       );
       try {

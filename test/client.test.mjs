@@ -230,7 +230,7 @@ function composer(t, { enabled = true, placeholder = true } = {}) {
     insertText(suffix, span) {
       if (fixture.fail) return false;
       insertions.push({ suffix, span });
-      input.draft += suffix;
+      input.draft = input.draft.slice(0, span.start) + suffix + input.draft.slice(span.end);
       input.draftRev++;
       return true;
     },
@@ -374,7 +374,7 @@ function composer(t, { enabled = true, placeholder = true } = {}) {
       cursor = 0; effects = []; dirty = false;
       tree = bindings.get('conversation.input.dock').component({
         sessionId: fixture.id, useChat: select => select(fixture.chat), useInput: select => select(input), useSession: select => select(session),
-        inputActions: fixture.actions, useSessionStatus: select => select(new Map([[fixture.id, { pendingInteraction: fixture.pending }]])),
+        inputActions: fixture.actions, surface: fixture.surface, useSessionStatus: select => select(new Map([[fixture.id, { pendingInteraction: fixture.pending }]])),
         useSessions: select => select({ byId: { [fixture.id]: { cwd: fixture.cwd } } }),
       });
       effects.forEach(fn => fn());
@@ -390,6 +390,12 @@ function composer(t, { enabled = true, placeholder = true } = {}) {
     return fixture.render(ms);
   };
   fixture.button = () => tree?.children.find(c => c?.type === 'button' && c.props.className === 'body');
+  fixture.mountMotion = () => {
+    let remove;
+    react.useLayoutEffect = fn => { remove = fn(); };
+    tree.type(tree.props);
+    return remove;
+  };
   fixture.dismiss = () => tree.children.at(-1).props.onClick();
   fixture.placeholder = () => bindings.get('conversation.input.placeholder');
   fixture.hint = () => tree?.props['data-kind'];
@@ -1885,4 +1891,240 @@ test('2.5 suggested team plan takes precedence over a fallback editor, preservin
   await c.render();
   assert.match(JSON.stringify(read()), /流程图/);
   assert.equal(c.insertions.length, 0);
+});
+
+// Emulate the browser selection separately from DSH's revision-checked actions.
+function motionComposer(t, settings) {
+  const c = composer(t, settings);
+  const node = new EventTarget();
+  const doc = {
+    activeElement: node,
+    defaultView: { innerHeight: 800, innerWidth: 600 },
+    getSelection: () => ({
+      isCollapsed: !c.selected, anchorNode: node, rangeCount: 1,
+      getRangeAt: () => ({
+        cloneRange() { return this; }, setStart() {},
+        toString: () => c.input.draft.slice(0, c.domPos ?? c.caret ?? c.input.draft.length),
+        getBoundingClientRect: () => ({ height: 20, top: 0, left: 12 }),
+      }),
+    }),
+    createElement() {
+      return Object.assign(new EventTarget(), { style: {}, classList: { add() {} }, appendChild() {}, setAttribute() {},
+        getBoundingClientRect: () => c.box,
+        offsetHeight: 24, remove() { c.removed = true; } });
+    },
+  };
+  Object.assign(node, {
+    parentElement: doc.createElement(), ownerDocument: doc, isConnected: true, isContentEditable: true,
+    contains: n => n === node, matches: () => !!c.menu, querySelector: () => null,
+    closest: selector => selector === '[data-input-scroll]' && c.clip ? { getBoundingClientRect: () => c.clip } : null,
+    dataset: { phase: 'plain' }, style: { getPropertyValue: () => '' },
+    getBoundingClientRect: () => ({ top: 0, left: 0, width: 400 }),
+  });
+  Object.defineProperty(node, 'textContent', { get: () => c.input.draft });
+  c.surface = { node, focused: true };
+  c.key = (key, modifiers = {}) => !node.dispatchEvent(Object.assign(new Event('keydown', { cancelable: true }), { key, ...modifiers }));
+  const savedStyle = globalThis.getComputedStyle, savedResize = globalThis.ResizeObserver;
+  globalThis.getComputedStyle = () => ({ lineHeight: '24px' });
+  globalThis.ResizeObserver = class { observe() {} disconnect() {} };
+  t.after(() => { globalThis.getComputedStyle = savedStyle; globalThis.ResizeObserver = savedResize; });
+  return c;
+}
+
+test('3.0 local ghost, segmented continuation and Tab change only the draft without proactive suggestions', async t => {
+  const c = motionComposer(t, { enabled: false });
+  await c.render();
+  assert.equal((await c.type('先看', 40)).props.view.pending, true);
+  const ghost = await c.render(160);
+  assert.equal(ghost.props.view.phrase, '这次改动，再决定测试范围。');
+  assert.equal(c.input.draft, '先看');
+  const cleanup = c.mountMotion();
+  assert.equal(c.key('ArrowRight'), true);
+  cleanup();
+  assert.equal(c.input.draft, '先看这次改动');
+  assert.equal((await c.render(200)).props.view.phrase, '，再决定测试范围。');
+  const dispose = c.mountMotion();
+  assert.equal(c.key('Tab'), true);
+  assert.equal(c.input.draft, '先看这次改动，再决定测试范围。');
+  dispose();
+  assert.equal(c.key('Tab'), false);
+  assert.equal(c.removed, true);
+  assert.deepEqual(c.events, []);
+});
+
+test('3.0 a full acceptance waits for editing instead of immediately offering another prediction', async t => {
+  const c = motionComposer(t);
+  await c.render();
+  await c.type('先看');
+  const dispose = c.mountMotion();
+  assert.equal(c.key('Tab'), true);
+  dispose();
+  c.preview = { guidance: { kind: 'need', label: 'Check tests', insert: '，说明结果', token: 'late' } };
+  assert.equal((await c.render(200)).props.view.phrase, '');
+  assert.equal(await c.render(1600), null);
+  assert.equal(c.input.draft, '先看这次改动，再决定测试范围。');
+  assert.equal((await c.type('请修复这个问题')).props.view.phrase, '，说明结果');
+});
+
+test('3.0 keys belong to the focused host only while the same collapsed selection is eligible', async t => {
+  const c = motionComposer(t);
+  await c.render();
+  await c.type('先看');
+  const cleanup = c.mountMotion();
+  for (const opt of [{ ctrlKey: true }, { isComposing: true }, { shiftKey: true }, { altKey: true }, { keyCode: 229 }, { metaKey: true }])
+    assert.equal(c.key('Tab', opt), false);
+  assert.equal(c.key('Enter'), false);
+  for (const field of ['menu', 'selected']) {
+    c[field] = true;
+    assert.equal(c.key('Tab'), false);
+    c[field] = false;
+  }
+  c.domPos = 1;
+  assert.equal(c.key('Tab'), false);
+  c.domPos = 2;
+  c.surface.node.ownerDocument.activeElement = null;
+  assert.equal(c.key('ArrowRight'), false);
+  c.surface.node.ownerDocument.activeElement = c.surface.node;
+  c.surface.node.dispatchEvent(new Event('compositionstart'));
+  assert.equal(c.key('Tab'), false);
+  assert.deepEqual(c.insertions, []);
+  cleanup();
+});
+
+test('3.0 clipped predictions cannot claim keys or finish a delayed verification after scrolling', async t => {
+  const c = motionComposer(t);
+  c.clip = { left: 0, top: 200, right: 370, bottom: 500 };
+  c.box = { left: 4, top: 440, right: 350, bottom: 510, width: 346, height: 70 };
+  suggest(c);
+  c.data.director = { revision: 'one' };
+  await c.render();
+  const cleanup = c.mountMotion();
+  assert.equal(c.key('Tab'), false);
+  assert.equal(c.key('Escape'), false);
+  c.box.bottom = 490;
+  c.delay = Promise.withResolvers();
+  assert.equal(c.key('Tab'), true);
+  c.box.top = 190;
+  c.delay.resolve();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(c.insertions, []);
+  cleanup();
+});
+
+test('3.0 inserting before punctuation preserves the existing suffix and normal arrow navigation', async t => {
+  const c = motionComposer(t);
+  await c.render();
+  c.caret = 2;
+  const view = await c.type('先看，再决定测试范围。');
+  assert.equal(view.props.view.phrase, '这次改动');
+  const cleanup = c.mountMotion();
+  assert.equal(c.key('ArrowRight'), false);
+  assert.equal(c.key('Tab'), true);
+  assert.equal(c.input.draft, '先看这次改动，再决定测试范围。');
+  cleanup();
+  assert.equal(await c.type('先看这次改动'), null);
+});
+
+test('3.0 Escape during prediction suppresses late completion and a later revision can predict', async t => {
+  const c = motionComposer(t);
+  await c.render();
+  await c.type('先看', 25);
+  const cleanup = c.mountMotion();
+  assert.equal(c.key('Escape'), true);
+  assert.equal(await c.render(1200), null);
+  cleanup();
+  assert.equal((await c.type('先看这次')).props.view.phrase, '改动，再决定测试范围。');
+  assert.deepEqual(c.insertions, []);
+});
+
+test('3.0 grounded preview follows intent, drops old files and never renders answer markup as HTML', async t => {
+  const c = motionComposer(t);
+  exchange(c, { answer: '已修复 src/store.js 和 test/store.test.mjs\n\x60\x60\x60diff\n-old\n+<b>new</b>\n\x60\x60\x60' });
+  await c.render();
+  const tail = c.tail();
+  await c.render();
+  assert.match(JSON.stringify(tail()), /store.test.mjs/);
+  await c.type('先');
+  assert.match(JSON.stringify(tail()), /store.test.mjs/);
+  await c.type('先看');
+  const snapshot = JSON.stringify(tail());
+  assert.match(snapshot, /src\/store.js/);
+  assert.match(snapshot, /<b>new/);
+  assert.doesNotMatch(snapshot, /store.test.mjs|dangerouslySetInnerHTML|PRIVATE_REASONING/);
+  await c.type('随便聊聊');
+  assert.equal(tail(), null);
+});
+
+test('3.0 private drafts, native commands, selections and attachments yield no local ghost', async t => {
+  const c = motionComposer(t, { enabled: false });
+  await c.render();
+  for (const text of ['/先看', '@先看', '密码：123 请用一个生活', '继续\n先看', '先看其他', '先看，已经有这次改动']) {
+    assert.equal(await c.type(text), null);
+  }
+  c.input.attachmentIds = ['f'];
+  assert.equal(await c.type('先看'), null);
+  c.input.attachmentIds = [];
+  c.dialogueMode = 'private';
+  await c.render(5100);
+  assert.equal(await c.type('先看'), null);
+});
+
+test('3.0 superseded keyboard acceptance cannot write after blur or a menu opening during verification', async t => {
+  const c = motionComposer(t);
+  suggest(c);
+  c.data.director = { revision: 'one' };
+  await c.render();
+  const cleanup = c.mountMotion();
+  c.delay = Promise.withResolvers();
+  assert.equal(c.key('Tab'), true);
+  c.surface.node.dispatchEvent(new Event('blur'));
+  c.delay.resolve();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(c.insertions, []);
+  cleanup();
+});
+
+test('3.0 task handoff replaces the button strip with one checked prediction and plan facts', async t => {
+  const c = motionComposer(t);
+  exchange(c, { request: 'Implement this change', answer: 'Done.' });
+  const read = c.tail();
+  c.data.director = { revision: 'v1' };
+  c.preview = { handoff: nextPlan25() };
+  const view = await c.render();
+  assert.equal(view.props.view.phrase, 'Review the changes.');
+  assert.match(JSON.stringify(read()), /review-skill/);
+  assert.doesNotMatch(JSON.stringify(read()), /button/);
+  const cleanup = c.mountMotion();
+  assert.equal(c.key('ArrowRight'), false);
+  c.preview.handoff.revision = 'different';
+  assert.equal(c.key('Tab'), true);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(c.insertions, []);
+  cleanup();
+});
+
+test('3.0 local completion continues during an answer and revokes on permission or losing focus', async t => {
+  const c = motionComposer(t);
+  exchange(c, { reason: null });
+  await c.render();
+  assert.equal((await c.type('先看')).props.view.phrase, '这次改动，再决定测试范围。');
+  c.pending = true;
+  assert.equal(await c.render(), null);
+  c.pending = false;
+  c.surface.node.ownerDocument.activeElement = null;
+  assert.equal(await c.render(300), null);
+});
+
+test('3.0 partial continuation does not survive a draft edit or a workspace switch', async t => {
+  const c = motionComposer(t);
+  await c.render();
+  await c.type('Summarize the');
+  const dispose = c.mountMotion();
+  assert.equal(c.key('ArrowRight'), true);
+  assert.equal(c.input.draft, 'Summarize the changes');
+  dispose();
+  c.cwd = '/unrelated';
+  await c.type('unrelated');
+  assert.equal(await c.render(200), null);
+  assert.equal(c.insertions.length, 1);
 });

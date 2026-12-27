@@ -1,6 +1,11 @@
 # Future UI 的 DSH 扩展点核查
 
-**结论**　可先用原生空白占位、带版本校验的局部插入和独立右栏标签实现一条完整路径。普通文字后的行内灰字、Tab 仲裁和逐段插入仍需宿主支持。不要为实现这些效果替换编辑器或原生回答。
+**V3.0 复核**　DSH Web 0.3.0-rc.5 可以在不替换原生编辑器的前提下提供灰字与分段接受。宿主没有专用的普通文本补全槽，插件通过输入区的标记定位当前编辑器，再使用宿主版本校验接口写入。以下表格保留早期接口的核查记录。
+
+- 在 `conversation.input.dock` 中沿最近的 `data-composer-seat` 查找唯一的 `data-composer-card`、`data-input-scroll` 与 `data-composer-input`。不使用构建生成的类名或全局首个编辑器。
+- `input/editor/DraftEditor.tsx` 的滚动区中，显示层挂在 Lexical 根节点旁。使用浏览器选区测量光标位置，换行时由独立占位元素留出空间。句中候选显示在原文下方。无选区、输入法组合、引用芯片、附件和命令输入让位给宿主。
+- `input/facade.ts` 的 `captureInsertion` 与 `insertText` 负责草稿版本和局部写入。只在当前编辑器监听按键。选区、内容、实例、草稿版本或计划失效时停止插入。组件卸载时取消监听与尺寸观察并解除显示层。
+- 标记缺失时保留已有插槽交互。标记存在但无法确认有效光标时不接管按键。DOM 标记属于版本相关的适配点，升级 DSH 时应重新核对。
 
 [产品设计](FUTURE_UI.md) · [实施路线](ROADMAP.md) · [早期接口核查](../research/dsh-interface-matrix.md)
 

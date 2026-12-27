@@ -40,7 +40,7 @@ Removing the dependency and bundle does not delete optional `.state` data files;
 
 ### Where are the next-step suggestions?
 
-They are opt-in: enable `proactiveHints` through the Dashboard plugin settings (or host config). The composer dock shows up to 3 suggestions when idle with an empty draft. Clicking fills an editable draft only; it never sends automatically.
+Enable **Context and next-step suggestions** (`proactiveHints`) in plugin settings. Focus the composer after a completed answer. On supported DSH Web builds, a single suggestion appears at the caret. Tab accepts it into the editable draft. Esc dismisses it. Local prefix completion works without proactive suggestions. Private mode switches both off.
 
 ### Why does model-assisted prediction not appear?
 
