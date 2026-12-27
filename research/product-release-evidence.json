@@ -1,11 +1,188 @@
 {
+  "walkthroughs": {
+    "packageSha256": "3e70aa690f399f568823a32f0216a54d27c2583529846aca45347387fd1c2039",
+    "videoSha256": "7d29fe47193bb49069f4b6cb12b4a52233256bb8bedfe0ca31a6abeb51bfe642",
+    "video": "DSH-Speculative-v4.0.0.mp4",
+    "fps": 24,
+    "frames": 4649,
+    "chapters": [
+      {
+        "id": "01-input",
+        "title": "输入意图与项目脚本",
+        "passed": true,
+        "frames": 266,
+        "startFrame": 0,
+        "sha256": "b31ddc3a26c99f6c17c0b7c6cd340cda57ed3786224be746154657b8942b9fc7"
+      },
+      {
+        "id": "02-answer",
+        "title": "流式大纲、追问与代码差异",
+        "passed": true,
+        "frames": 443,
+        "startFrame": 266,
+        "sha256": "24133c8ad55132d3e1e3cf4ba6a7d89d24243dd3227924e14ed3a9d8be66c787"
+      },
+      {
+        "id": "03-tools",
+        "title": "预读命中与失败回退",
+        "passed": true,
+        "frames": 295,
+        "startFrame": 709,
+        "sha256": "e30ee31df4243c7677131a6ccf876a13eb746da7c0f2ff9515c3578744eed759"
+      },
+      {
+        "id": "04-context",
+        "title": "上下文来源与容量",
+        "passed": true,
+        "frames": 219,
+        "startFrame": 1004,
+        "sha256": "bd04dd940712851ef0532d3f94f59897a2e34f2964605c8853443bcdd3af5703"
+      },
+      {
+        "id": "05-table",
+        "title": "发送前绘图与表格编辑",
+        "passed": true,
+        "frames": 301,
+        "startFrame": 1223,
+        "sha256": "e459263f993367c82c137f6b64115e839f764fe056d2951c3716f774a81e4a20"
+      },
+      {
+        "id": "06-team",
+        "title": "双分支执行与汇聚",
+        "passed": true,
+        "frames": 407,
+        "startFrame": 1524,
+        "sha256": "19148bd12ca0d73675149eb96ba3ce18a67e80a2e28c543392a8b76d0487aa9d"
+      },
+      {
+        "id": "07-resume",
+        "title": "新会话恢复计划",
+        "passed": true,
+        "frames": 264,
+        "startFrame": 1931,
+        "sha256": "c55c1c963c967f459f632046eb162171bbe5c38d7f181f4abc634012e57b0fc6"
+      },
+      {
+        "id": "08-motion",
+        "title": "窄屏与减少动态效果",
+        "passed": true,
+        "frames": 166,
+        "startFrame": 2195,
+        "sha256": "645a8a73a8cc28d7bcb2afe924ee613cb3f46119c8e910d91ccaf9f588784177"
+      },
+      {
+        "id": "09-plot",
+        "title": "函数图与参数试算",
+        "passed": true,
+        "frames": 140,
+        "startFrame": 2361,
+        "sha256": "980c153ca828b3ecd7f40dbbd55ea39db417030d69350cd9f55944ad6022d4d1"
+      },
+      {
+        "id": "10-compare",
+        "title": "多方案对照与合并",
+        "passed": true,
+        "frames": 192,
+        "startFrame": 2501,
+        "sha256": "39b934e1b99274daf5f542ab8b8e1d7f9c6c33c97e7819ec4e9c296a446c16d9"
+      },
+      {
+        "id": "11-edit",
+        "title": "本地改写与差异",
+        "passed": true,
+        "frames": 168,
+        "startFrame": 2693,
+        "sha256": "a50199b4f73f449fc2d724c7472d3972a8ffa62ecc3b381e90e1e0f2f7fc8f85"
+      },
+      {
+        "id": "12-flow",
+        "title": "编辑工作流",
+        "passed": true,
+        "frames": 170,
+        "startFrame": 2861,
+        "sha256": "609726aba47717110bb3fb895ccf8b74ff5bf7a307c72f8d370d63217bd8a541"
+      },
+      {
+        "id": "13-trip",
+        "title": "行程与预算",
+        "passed": true,
+        "frames": 172,
+        "startFrame": 3031,
+        "sha256": "e035b14576d52fc3e15acd8193f9ae601494ff7d1da0282949f74c370311b26e"
+      },
+      {
+        "id": "14-tasks",
+        "title": "任务与依赖",
+        "passed": true,
+        "frames": 175,
+        "startFrame": 3203,
+        "sha256": "8581d490c0e6aacb70c9fccb43b715d57f25cddb8f8965d6ccde349ea4226598"
+      },
+      {
+        "id": "15-impact",
+        "title": "代码改动影响",
+        "passed": true,
+        "frames": 152,
+        "startFrame": 3378,
+        "sha256": "c5cc6eb0ab56940a43a080200fcd60160ee2fad6c859237096fec8b164c7e18d"
+      },
+      {
+        "id": "16-debug",
+        "title": "排查错误",
+        "passed": true,
+        "frames": 174,
+        "startFrame": 3530,
+        "sha256": "0ca20aa90c0e5c647f7076f3b334283a0cc139b12f7dec772be8c1b255db2fe2"
+      },
+      {
+        "id": "17-release",
+        "title": "发布核对",
+        "passed": true,
+        "frames": 175,
+        "startFrame": 3704,
+        "sha256": "fd0614c9d079674f5abeb7a70c67c54409ae101feb0913ff3e0d88a6c766d4db"
+      },
+      {
+        "id": "18-file",
+        "title": "文件预览与关联测试",
+        "passed": true,
+        "frames": 141,
+        "startFrame": 3879,
+        "sha256": "7d69c6d9b4018fc773f2b23368ea3aaf45b10d944c70679e1ab670f9731d0a07"
+      },
+      {
+        "id": "19-capability",
+        "title": "插件权限与能力匹配",
+        "passed": true,
+        "frames": 137,
+        "startFrame": 4020,
+        "sha256": "705ccbdf708fedc7e2a4d1556d17ad7055691c3c44dcdcdb4a83a9df6c90e4c2"
+      },
+      {
+        "id": "20-relay",
+        "title": "修改后接力与重读",
+        "passed": true,
+        "frames": 311,
+        "startFrame": 4157,
+        "sha256": "9fc41885d18fecf3566a2fc010ba42681c74ee6021dd6e0a5440ffb5e6b621ff"
+      },
+      {
+        "id": "21-edit",
+        "title": "分段接受、句中插入与撤销",
+        "passed": true,
+        "frames": 181,
+        "startFrame": 4468,
+        "sha256": "41a35eb476e3b4b003d752dc0a4f1b95d88b4b09f0e6a2ccad93ca952310d5cc"
+      }
+    ]
+  },
   "schemaVersion": 2,
   "kind": "product-release-evidence",
-  "releaseVersion": "3.2.0",
-  "testedCommit": "49a499169c47f3b7e305b4f6b41b0568bcb1c4db",
-  "runtimeTestedCommit": "49a499169c47f3b7e305b4f6b41b0568bcb1c4db",
-  "lifecycleTestedCommit": "49a499169c47f3b7e305b4f6b41b0568bcb1c4db",
-  "packageSha256": "7bdbae0d4d60c9b4de6db1e62a10cd863a884ef3605243e813c3144d9b439ddb",
+  "releaseVersion": "4.0.0",
+  "testedCommit": "fc9dfbab61bca4170e0abbd10ca0c2c2afd85bd4",
+  "runtimeTestedCommit": "fc9dfbab61bca4170e0abbd10ca0c2c2afd85bd4",
+  "lifecycleTestedCommit": "fc9dfbab61bca4170e0abbd10ca0c2c2afd85bd4",
+  "packageSha256": "3e70aa690f399f568823a32f0216a54d27c2583529846aca45347387fd1c2039",
   "scope": "DSH 0.3.0-rc.5 CLI and Web on Windows with Node 24.19.0 and headless Edge. Isolated profiles and synthetic projects. Hosted Node 22 and 24 on Windows and Ubuntu.",
   "checks": {
     "install": true,
@@ -22,23 +199,23 @@
     "uiVerified": true
   },
   "evidence": {
-    "install": "DSH plugin add installed the same archive offline in headless and Web profiles. All 143 installed entries matched the checkout, comparing package.json as parsed JSON. The profile and final archive reported version 3.2.0.",
-    "enable": "The profile was restarted with the plugin enabled. Inline suggestions and read preparation worked. A separate default configuration reported proactive hints off, committed read reuse and zero prediction model calls.",
+    "install": "DSH plugin add installed the same archive offline in headless and Web profiles. All 143 installed entries matched the checkout, comparing package.json as parsed JSON. The profile and final archive reported version 4.0.0.",
+    "enable": "The profile was restarted with the plugin enabled. Inline suggestions and read preparation worked. A separate default configuration reported proactive hints off, committed read reuse and zero prediction model calls. The default profile showed a brief verified hit without suggesting a reply.",
     "disable": "With enabled=false the statistics endpoint returned 404, typing sent no draft requests and showed no speculative layer. Tab preserved the native draft.",
     "uninstall": "In a separate profile DSH removed the linked dependency and bundle. After verifying its target, only the approved leftover junction was detached. The resolved profile no longer referenced the plugin. The target installation still matched all 143 archive entries.",
     "realDshCore": "Three headless DSH controls each ran ten native steps and nine successful tools including grep, read and six edits. Each resulting test passed. In DSH Web a real edit led to a review suggestion, Tab filled the draft without a model call, and submission read the updated file.",
-    "reuseCorrectness": "The enabled and disabled controls had identical formal results after path normalization and identical output files. One change-impact prediction was ready 861 ms before the read and was reused. This interval is preparation lead time, not measured savings.",
+    "reuseCorrectness": "The enabled and disabled controls had identical formal results after path normalization and identical output files. One change-impact prediction was ready 882 ms before the read and was reused. This interval is preparation lead time, not measured savings.",
     "intentChangeAdjust": "Rewriting a failure diagnosis to a different request avoided another tool call. Changing the project prompt to performance replaced the architectural completion and removed its alternate without contacting the model. Forty alternating edits kept at most one inline layer.",
     "fileChangeInvalidation": "An edit between preparation and formal use forced a fresh read of the new marker. No stale change-impact hit occurred.",
     "autoFallback": "The stale control recorded native fallback. A missing file produced a failed read with a diagnostic proposal. An ordinary read without a verified hit never had to report reuse for the layout test.",
     "noExtraFees": "Only scripted loopback model responses were used for these tasks. Editing, preview, Tab and the 40-edit loop issued no model requests. Private mode suppressed both suggestions and draft requests. The draft canary did not reach the provider.",
     "boundedMemory": "Installed code passed 10,000-iteration checks for plans, feedback, guidance, future memory, harness predictions, dialogue and handoff. Session limits held at 64, pending feedback at 512, replay at 8, branches at 6. Cleanup assertions passed. Tests also bound worker metadata and cover stale callbacks.",
-    "uiVerified": "Headless Edge in DSH Web verified project alternatives, streaming outline and next reply, chart-to-editable-table transition, filtering, quadratic slider, real read evidence, failure recovery, private mode, native selection, IME composition, undo, six Escape cycles, tap, reduced motion and slash commands. Trace and route edges matched chat paragraphs at 390, 780, 1200 and 1690 CSS pixels during and after streaming. Each CI matrix job and the local suite passed 497 tests."
+    "uiVerified": "Headless Edge in DSH Web verified project alternatives, streaming outline and next reply, chart-to-editable-table transition, filtering, quadratic slider, real read evidence, failure recovery, private mode, native selection, IME composition, undo, six Escape cycles, tap, reduced motion and slash commands. Trace and route edges matched chat paragraphs at 390, 780, 1200 and 1690 CSS pixels during and after streaming. Each CI matrix job and the local suite passed 512 tests. The walkthrough contains 21 separately recorded scenarios. Two actual DSH subagents were observed with both running, one finished, and both finished. The preview toolbar filled an editable draft. Workspace memory recalled a pending test plan in a new session. A fresh workspace was used for the geometry baseline."
   },
   "knownLimits": [
     "Scripted responses do not measure production model quality, actual provider fees or latency savings. Pressure runs are finite. The native desktop shell and physical IMEs were not tested.",
-    "Worker and release-evidence transitions were tested with local fixtures. No live team or provider was started. Native skill ordering, external file-open decorations and automation home are not modified. Related predictions appear inside the task.",
+    "Two native child jobs used a scripted local model. The release-review workflow used fixtures. The initial team recording timed out waiting for a completed branch. A separate run on the same archive captured all three transitions. Native skill ordering, external editor actions and automation home are not modified. Related predictions appear inside the task.",
     "Linked uninstall required detaching the verified residual junction. The original installed directory was preserved."
   ],
-  "verifiedAt": "2026-12-27T10:25:49.933Z"
+  "verifiedAt": "2026-12-27T11:06:33.995Z"
 }

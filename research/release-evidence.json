@@ -1,21 +1,21 @@
 {
   "schemaVersion": 2,
   "kind": "v2-product-release-evidence-gate",
-  "generatedAt": "2026-12-27T10:25:55.100Z",
-  "packageVersion": "3.2.0",
+  "generatedAt": "2026-12-27T11:06:39.130Z",
+  "packageVersion": "4.0.0",
   "ready": true,
   "decision": "GO",
   "missing": [],
   "checks": [
     {
-      "id": "final-version-3.2.0",
+      "id": "final-version-4.0.0",
       "ok": true,
-      "detail": "version=3.2.0"
+      "detail": "version=4.0.0"
     },
     {
       "id": "local-test-suite",
       "ok": true,
-      "detail": "tests=497 pass=497 fail=0"
+      "detail": "tests=512 pass=512 fail=0"
     },
     {
       "id": "hosted-ci-green",
@@ -25,12 +25,12 @@
     {
       "id": "tested-candidate",
       "ok": true,
-      "detail": "ci=49a499169c47f3b7e305b4f6b41b0568bcb1c4db product=49a499169c47f3b7e305b4f6b41b0568bcb1c4db"
+      "detail": "ci=fc9dfbab61bca4170e0abbd10ca0c2c2afd85bd4 product=fc9dfbab61bca4170e0abbd10ca0c2c2afd85bd4"
     },
     {
       "id": "product-evidence-version",
       "ok": true,
-      "detail": "evidence=3.2.0 package=3.2.0"
+      "detail": "evidence=4.0.0 package=4.0.0"
     },
     {
       "id": "product-install",
@@ -93,9 +93,14 @@
       "detail": "file=present value=true"
     },
     {
+      "id": "recorded-walkthroughs",
+      "ok": true,
+      "detail": "distinct DSH recordings tied to the installed archive"
+    },
+    {
       "id": "product-evidence-fresh",
       "ok": true,
-      "detail": "verifiedAt=2026-12-27T10:25:49.933Z"
+      "detail": "verifiedAt=2026-12-27T11:06:33.995Z"
     },
     {
       "id": "operator-approval-public-release-and-readme-restyle",
