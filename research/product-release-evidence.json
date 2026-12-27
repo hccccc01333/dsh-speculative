@@ -1,13 +1,12 @@
 {
   "schemaVersion": 2,
   "kind": "product-release-evidence",
-  "releaseVersion": "3.1.0",
-  "testedCommit": "c3bf13a401158b0cab2ac745c27fa9d62fa09315",
-  "runtimeTestedCommit": "c3bf13a401158b0cab2ac745c27fa9d62fa09315",
-  "lifecycleTestedCommit": "3b01f7567f287bcc04e481e1b4d8f75318b28d4a",
-  "acceptancePackageSha256": "90bbc789a2504e2162012095eb08da708f81343c48dfcade81bd47901207540e",
-  "packageSha256": "545432978e0fce8f4fd568a7d01ff03cb78eb4d0e22a9ef83b0be3f79d1ee1e9",
-  "scope": "Windows with Node 24.19.0, DSH 0.3.0-rc.5 Web and headless CLI, headless Edge and isolated synthetic workspaces. GitHub Actions ran Node 22 and 24 on Windows and Ubuntu.",
+  "releaseVersion": "3.2.0",
+  "testedCommit": "49a499169c47f3b7e305b4f6b41b0568bcb1c4db",
+  "runtimeTestedCommit": "49a499169c47f3b7e305b4f6b41b0568bcb1c4db",
+  "lifecycleTestedCommit": "49a499169c47f3b7e305b4f6b41b0568bcb1c4db",
+  "packageSha256": "7bdbae0d4d60c9b4de6db1e62a10cd863a884ef3605243e813c3144d9b439ddb",
+  "scope": "DSH 0.3.0-rc.5 CLI and Web on Windows with Node 24.19.0 and headless Edge. Isolated profiles and synthetic projects. Hosted Node 22 and 24 on Windows and Ubuntu.",
   "checks": {
     "install": true,
     "enable": true,
@@ -23,27 +22,23 @@
     "uiVerified": true
   },
   "evidence": {
-    "install": "DSH plugin add installed the archive offline in isolated Web and CLI profiles. All 143 files matched the candidate, comparing the manifest as parsed JSON. After the sole guide correction, a fresh DSH Web installation matched all 143 final files.",
-    "enable": "The final package reported 3.1.0 in DSH Web. After a disabled restart, the enabled profile again provided inline predictions and showed a verified read. With default settings, the local completion appeared when typing, prefetch stored four results, one committed read hit was counted, no proactive plan was shown and the prediction model call count was zero.",
-    "disable": "With enabled=false the statistics endpoint returned 404. No speculative layer or draft requests appeared on typing. Native Tab left the draft intact.",
-    "uninstall": "DSH plugin remove cleared the linked package from the profile manifest and resolved configuration. The remaining junction was detached after checking its type and destination. The target package still verified.",
-    "realDshCore": "Three headless DSH tasks ran ten steps and nine successful tools each, including grep, read and six edits. All resulting scheduler tests passed. In DSH Web an edit led to a review proposal. Tab filled the draft without a model request. Submitting triggered a native read of the updated file.",
-    "reuseCorrectness": "The enabled and disabled runs returned identical tool results after path normalization and identical files. The enabled run reused one prediction that was ready 903 ms before the formal read. This interval is preparation lead time.",
-    "intentChangeAdjust": "Replacing the proposed diagnosis with a different request caused no further tool call. A separate 40-edit test observed at most one inline prediction layer and no model calls.",
-    "fileChangeInvalidation": "A marker appended between preparation and formal read appeared in the native result. The stale run had zero reused change-impact predictions.",
-    "autoFallback": "A changed file recorded fallback. A missing file in Web produced a failed read and a diagnostic proposal. Rewriting it left the next user request in control.",
-    "noExtraFees": "Only the loopback model fixture was configured for the tested tasks. Draft editing, Tab and the 40-edit loop generated no fixture calls. The private mode check observed no new draft requests or inline suggestions. The canary was absent from model requests.",
-    "boundedMemory": "Installed-package stress runs exercised 10,000 iterations each for plans and feedback, guidance, future memory, harness, dialogue and relay. Session stores were capped at 64, pending feedback at 512, replay at 8 and branches at 6. Cleanup assertions passed. Web event listeners stabilized at 482 at each ten-edit checkpoint through edit 40.",
-    "uiVerified": "Edge exercised real DSH Web with defaults and opt-in suggestions. Checked selection and IME suppression, partial and full insertion, middle insertion and undo, six Escape cycles, tap, slash commands, tool evidence, editable numeric bars and reduced motion. The final candidate matched chat text, route and trace left/right edges during streaming and after completion at 390, 780, 1200 and 1690 CSS pixels. No horizontal overflow or page exceptions in those checks.",
-    "provenance": [
-      "The initial candidate covered CLI controls, Web interaction, linked uninstall and pressure checks. The only subsequent change outside evidence was the version label in docs/VISUAL_FEEDBACK.md.",
-      "The final archive was installed afresh and verified in DSH Web including disabled, default and opt-in modes. Each final CI job and the local suite passed 487 tests."
-    ]
+    "install": "DSH plugin add installed the same archive offline in headless and Web profiles. All 143 installed entries matched the checkout, comparing package.json as parsed JSON. The profile and final archive reported version 3.2.0.",
+    "enable": "The profile was restarted with the plugin enabled. Inline suggestions and read preparation worked. A separate default configuration reported proactive hints off, committed read reuse and zero prediction model calls.",
+    "disable": "With enabled=false the statistics endpoint returned 404, typing sent no draft requests and showed no speculative layer. Tab preserved the native draft.",
+    "uninstall": "In a separate profile DSH removed the linked dependency and bundle. After verifying its target, only the approved leftover junction was detached. The resolved profile no longer referenced the plugin. The target installation still matched all 143 archive entries.",
+    "realDshCore": "Three headless DSH controls each ran ten native steps and nine successful tools including grep, read and six edits. Each resulting test passed. In DSH Web a real edit led to a review suggestion, Tab filled the draft without a model call, and submission read the updated file.",
+    "reuseCorrectness": "The enabled and disabled controls had identical formal results after path normalization and identical output files. One change-impact prediction was ready 861 ms before the read and was reused. This interval is preparation lead time, not measured savings.",
+    "intentChangeAdjust": "Rewriting a failure diagnosis to a different request avoided another tool call. Changing the project prompt to performance replaced the architectural completion and removed its alternate without contacting the model. Forty alternating edits kept at most one inline layer.",
+    "fileChangeInvalidation": "An edit between preparation and formal use forced a fresh read of the new marker. No stale change-impact hit occurred.",
+    "autoFallback": "The stale control recorded native fallback. A missing file produced a failed read with a diagnostic proposal. An ordinary read without a verified hit never had to report reuse for the layout test.",
+    "noExtraFees": "Only scripted loopback model responses were used for these tasks. Editing, preview, Tab and the 40-edit loop issued no model requests. Private mode suppressed both suggestions and draft requests. The draft canary did not reach the provider.",
+    "boundedMemory": "Installed code passed 10,000-iteration checks for plans, feedback, guidance, future memory, harness predictions, dialogue and handoff. Session limits held at 64, pending feedback at 512, replay at 8, branches at 6. Cleanup assertions passed. Tests also bound worker metadata and cover stale callbacks.",
+    "uiVerified": "Headless Edge in DSH Web verified project alternatives, streaming outline and next reply, chart-to-editable-table transition, filtering, quadratic slider, real read evidence, failure recovery, private mode, native selection, IME composition, undo, six Escape cycles, tap, reduced motion and slash commands. Trace and route edges matched chat paragraphs at 390, 780, 1200 and 1690 CSS pixels during and after streaming. Each CI matrix job and the local suite passed 497 tests."
   },
   "knownLimits": [
-    "Deterministic local model responses do not measure live prediction quality, provider billing or time saved. Stress runs were finite.",
-    "Browser IME composition was simulated. Native desktop shell and other DSH builds were not exercised.",
-    "A linked uninstall required detaching the verified residual junction. This check did not remove a physical package directory."
+    "Scripted responses do not measure production model quality, actual provider fees or latency savings. Pressure runs are finite. The native desktop shell and physical IMEs were not tested.",
+    "Worker and release-evidence transitions were tested with local fixtures. No live team or provider was started. Native skill ordering, external file-open decorations and automation home are not modified. Related predictions appear inside the task.",
+    "Linked uninstall required detaching the verified residual junction. The original installed directory was preserved."
   ],
-  "verifiedAt": "2026-12-27T09:54:55.928Z"
+  "verifiedAt": "2026-12-27T10:25:49.933Z"
 }
