@@ -339,6 +339,70 @@ window.__ModuleLoader__.load({
       return published === signature;
     }
 
+    function promptFeedback(sessionId, turn, revision, receipt, action) {
+      if (!receipt) return;
+      return fetch('/api/speculative/model-prompt', {
+        method:'POST', credentials:'same-origin', headers:{'content-type':'application/json'},
+        body:JSON.stringify({sessionId, instanceId, turn, revision, receipt, action}),
+      }).then(async r => r.ok && (await r.json())?.ok === true).catch(() => false);
+    }
+
+    // The request survives the transition from a streaming answer to a closed
+    // turn, but never a new editor revision, workspace or session.
+    function useModelPrompt(enabled, sessionId, turn, revision, basis, multi) {
+      const [result, setResult] = React.useState(null);
+      React.useEffect(() => {
+        setResult(null);
+        if (!enabled || globalThis.document?.visibilityState === 'hidden') return;
+        const controller = new AbortController();
+        const cancel = () => controller.abort();
+        const hidden = () => { cancel(); setResult(null); };
+        globalThis.document?.addEventListener('visibilitychange', hidden);
+        const timer = setTimeout(async () => {
+          const { signal } = controller;
+          if (signal.aborted) return;
+          let final = false;
+          const receive = value => {
+            if (signal.aborted || final) return;
+            const preview = typeof value?.preview === 'string';
+            const prompt = preview ? value.preview : value?.prompt;
+            if (typeof prompt !== 'string' || !prompt || prompt.length > 160 || privateText(prompt)) return;
+            final = !preview;
+            setResult({ basis, prompt, preview, receipt:value.receipt, until:value.expiresAt });
+          };
+          try {
+            const response = await fetch('/api/speculative/model-prompt', {
+              method: 'POST', credentials: 'same-origin', signal,
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ sessionId, instanceId, revision, turn, ...(multi ? {stream:true} : {}) }),
+            });
+            if (!response.ok) return;
+            if (!response.headers?.get('content-type')?.includes('ndjson')) {
+              receive(await response.json());
+              return;
+            }
+            const reader = response.body.getReader();
+            const decoder = new TextDecoder();
+            let buffer = '';
+            while (!signal.aborted) {
+              const {done, value} = await reader.read();
+              if (done) break;
+              const lines = (buffer + decoder.decode(value, {stream:true})).split('\n');
+              buffer = lines.pop();
+              for (const line of lines) if (line) receive(JSON.parse(line));
+            }
+          } catch { /* Keep local fallback. */ }
+          finally { if (!final && !signal.aborted) setResult(null); }
+        }, multi ? 120 : 260);
+        return () => {
+          clearTimeout(timer);
+          globalThis.document?.removeEventListener('visibilitychange', hidden);
+          cancel();
+        };
+      }, [enabled, sessionId, turn, revision, basis, multi]);
+      return enabled && result?.basis === basis ? result : null;
+    }
+
     function usePrediction(sessionId, revision, enabled, refresh, cwd, streaming, visualTurn) {
       const [response, setResponse] = React.useState(null);
       const [changes, changed] = React.useState(0);
@@ -376,7 +440,7 @@ window.__ModuleLoader__.load({
       return enabled && response?.cwd === cwd && response?.sessionId === sessionId && response.draftPreview?.revision === revision ? response : null;
     }
 
-    function usePlaceholder(sessionId, question) {
+    function usePlaceholder(sessionId, question, inline = false) {
       const [mounted, setMounted] = React.useState('');
       React.useEffect(() => {
         if (!question) { setMounted(''); return; }
@@ -388,13 +452,13 @@ window.__ModuleLoader__.load({
             const remove = slots.register({
               name: 'conversation.input.placeholder', id: 'speculative-' + sessionId, order: 90,
               select: owner => live && owner.sessionId === sessionId ? owner : null,
-            }, () => h('span', { style: { color: 'light-dark(#536791,#b9c9eb)' } }, tr('建议 · ', 'Suggestion · ') + question));
+            }, () => h('span', { style: { color: 'light-dark(#536791,#b9c9eb)' } }, inline ? question : tr('建议 · ', 'Suggestion · ') + question));
             setMounted(question);
             return () => { remove(); if (live) setMounted(''); };
           });
         } catch { setMounted(''); }
         return () => { live = false; if (typeof dispose === 'function') dispose(); };
-      }, [sessionId, question]);
+      }, [sessionId, question, inline]);
       return !!question && mounted === question;
     }
 
@@ -628,7 +692,7 @@ window.__ModuleLoader__.load({
           user.content.some(b => b.type !== 'text')) return skip;
       const request = user.content.map(b => b.text).join(' ').trim();
       if (!request || request.length > 1800 || privateText(request) ||
-          /^\s*[/!]|直接给我最终|只给(?:结论|答案)|不要追问|不用解释|just the answer|no follow[- ]?ups?/i.test(request)) return skip;
+          /^\s*[/!]|直接给我最终|只给(?:结论|答案)|不要追问|不用解释|(?:不要|不用|无需)(?:再)?(?:建议|推荐|预测)|no suggestions|just the answer|no follow[- ]?ups?/i.test(request)) return skip;
       const records = nodes.slice(i + 1);
       if (records.some(n => n.interrupted || ['steering', 'model-retry', 'turn-error', 'turn-max-tokens', 'command'].includes(n.kind))) return skip;
       const messages = records.filter(n => n.kind === 'assistant' && n.turn === turn);
@@ -654,8 +718,80 @@ window.__ModuleLoader__.load({
         if (answer.length >= 3000) break;
       }
       answer = answer.trim();
-      if (!answer || privateText(answer) || !Number.isFinite(boundary.end.time)) return skip;
+      if (!answer || privateText(answer) || /<[^>\n]{0,12}DSML\b/i.test(answer) || !Number.isFinite(boundary.end.time)) return skip;
       return { key, phase: 'complete', request, answer, end: boundary.end.time, turn, seq: last.seq };
+    }
+
+    // Only challenge an explicit overall per-person amount. Itemized rates,
+    // discounts, multiple group sizes and approximations are too ambiguous.
+    function costCheck({ request, answer }) {
+      if (!/人均|每人/.test(request) ||
+          /(?:约|大概|估算|不含|不计|另付|不摊|免费|免单|折扣|优惠|补贴|自付|实付|区间|上下|至少|至多|每天|每晚|每月|[~～]|[0-9]\s*[-–至]\s*[0-9])/.test(request+answer)) return;
+      const text = answer.replace(/\*{2}/g,'');
+      const unique = matches => {
+        const values = new Set(Array.from(matches,m=>Number(m[1])));
+        if (values.size === 1) return values.values().next().value;
+      };
+      const count = unique((request+'\n'+text).matchAll(/(?<![\d.,])([1-9]\d{0,5})\s*人(?!次)/g));
+      const total = unique(text.matchAll(/(?:总额|总预算|总费用|总计|总成本)(?:不变[，,]\s*)?(?:仍)?(?:为|是|[：:])?\s*(\d{1,8}(?:\.\d{1,2})?)\s*元/g));
+      const stated = unique(text.matchAll(/(?:合计人均|人均(?:总计|合计|总费用|总成本|费用|成本|开销|预算)|每人(?:共计|共|合计))\s*(?:为|是|[：:])?\s*(\d{1,8}(?:\.\d{1,2})?)\s*元/g));
+      if (!count || !total || stated == null) return;
+      const cents = Math.round(total*100);
+      const per = Math.round(cents/count);
+      if (per === Math.round(stated*100)) return;
+      const sign = cents%count ? '≈' : '=';
+      return '请核对人均费用，'+total+' ÷ '+count+' '+sign+' '+per/100+' 元，回答中写的是 '+stated+' 元。';
+    }
+
+    // A blank composer has no prefix to match. Use evidence from the current
+    // public exchange, never executable text or an arbitrary quoted instruction.
+    function nextPrompt({ request, answer }, kind, fallback) {
+      const zh = /[\u3400-\u9fff]/.test(request);
+      const say = (cn, en) => zh ? cn : en;
+      const context = request + '\n' + answer;
+      const question = answer.slice(-160).split(/[。！\n]/).at(-1);
+      if (/[?？]$/.test(question) && /餐饮|市内交通|meals|local transport/i.test(question)) {
+        if (/门票|tickets/i.test(question))
+          return say('把门票、餐饮和交通合起来，算出人均总预算。', 'Total the tickets, meals and transport per person.');
+        return say('把餐饮和交通也算进去，按天列出预算。', 'Include meals and transport in a daily budget.');
+      }
+      if (/雨天|下雨|rainy/i.test(request) && /展馆|博物馆|museum/i.test(answer))
+        return say('如果展馆约满了，给我一个不超预算的室内备选。', 'Suggest a backup indoor stop within budget if the museum is booked.');
+      if (/销量|销售额|\bsales\b/i.test(context)) {
+        const gap = answer.replaceAll('**','').match(/还差\s*(\d{1,7})\s*件/);
+        if (gap) return say('把还差的 ' + gap[1] + ' 件按各区域销量占比分配。', 'Split the remaining ' + gap[1] + ' units by region using sales share.');
+        if (/少报|补报|修正|更新后|corrected|revised/i.test(request))
+          return say('比较修正前后的销量排名和占比变化。', 'Compare the rankings and shares before and after the correction.');
+        if (/占比|份额|share|%/i.test(answer))
+          return say('找出销量最低的区域，给出两条提升建议。', 'Suggest two ways to improve sales in the weakest region.');
+        return say('按销量从高到低排序，算出各区域占比。', 'Rank the regions by sales and calculate each share.');
+      }
+      if (/预算|场地|人均|茶点|\bbudget\b/i.test(context) && /活动|读书会|茶点|场地|event budget/i.test(context)) {
+        if (/人均|per person/i.test(answer))
+          return say('如果预留一成应急费用，各项预算和人均费用要怎么调整？', 'How would a 10% contingency affect each item and the per-person budget?');
+        return say('列出固定开支和可分配余额，先保留没有确定的项目。', 'List the fixed costs and remaining budget, leaving undecided items open.');
+      }
+      if (/报名表|报名问题/.test(request) && /稍后|下一步|之后/.test(request) && !/姓名|联系方式/.test(answer))
+        return say('接下来做报名表，列出需要收集的信息，区分必填和选填。', 'Draft the registration form with required and optional fields.');
+      if (kind==='trip' || /行程|旅行|景点|itinerary|travel plan/i.test(context))
+        return say('把这份行程按天排好，列出每天的开销和总预算。', 'Break down the itinerary by day and total the costs.');
+      if (kind==='tasks' || /内测|联调|会议纪要|会议记录|meeting notes|task dependencies/i.test(context))
+        return /推迟|延期|delay/i.test(context)
+          ? say('给出不影响原定日期的备选排期，标出需要确认的事项。', 'Suggest a fallback schedule and flag what needs confirmation.')
+          : say('标出可以并行的任务，以及最可能拖慢进度的依赖。', 'Which tasks can run in parallel, and what could block them?');
+      if (kind==='table') return say('找出表格里的异常值，解释它们对结论的影响。', 'Identify outliers in the table and explain their impact.');
+      if (kind==='edit') return say('保留原意，把这版再精简一些。', 'Make this draft more concise without changing its meaning.');
+      if (kind==='compare') return say('结合前面的限制，推荐一个方案并说明取舍。', 'Recommend an option given my constraints and explain the trade-offs.');
+      if (kind==='plot') return say('解释参数变化对图像的影响，举两个例子。', 'Show two examples of how the parameters change the graph.');
+      if (kind==='flow') return say('找出流程里可以合并或并行的步骤。', 'Which steps could be combined or run in parallel?');
+      if (kind==='release') return say('列出还没有通过的发布检查项和验证方法。', 'List the remaining release checks and how to verify them.');
+      if (kind==='debug' || kind==='impact' || /代码|重构|项目结构|性能瓶颈|code review|refactor/i.test(context))
+        return say('给出最小改动方案和对应的回归测试。', 'Show the smallest viable change and its regression tests.');
+      if (!fallback) return;
+      if (/解释|原理|区别|为什么|如何理解|explain|how does|why is/i.test(request))
+        return say('用一个具体的例子演示一下。', 'Walk me through a concrete example.');
+      if (answer.length>=32 && !/[?？]$/.test(answer))
+        return say('把上面的要点整理成一份简短的清单。', 'Turn the key points into a short checklist.');
     }
 
     function echoHint({ request, start }) {
@@ -677,7 +813,7 @@ window.__ModuleLoader__.load({
       // A bold section heading or code span alone does not define a concept.
       const term = answer.match(/(?:「|“|《)([\p{L}\d _-]{2,26})(?:」|”|》)/u)?.[1]?.trim()
         || answer.match(/(?:\*\*|\x60)([\p{L}\d _-]{2,26})(?:\*\*|\x60)\s*(?=是指|指的是|是一种|means\b|refers to\b)/iu)?.[1]?.trim();
-      const concept = term || answer.match(/[\p{L}\d_-]{2,18}(?=是指|指的是| refers to| means )/u)?.[0];
+      const concept = (term && (!request.includes(term) || /解释|原理|什么意思|如何理解|explain|means/i.test(request)) ? term : null) || answer.match(/[\p{L}\d_-]{2,18}(?=是指|指的是| refers to| means )/u)?.[0];
       let prompt, note, anchor;
       const hasExample = /例如|比如|举例|for (?:example|instance)|such as/i.test(answer);
       if (confused && hasExample) {
@@ -975,7 +1111,7 @@ window.__ModuleLoader__.load({
     }
     function liveShape(exchange) {
       const answer = exchange?.answer, request = exchange?.request;
-      if (!answer || !request || answer.length >= 3000 || privateText(answer) ||
+      if (!answer || !request || answer.length >= 3000 || privateText(answer) || /DSML/i.test(answer) ||
           /仅文字|只要文字|不要.*(?:工具|互动|表格|建议)|text only|no (?:workspace|suggestions|tools)/i.test(request)) return;
       const lines = answer.split('\n');
       const changes = [];
@@ -998,18 +1134,21 @@ window.__ModuleLoader__.load({
       const zh = /[\u3400-\u9fff]/.test(request);
       const count = answer.match(/([一二三四五六1-6])个(?:主要|核心)?问题/);
       const n = count && (Number(count[1]) || ' 一二三四五六'.indexOf(count[1]));
-      let reply;
+      let reply, genericReply = false;
       if (n && rows.length === n && !/不要修复|仅分析|只分析|不要改|不修改|无需修改/.test(request) && /代码|修复|项目|bug|测试|仓库/i.test(request))
         reply = '请逐项修复这'+count[1]+'个问题，并补充回归测试。';
       else if (/[?？]$/.test(answer) && !/删除|发布|授权|支付|deploy|delete|approve|purchase/i.test(answer.slice(-150))) {
         if (/测试|回归|tests?/i.test(answer.slice(-100))) reply = zh?'先列出测试范围和预期结果。':'Outline the test scope and expected results first.';
         else if (/方案|选项|option|prefer/i.test(answer.slice(-100))) reply = zh?'先比较各方案的成本和风险。':'Compare the costs and risks first.';
-        else reply = zh?'先解释一下有哪些选择和取舍。':'Explain the choices and trade-offs first.';
+        else {
+          genericReply = true;
+          reply = zh?'先解释一下有哪些选择和取舍。':'Explain the choices and trade-offs first.';
+        }
       }
       const spec = !complete && prepareWorkspace(request,lines.join('\n'));
-      if (spec && ['table','compare','flow'].includes(spec.kind)) return {...spec,reply};
+      if (spec && ['table','compare','flow'].includes(spec.kind)) return {...spec,reply,genericReply};
       const requested=requestOutline(request,answer);
-      if (requested || rows.length || n || reply) return {kind:'outline',rows,n,reply,requested};
+      if (requested || rows.length || n || reply) return {kind:'outline',rows,n,reply,genericReply,requested};
     }
 
     function spark(rows) {
@@ -1647,7 +1786,13 @@ window.__ModuleLoader__.load({
       if (!kind) return;
       const title={trip:name('行程与预算','Itinerary and budget'),tasks:name('任务依赖','Task dependencies'),
         release:name('发布核对','Release review'),debug:name('排查路径','Diagnosis'),impact:name('改动与测试','Changes and tests')}[kind];
-      const lines=answer.split('\n').map(s=>s.match(/^\s*(?:#{1,4}\s+|(?:[-*+]|\d+[.)、])\s*|(?=第.{1,3}天|Day \d))(.{1,160})$/i)?.[1]).filter(Boolean).slice(0,10);
+      // Prefer individual itinerary rows to headings, repeated subtotals or
+      // commentary about the same expense. Keep uncertain ranges editable.
+      const stops = kind === 'trip' ? answer.split('\n').map(s => s.trim().replace(/^\||\|$/g, '').split('|'))
+        .filter(cells => cells.length >= 2 && /^\s*(?:\d{1,2}[:：]\d{2}|第.{1,3}天|Day \d|上午|下午|晚上)/i.test(cells[0]))
+        .map(cells => cells.map(s => s.trim()).join(' · ')) : [];
+      const lines=stops.length ? stops.slice(0, 10) : answer.split('\n').map(s=>s.match(/^\s*(?:#{1,4}\s+|(?:[-*+]|\d+[.)、])\s*|(?=第.{1,3}天|Day \d))(.{1,160})$/i)?.[1])
+        .filter(line => line && (kind !== 'trip' || !/合计|总计|总预算|小计|\b(?:total|subtotal)\b/i.test(line))).slice(0,10);
       const scope=answerScope({phase:'complete',end:Date.now(),answer});
       const checks=kind==='release'? [name('核对版本差异','Check version changes'),name('核对测试与 CI','Verify tests and CI'),name('核对发布授权','Check release approval')]:
         kind==='debug'?[name('复现错误','Reproduce'),name('定位根因','Find the cause'),name('验证修复','Test the fix')]:[];
@@ -1656,7 +1801,7 @@ window.__ModuleLoader__.load({
       const entries=list.length?list:checks;
       const items=entries.map((line,i)=>{
         const done=/^\[[xX]\]/.test(line);
-        const amount=line.match(/(?:[¥￥]\s*(\d+(?:\.\d{1,2})?)|(\d+(?:\.\d{1,2})?)\s*元)/);
+        const amount=/\d\s*[-–—~至]\s*\d+(?:\.\d+)?\s*元|[¥￥]\s*\d+\s*[-–—~至]/.test(line) ? null : line.match(/(?:[¥￥]\s*(\d+(?:\.\d{1,2})?)|(\d+(?:\.\d{1,2})?)\s*元)/);
         const deps=(line.match(/(?:依赖|depends on)\s*#?(\d+(?:\s*[,，、+和]\s*#?\d+)*)/i)?.[1].match(/\d+/g)||[]).map(Number).filter(n=>n>0 && n<=i);
         const previous=deps[0];
         return {line:line.replace(/^\[[xX ]\]\s*/,''),done,requires:previous>0&&previous<=i?previous:0,
@@ -1733,7 +1878,7 @@ window.__ModuleLoader__.load({
       const lines = answer.split('\n').map(s => s.trim());
       const table = lines.findIndex(line => /^\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)+\|?$/.test(line));
       if (table > 0) {
-        const split = line => line.replace(/^\||\|$/g, '').split('|').map(cell => cell.trim());
+        const split = line => line.replace(/^\||\|$/g, '').split('|').map(cell => cell.trim().replace(/^(\*\*|__)(.+)\1$/, '$2'));
         const rows = [split(lines[table - 1])];
         let i = table + 1;
         while (lines[i]?.includes('|')) rows.push(split(lines[i++]));
@@ -2483,8 +2628,32 @@ window.__ModuleLoader__.load({
       },[sessionId,cwd,enabled]);
       return enabled && saved?.sessionId===sessionId && saved.cwd===cwd ? saved.m : null;
     }
+    function reviewLabel(key){
+      const names={
+        'review-change':['最近的变更待验证','Recent changes need verification'],
+        'review-branch':['切换分支后重新核对','Recheck after branch switch'],
+        retry:['上次测试失败','Previous tests failed'],incomplete:['测试报告不完整','Incomplete test report'],
+        retest:['测试后又有变更','Changes after tests']
+      };
+      return tr(...(names[key]||['待核对','Needs review']));
+    }
+    function pathLabel(key){
+      const names={tests:['回归测试','Tests'],fix:['修复问题','Fix'],review:['审查变更','Review'],performance:['性能优化','Optimize'],
+        structure:['架构重构','Refactor'],team:['团队分工','Team'],workflow:['工作流','Workflow'],gate:['发布检查','Release checks']};
+      return tr(...(names[key]||['预演','Preview']));
+    }
     function returnPlan(m) {
       if (!m || m.mode!=='on') return;
+      if(m.avoid!=='tests' && !m.open?.some(t=>t.pinned) && (m.pending || m.changedDependencies?.length)){
+        const n=m.changedDependencies?.length;
+        const title=m.pending?reviewLabel(m.pending.reason):tr('上游项目有更新','Upstream changes');
+        const items=[n && tr(n+' 个依赖项目有变更',n+' dependencies changed'),m.pending && new Date(m.pending.at).toLocaleDateString(),
+          tr('需要复核','Needs review')].filter(Boolean);
+        const insert=n?tr('检查上游项目变更对当前工作区的影响，列出需要重跑的测试。',
+          'Check how upstream changes affect this workspace and list tests to rerun.'):
+          tr('请先核对当前分支和上次的验证记录，补齐缺少的回归测试。','Review the current branch and previous verification, then fill missing regression coverage.');
+        return {title,items,insert,revision:m.revision};
+      }
       if(m.review && /^\d+\.\d+\.\d+$/.test(m.review.version)){
         const {version,branch,jobs}=m.review;
         return {title:tr('上次验收 · 发布前需复核','Past checks · recheck before release'),revision:m.revision,
@@ -2556,6 +2725,10 @@ window.__ModuleLoader__.load({
               (active || paused) && change(tr('忘记此工作区', 'Forget workspace'), 'forget', {}, true)),
             active && h(React.Fragment, null,
               h('small', null, m.workspace + ' · ' + status + ' · ' + tr('最近完成 ' + m.samples + ' 项', m.samples + ' completed')),
+              m.pending && row(h('strong',null,reviewLabel(m.pending.reason)),
+                change(tr('标记已复核','Mark reviewed'),'resolveCheck',{id:m.pending.id},true)),
+              m.changedDependencies?.length>0 && h('p',null,
+                tr('有变更的上游工作区 ','Changed upstream workspaces ')+m.changedDependencies.join(' · ')),
               m.avoid && row(h('span', null, tr('已忽略 ', 'Ignoring ') + label(m.avoid)), change(tr('恢复建议', 'Allow again'), 'allow')),
               m.open.length ? h('ol', { className: 'task-trail' }, m.open.map(task))
                 : h('p', null, tr('中断、失败和计划中的任务会出现在这里。', 'Interrupted, failed and planned tasks will appear here.')),
@@ -2564,6 +2737,8 @@ window.__ModuleLoader__.load({
                 row(...Object.entries(styles).map(([style, text]) =>
                   button(text, () => send({ action: 'style', style }), { key: style, 'aria-pressed': m.style === style }))),
                 profile.frequent.length > 0 && h('p', null, tr('常做任务 · ', 'Frequent · ') + profile.frequent.map(label).join(' / ')),
+                ...(profile.directions||[]).map(item=>row(h('span',null,
+                  tr('近 30 天接续 ','Continued in the past 30 days ')+pathLabel(item.route)+' × '+item.count))),
                 ...profile.routines.map(r => row(h('span', null, label(r.from) + ' → ' + label(r.to) + ' × ' + r.count),
                   change(tr('不再建议此类', 'Avoid this task type'), 'avoid', { task: r.to }))),
                 ...profile.weekly.map(r => row(h('span', null, tr('往周同一时段 · ', 'This time in previous weeks · ') + label(r.task) + ' × ' + r.count),
@@ -3162,7 +3337,7 @@ window.__ModuleLoader__.load({
       `,
       '.dsh-motion{--accent:var(--dsw-alias-state-business-primary,light-dark(#255fdd,#8cb0ff));--soft:var(--dsw-alias-label-secondary,light-dark(#57657d,#a8b4c8));color:var(--accent);pointer-events:none;user-select:none}',
       '[data-composer-card]:has(.dsh-motion:not([hidden])){outline:1px solid color-mix(in srgb,var(--dsw-alias-state-business-primary,#467cf5) 35%,transparent);outline-offset:1px}',
-      '[data-composer-placeholder]:has(~ .dsh-motion){visibility:hidden}',
+      '[data-composer-placeholder]:has(~ .dsh-motion:not([hidden])){visibility:hidden}',
       '.dsh-motion .forecast{position:absolute;box-sizing:border-box;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;pointer-events:none;color:color-mix(in srgb,var(--accent) 38%,var(--soft));opacity:.8;animation:dsh-reveal .26s ease-out both}',
       '.dsh-motion .forecast.middle{border-inline-start:2px solid var(--accent);padding-inline-start:6px}',
       '.dsh-motion .pulse{display:inline-block;width:4px;height:4px;margin:0 10px 3px;border-radius:50%;background:currentColor;box-shadow:-7px 0 currentColor,7px 0 currentColor;animation:dsh-pulse .36s ease-in-out alternate 2}',
@@ -3178,6 +3353,13 @@ window.__ModuleLoader__.load({
       '.dsh-motion.searching .status:before{display:none}',
       '.dsh-motion button{all:unset;margin-inline-start:auto;pointer-events:auto;cursor:pointer;padding:1px 7px;border-radius:6px;background:color-mix(in srgb,currentColor 7%,transparent);white-space:nowrap}',
       '.dsh-motion button:hover,.dsh-motion button:focus-visible{outline:1px solid currentColor}',
+      '.dsh-motion.empty-prompt .forecast{color:var(--soft);padding-inline-end:78px;animation-duration:.2s}',
+      '.dsh-motion.empty-prompt .status{position:absolute;inset:0 0 auto auto;padding:1px 2px;color:var(--soft);font-size:12px}',
+      '.dsh-motion[data-source=preview] .forecast{animation:none;opacity:.72}',
+      '.dsh-motion[data-source=preview] .status small{color:var(--accent);font-size:12px}',
+      '@media(prefers-reduced-motion:no-preference){.dsh-motion[data-source=preview] .forecast:after{content:"";display:inline-block;width:4px;height:4px;margin:0 0 3px 5px;border-radius:50%;background:var(--accent);animation:dsh-pulse .6s ease-in-out alternate infinite}}',
+      '.dsh-motion.empty-prompt .status:before,.dsh-motion.empty-prompt .track{display:none}',
+      '.dsh-motion.empty-prompt .status span{position:absolute;clip-path:inset(50%);width:1px;height:1px}',
       '.dsh-live-plan{display:flex;align-items:center;flex-wrap:wrap;gap:4px 12px;min-width:0;overflow-wrap:anywhere;color:var(--dsw-alias-label-secondary,inherit);font-size:var(--dsh-content-font-size-secondary,13px);line-height:1.6;padding:6px 0;animation:dsh-rise .22s ease-out}',
       '.dsh-live-plan strong{font-weight:500;color:var(--dsw-alias-state-business-primary,inherit)}',
       '.dsh-live-plan code{font-size:inherit;overflow-wrap:anywhere;border-bottom:1px dashed currentColor}',
@@ -3235,6 +3417,8 @@ window.__ModuleLoader__.load({
         return el;
       };
       const { phrase, pos, text, pending, message, partial } = view;
+      if (!text && phrase && !view.material && !pending) layer.classList.add('empty-prompt');
+      layer.setAttribute('data-source', view.preview ? 'preview' : view.model ? 'model' : 'local');
       if (view.searching) layer.classList.add('searching');
       if (view.preparing) layer.classList.add('preparing');
       if (view.placed) layer.classList.add('placed');
@@ -3255,7 +3439,8 @@ window.__ModuleLoader__.load({
         const chip=append('span','sp-material',view.material,status);
         chip.setAttribute('aria-hidden','true');
       }
-      const button = phrase && append('button', '', tr('Tab 接受', 'Tab  Accept'), status);
+      if (view.preview) append('small', '', tr('预测中', 'Predicting'), status);
+      const button = phrase && !view.preview && append('button', '', view.model ? tr('模型 · Tab', 'AI · Tab') : tr('Tab 接受', 'Tab  Accept'), status);
       const listeners = new AbortController();
       let alive = true, checking = false, observer;
       const listen = (el, type, cb) => el.addEventListener(type, cb, { capture: true, signal: listeners.signal });
@@ -3351,7 +3536,7 @@ window.__ModuleLoader__.load({
             view.dismiss(!ownsKey);
             return;
           }
-          if (e.defaultPrevented || !phrase || !['Tab', 'ArrowRight'].includes(e.key) ||
+          if (view.preview || e.defaultPrevented || !phrase || !['Tab', 'ArrowRight'].includes(e.key) ||
               (e.key === 'ArrowRight' && (middle || !partial)) || !visible()) return;
           e.preventDefault();
           e.stopImmediatePropagation();
@@ -3810,6 +3995,97 @@ window.__ModuleLoader__.load({
           t.events.slice(-5).map(k=>tr(...(labels[k]||['事件','Event']))).join(' → '),' '))));
     }
 
+    const pathCSS = `
+      .dsh-paths{--blue:#3062db;--quiet:#586574;--green:#137457;--alert:#995900;--line:color-mix(in srgb,var(--blue) 28%,transparent);margin:10px 0 6px;width:100%;max-width:100%;align-self:stretch;min-width:0;box-sizing:border-box;container-type:inline-size;font:inherit;font-size:13px;line-height:1.55;color:inherit}
+      .dsh-paths .path-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:3px;color:var(--quiet)}
+      .dsh-paths .path-head b{color:var(--blue);font-weight:550}
+      .dsh-paths .path-check{color:var(--alert);font-weight:550}
+      .dsh-paths .path-merge{color:var(--green);display:flex;align-items:center;gap:7px}
+      .dsh-paths .path-list{position:relative;display:grid;gap:1px;padding-inline-start:28px}
+      .dsh-paths .path-list svg{position:absolute;inset:0 auto 0 0;width:28px;height:100%;overflow:visible;color:var(--blue)}
+      .dsh-paths .path-list path{fill:none;stroke:var(--line);stroke-width:1.4;stroke-linecap:round;stroke-dasharray:3 3;vector-effect:non-scaling-stroke}
+      .dsh-paths path[data-primary=true]{stroke:currentColor;stroke-dasharray:none}
+      .dsh-paths .path-list button{color:inherit;display:grid;align-items:center;grid-template-columns:7px minmax(64px,auto) 1fr auto;gap:10px;border:0;margin:0;min-width:0;background:none;border-radius:6px;padding:6px 8px 6px 1px;font:inherit;text-align:start;cursor:pointer}
+      .dsh-paths .path-list button:hover,.dsh-paths .path-list button:focus-visible{background:color-mix(in srgb,var(--blue) 6%,transparent)}
+      .dsh-paths button:focus-visible{outline:2px solid var(--blue);outline-offset:1px}
+      .dsh-paths button[aria-pressed=true] b{color:var(--blue)}
+      .dsh-paths button b{font-weight:550}
+      .dsh-paths button i{display:block;width:7px;height:7px;border-radius:50%;box-sizing:border-box;border:1px solid var(--blue)}
+      .dsh-paths button[aria-pressed=true] i{background:var(--blue);box-shadow:0 0 0 4px color-mix(in srgb,var(--blue) 10%,transparent)}
+      .dsh-paths button span,.dsh-paths button small{white-space:nowrap;text-overflow:ellipsis;overflow:hidden;color:var(--quiet);font-size:12px}
+      .dsh-paths button small{max-width:16ch}
+      .dsh-paths .path-merge svg{width:30px;height:19px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round}
+      @container(max-width:410px){.dsh-paths .path-list button{grid-template-columns:7px auto 1fr;gap:7px}.dsh-paths button small{display:none}}
+      @media(prefers-color-scheme:dark){.dsh-paths{--blue:#8cb3ff;--quiet:#aeb9c8;--green:#78daba;--alert:#edbd77}}
+      @media(prefers-reduced-motion:no-preference){
+        .dsh-paths .path-list path,.dsh-paths .path-merge path{animation:dshDrawPath 390ms ease-out both}
+        .dsh-paths button i,.dsh-paths button b{transition:background 110ms,color 110ms,box-shadow 180ms}
+        .dsh-paths .path-merge b{animation:dshPathMerge 240ms ease-out both}
+      }
+      @keyframes dshDrawPath{from{stroke-dashoffset:40;opacity:0}to{stroke-dashoffset:0;opacity:1}}
+      @keyframes dshPathMerge{from{opacity:0;transform:translateX(-7px)}to{opacity:1;transform:none}}
+    `;
+    function futurePaths(run,focus,pick,live,localSkill) {
+      const labels={
+        reproduce:['复现','Reproduce'],boundary:['边界','Boundaries'],regression:['回归','Regression'],isolate:['定位根因','Isolate'],
+        'verify-fix':['验证修复','Verify'],baseline:['建立基线','Baseline'],'hot-path':['定位热点','Hot paths'],compare:['对比耗时','Compare'],
+        imports:['模块依赖','Imports'],interfaces:['接口','Interfaces'],migration:['迁移顺序','Migration'],'failure-path':['异常路径','Failures'],
+        changes:['变更','Changes'],acceptance:['验收','Acceptance'],ci:['CI','CI'],partition:['拆分','Partition'],dependencies:['依赖','Dependencies'],
+        'review-outputs':['汇总','Review'],inputs:['输入','Inputs'],steps:['步骤','Steps'],validation:['核验','Validate'],
+        cancellation:['取消','Cancellation'],dependents:['下游影响','Dependents'],
+        contract:['保持调用约定','Keep contracts'],'no-partial':['失败不留半成品','No partial results'],
+        'no-late-write':['取消后不回写','No late writes'],'linked-tests':['重跑关联测试','Rerun linked tests'],
+        frontend:['前端','Frontend'],backend:['后端','Backend'],documentation:['文档','Docs'],investigation:['调查','Investigate'],
+        failure:['有失败记录，建议先排查','Failure recorded. Investigate first.'],missing:['还没看到回归结果','No regression results observed'],
+        stale:['变更后需要重新核验','Recheck after changes'],incomplete:['测试证据不完整','Incomplete test evidence']
+      };
+      const label=key=>labels[key]?tr(...labels[key]):pathLabel(key);
+      const rows=run.candidates, n=rows.length, facts=run.context;
+      const reasons=[facts.files && tr('已分析 '+facts.files+' 个文件',facts.files+' files analyzed'),
+        facts.issues && tr('回答提到 '+facts.issues+' 个问题',facts.issues+' issues mentioned'),
+        facts.linked && tr(facts.linked+' 处测试引用',facts.linked+' test references'),
+        facts.async && tr(facts.async+' 行异步调用',facts.async+' async lines')].filter(Boolean);
+      if(!n && !run.taken && !run.previous && !run.audit?.issue)return null;
+      const merge=run.taken||run.previous?.interrupted;
+      const active=rows.find(row=>row.key===focus) || run.taken;
+      function detail(row) {
+        if(row.waves?.length)return row.waves.map(group=>group.map(label).join(' + ')).join(' → ');
+        if(row.steps?.length)return row.steps.join(' → ');
+        return row.checks.map(label).join(' → ');
+      }
+      return h('section',{className:'dsh-paths','data-task-paths':run.turn,'aria-label':tr('下一步预演','Next steps')},
+        h('style',null,pathCSS),
+        merge && h('div',{className:'path-merge','data-path-joined':run.taken?.key||'resume'},
+          h('svg',{viewBox:'0 0 32 20','aria-hidden':true},h('path',{d:'M2 2 Q10 2 15 10 H30 M2 18 Q10 18 15 10 M2 10 H15'})),
+          h('b',null,run.taken?tr('已接续','Continuing')+' '+label(run.taken.key):tr('恢复中断任务','Resuming interrupted work')),
+          run.taken?.checks.slice(0,3).map(label).join(' → ')),
+        h('div',{className:'path-head'},
+          n>0 && h('b',null,tr('下一步预演','Next steps')),
+          reasons.length>0 && h('span',null,reasons.join(' · ')),
+          localSkill && h('span',{className:'path-merge','data-skill-preload':true},
+            localSkill.name+' · '+(localSkill.reused?tr('已复用','Reused'):tr('已预读 '+localSkill.lines+' 行','Read '+localSkill.lines+' lines'))),
+          run.audit?.issue && h('span',{className:'path-check'},label(run.audit.issue)),
+          run.audit?.test==='observed' && h('span',{className:'path-merge'},tr('已观察到测试通过','Passing test report observed')),
+          run.audit?.ci && h('span',{className:run.audit.ci==='success'?'path-merge':'path-check'},
+            tr('当前提交 CI ','CI on observed commit ')+({success:tr('通过','passed'),pending:tr('进行中','pending'),
+              failure:tr('失败','failed'),incomplete:tr('未通过核验','incomplete')})[run.audit.ci]),
+          run.receipt?.matched.length>0 && h('span',null,tr('已观察到 ','Observed ')+run.receipt.matched.join(' → ')),
+          run.receipt?.failed>0 && h('span',{className:'path-check'},tr('工具失败 ','Tool errors ')+run.receipt.failed),
+          run.audit?.switched && h('span',{className:'path-check'},reviewLabel('review-branch')),
+          run.budget.mode!=='normal' && run.budget.deferred>0 && h('span',null,tr('已暂缓 '+run.budget.deferred+' 个方向',run.budget.deferred+' deferred'))),
+        n>0 && (!merge || !live) && h('div',{className:'path-list'},
+          h('svg',{viewBox:'0 0 28 '+n*32,preserveAspectRatio:'none','aria-hidden':true},
+            ...rows.map((row,i)=>h('path',{key:row.key,'data-primary':focus===row.key,d:'M1 0 C1 '+(16+i*32)+' 6 '+(16+i*32)+' 28 '+(16+i*32)}))),
+          ...rows.map(row=>h('button',{key:row.key,type:'button','data-path':row.key,'aria-pressed':focus===row.key,
+            disabled:live,title:row.draft,onMouseDown:e=>e.preventDefault(),onClick:()=>pick(row.key)},
+            h('i',{'aria-hidden':true}),h('b',null,label(row.key)),h('span',null,detail(row)),
+            h('small',null,row.skill || (row.observations ? tr('已接续 ','Used ')+row.observations+'×' : row.tools.slice(0,2).join(' + ')))))),
+        active?.cases?.length>0 && h('details',{className:'path-cases',key:active.key},
+          h('summary',null,tr('用例草稿','Test design')+' ('+active.cases.length+')'),
+          ...active.cases.map(([scenario,expect,count])=>h('div',{className:'path-merge',key:scenario},
+            label(scenario)+' × '+count+' → '+label(expect)))));
+    }
+
     function Trace({turn, draft, request, disclosure}) {
       const view = draft?.visual;
       if (!view || view.turn !== turn || !Array.isArray(view.marks) || !Array.isArray(view.recent) || !Array.isArray(view.budget?.limits)) return null;
@@ -4055,6 +4331,21 @@ window.__ModuleLoader__.load({
       let choice = enabled && settled ? chooseHint(text, data, delta) : null;
       const resume = React.useRef(null);
       const basis = JSON.stringify([sessionId, cwd, revision, turnKey]);
+      const [pathChoice, choosePath] = React.useState(null);
+      const lastPaths = React.useRef(null);
+      const run=data?.draftPreview?.visual?.trajectory;
+      const scopeKey=JSON.stringify([sessionId,cwd,turnKey]);
+      const pathAllowed=!!(surface && available && !privateText(text) && !data?.director?.quiet && !data?.director?.manual &&
+        !data?.director?.canvasOnly && !data?.draftPreview?.guidance?.muted && exchange?.phase!=='skip');
+      if(!pathAllowed || lastPaths.current?.owner!==scopeKey)lastPaths.current=null;
+      if(pathAllowed && !text && run?.turn===exchange?.turn && Array.isArray(run?.candidates))
+        lastPaths.current={owner:scopeKey,run,until:Date.now()+90000};
+      const trajectory=pathAllowed && lastPaths.current?.until>Date.now() && (!text?run===lastPaths.current.run:true) ? lastPaths.current.run : null;
+      const selectedPath=trajectory?.candidates.find(row=>pathChoice?.basis===basis && row.key===pathChoice.key);
+      const typedPath=text.trim() && trajectory?.candidates.find(row=>
+        row.draft.startsWith(text) || ({tests:/测试|回归|test/i,fix:/修复|排查|fix/i,review:/审查|review/i,
+          performance:/性能|耗时|performance/i,structure:/重构|架构|refactor/i,gate:/发布|验收|release/i,
+          workflow:/工作流|workflow/i,team:/团队|分工|team/i})[row.key]?.test(text));
       const [suppressed, suppress] = React.useState('');
       const [accepted, acknowledge] = React.useState(null);
       const filled = React.useRef(null);
@@ -4079,6 +4370,10 @@ window.__ModuleLoader__.load({
             (completion?.learned || completion?.project || completion?.alternative || continuation || !choice?.insert || choice.kind === 'refine'))) {
           choice = completion ? { ...completion, state: choice?.state } : caret.start < text.length ? null : choice;
         }
+      }
+      if(typedPath && settled && caret?.start===text.length && typedPath.draft.startsWith(text) &&
+          text.length>=2 && text.length<typedPath.draft.length && !choice?.guidance && !choice?.impact && !choice?.directed) {
+        choice={kind:'completion',label:typedPath.key,insert:typedPath.draft.slice(text.length),local:true,until:lastPaths.current.until};
       }
       // Only a local answer produced on the PREVIOUS confirmed claim
       // qualifies. Never compute on demand and call that a prediction.
@@ -4129,6 +4424,53 @@ window.__ModuleLoader__.load({
       if (shape?.reply && (streaming || (enabled && exchange.phase==='complete' && Date.now() < exchange.end+90000)) &&
           !choice?.directed && !['workspace','lab','handoff','prepared'].includes(choice?.kind))
         choice = {kind:'reply',label:shape.reply,insert:shape.reply,local:true,until:streaming?undefined:exchange.end+90000};
+      // Keep the answer surface and the next draft independent. In particular,
+      // a generated table is useful at the same time as a follow-up question.
+      const [skippedPrompt, skipPrompt] = React.useState(null);
+      const blank = proactive && enabled && exchange?.phase === 'complete' &&
+        !data?.draftPreview?.guidance?.muted && skippedPrompt !== turnKey;
+      const paired = choice?.kind === 'workspace' || choice?.kind === 'lab';
+      const genericNext = choice?.kind === 'next' && !choice.directed &&
+        /^(?:总结要点|总结一下|继续|下一步|summarize|continue)$/i.test(choice.insert?.trim());
+      const suggest = !choice || paired || genericNext || choice.kind === 'reply' || choice.kind === 'followup';
+      const multi = (override?.sessionPrompt ?? stats?.dashboardSettings?.sessionPrompt) === true;
+      // DSH clears partial blocks before the committed message and idle flag
+      // appear. Keep the same branch across those renders. Never reuse a
+      // revision after typing, dismissing or changing the owning turn.
+      const branch = React.useRef(null);
+      const early = multi && proactive && streaming && exchange.answer?.length >= 48 &&
+        /[。！？.!?；\n]/.test(exchange.answer) && !/[|｜]|DSML/i.test(exchange.answer) &&
+        !/金额|预算|总额|人均|每人|表格|合计|统计|计算|budget|total|calculate|\btable\b/i.test(exchange.request);
+      const checkCost = blank && !choice?.directed && (suggest || choice.kind === 'next') &&
+        Date.now() < exchange.end+90000 && costCheck(exchange);
+      const preferredPath=blank && !choice?.directed && (selectedPath || (trajectory?.audit?.issue && trajectory.candidates[0]));
+      const allowed = !!(!preferredPath && !checkCost && proactive && published && suppressed !== basis && skippedPrompt !== turnKey &&
+        !data?.draftPreview?.guidance?.muted && (override?.modelPrompt ?? stats?.dashboardSettings?.modelPrompt) === true);
+      const canStart = allowed && !!data && (blank || early) && !choice?.directed && (suggest || choice.kind === 'next');
+      const running = allowed && multi && branch.current?.basis === basis &&
+        (session?.running || exchange?.phase === 'complete' || exchange?.phase === 'responding');
+      React.useEffect(() => {
+        if (canStart) branch.current = { basis, turn:exchange.turn };
+        else if (!running) branch.current = null;
+      }, [basis, canStart, running, exchange?.turn]);
+      const active = useModelPrompt(!!(canStart || running), sessionId,
+        exchange?.turn ?? (running ? branch.current.turn : undefined), revision, basis, multi);
+      const sample = canStart ? active : null;
+      const generated = sample?.prompt;
+      if (checkCost || preferredPath || (blank && (suggest || generated ||
+          (trajectory?.context?.issues && choice?.kind==='next' && !choice.directed))) || (early && generated)) {
+        const prompt = nextPrompt(exchange, prepared.current?.workspace?.kind, !choice || paired);
+        // Prefer a specific answer question over a generic checklist.
+        const proposed = selectedPath?.draft || checkCost || preferredPath?.draft || generated ||
+          (trajectory?.context?.issues || genericNext ? trajectory?.candidates[0]?.draft : null) || (shape?.reply && !shape.genericReply ? shape.reply : prompt || shape?.reply || trajectory?.candidates[0]?.draft);
+        if (proposed && !exchange.request.includes(proposed) && !exchange.answer.includes(proposed)) {
+          const proposal = { insert: proposed, local: true, model: !!generated,
+            preview: !!sample && (sample.preview || !blank), receipt:sample?.receipt,
+            ...(sample?.until ? {until:sample.until} : checkCost ? {until:exchange.end+90000} : {}) };
+          choice = paired ? { ...choice, ...proposal, paired:true }
+            : { kind:'reply', label:proposed, ...proposal };
+        }
+      }
       const dialogue = data?.draftPreview?.dialogue;
       if (available && settled && dialogue && dialogue.mode === dialogueMode && exchange?.turn === dialogue.turn &&
           !data.director?.manual && !data.director?.quiet && !data.director?.canvasOnly && exchange.answer &&
@@ -4150,7 +4492,7 @@ window.__ModuleLoader__.load({
           done.revision + 1 === revision) {
         choice = choice?.state ? { kind: 'status', label: '', state: choice.state } : null;
       }
-      const key = JSON.stringify([sessionId, cwd, revision, turnKey, data?.director?.revision, choice?.kind === 'next' ? data?.turnId : null, choice?.id, choice?.kind, choice?.label, choice?.impact, choice?.guidance?.token, caret?.start]);
+      const key = JSON.stringify([sessionId, cwd, revision, turnKey, data?.director?.revision, choice?.kind === 'next' ? data?.turnId : null, choice?.id, choice?.kind, choice?.label, choice?.model, choice?.preview, choice?.insert, choice?.impact, choice?.guidance?.token, caret?.start]);
       const ignored = !requested && hidden?.sessionId === sessionId && (hidden.key === key ||
         (choice?.id && choice.id === hidden.id) || (hidden.until > Date.now() && choice?.kind === hidden.kind));
       const hint = ignored || (surface && (suppressed === basis || privateText(text) ||
@@ -4166,20 +4508,46 @@ window.__ModuleLoader__.load({
         ? answerItems(exchange.answer) : [];
       const span = hint?.insert && (caret || ((!surface || checklist.length) && capture(inputActions, text, revision)));
       const actionable = hint?.insert && !!span;
-      const visible = !!hint && (!hint.insert || actionable) && (!hint.insert || text.length + hint.insert.length <= MAX_TEXT);
+      const visible = !!hint && (hint.paired || !hint.insert || actionable) && (!hint.insert || text.length + hint.insert.length <= MAX_TEXT);
+      const shownPrompt = React.useRef(null);
+      const reportPrompt = action => {
+        if (action === 'accepted' || action === 'dismissed') shownPrompt.current = null;
+        return promptFeedback(sessionId, exchange?.turn, revision, hint?.receipt, action);
+      };
+      React.useEffect(() => {
+        const old = shownPrompt.current;
+        if (old && (old.turnKey !== turnKey || text || !multi)) {
+          shownPrompt.current = null;
+          if (multi && text && old.turnKey === turnKey) promptFeedback(sessionId, old.turn, old.revision, old.receipt, 'ignored');
+        }
+        if (visible && hint.receipt && !hint.preview && old?.receipt !== hint.receipt) {
+          shownPrompt.current = {turnKey, turn:exchange.turn, revision, receipt:hint.receipt};
+          reportPrompt('shown');
+        }
+      }, [visible, hint?.receipt, hint?.preview, turnKey, !!text, multi]);
       const next = visible && hint.kind === 'next';
       let content = null;
       const disclosure=React.useRef(null);
       if(!available||!turnKey)disclosure.current=null;
       else if(disclosure.current?.turnKey!==turnKey)disclosure.current={turnKey,open:false};
-      const trace = surface && available && !text && !data?.director?.quiet && !data?.director?.manual &&
+      const trail = surface && available && !text && !data?.director?.quiet && !data?.director?.manual &&
         !data?.director?.canvasOnly && Number.isSafeInteger(exchange?.turn) && exchange.phase !== 'skip' &&
         h(Trace, { key: turnKey, disclosure:disclosure.current,turn: exchange.turn, draft: data?.draftPreview, request: exchange.request });
+      const paths = trajectory && !ignored && suppressed!==basis && (!text || typedPath) && !composing &&
+        futurePaths(trajectory, typedPath?.key || selectedPath?.key ||
+          trajectory.candidates.find(row=>row.draft===hint?.insert)?.key, key=>{
+            const editor=editors.get(sessionId)?.current;
+            if(editor?.rev!==revision || editor?.cwd!==cwd || editor?.turn!==turnKey || composingNow.current)return;
+            choosePath({key,basis});
+            surface.node?.focus?.({preventScroll:true});
+          },!!session?.running || !!text,data?.draftPreview?.visual?.localSkill);
+      const trace=paths ? h(React.Fragment,null,paths,trail) : trail;
       React.useEffect(() => {
         if (inline) target.render(content || trace ? { address,
           content: trace ? h(React.Fragment, null, trace, content) : content } : null);
-      }, [target, address, key, visible, inputActions, exchange?.answer, data, hint?.until, copied, streaming, surface, accepted]);
-      const placeholder = usePlaceholder(sessionId, !surface && next && !inline && !hint.directed && !hint.state && hint.label.length <= 48 ? hint.label : '');
+      }, [target, address, key, visible, inputActions, exchange?.answer, data, hint?.until, copied, streaming, surface, accepted, pathChoice, text]);
+      const idlePrompt = surface && !surface.focused && blank && hint?.insert && !privateText(hint.insert) ? hint.insert : '';
+      const placeholder = usePlaceholder(sessionId, idlePrompt || (!surface && next && !inline && !hint.directed && !hint.state && hint.label.length <= 48 ? hint.label : ''), !!idlePrompt);
       current.current = visible ? { key, text, revision, sessionId, inputActions, conversationKey: turnKey } : null;
       React.useEffect(() => {
         if (!visible || !hint.until) return;
@@ -4227,18 +4595,19 @@ window.__ModuleLoader__.load({
         h(StreamView,{shape,carry:carryTable,turn:turnKey});
       const nativeAllowed=!!(surface && available && openStage && !privateText(text) && !composing);
       const category=nativeAllowed && classify(text && !text.startsWith('/') ? text : exchange?.request);
+      const activeSkill=typedPath?.skill || selectedPath?.skill || trajectory?.taken?.skill || trajectory?.candidates[0]?.skill;
       React.useEffect(()=>{
         if(globalThis[hostKey]!==hostBridge)return;
         if(!optedIn){if(dialogueMode) {resetCatalog();notifyHost();}return;}
         if(!surface)return;
         if(optedIn && text.startsWith('/') && catalog?.sessionId===sessionId)return;
-        const model=nativeAllowed?{category,turn:exchange?.turn,sessionId,resume:comeback,homeSeat,
+        const model=nativeAllowed?{category,activeSkill,turn:exchange?.turn,sessionId,resume:comeback,homeSeat,
           preview:slotPreview,locate:seat,key:turnKey}:null;
         publishHost(sessionId,model);
         return ()=>{
           if(hostViews.get(sessionId)===model){hostViews.delete(sessionId);notifyHost();}
         };
-      },[sessionId,cwd,!!surface,nativeAllowed,optedIn,dialogueMode,text.startsWith('/'),category,comeback?.revision,turnKey,exchange?.answer,!!slotPreview]);
+      },[sessionId,cwd,!!surface,nativeAllowed,optedIn,dialogueMode,text.startsWith('/'),category,activeSkill,comeback?.revision,turnKey,exchange?.answer,!!slotPreview]);
       const decorated = draftStage && h(React.Fragment,null,h('style',null,sceneCSS),draftStage);
       const suggestion = present();
       if (receipt && !suggestion) return receipt;
@@ -4268,11 +4637,17 @@ window.__ModuleLoader__.load({
           const valid = () => !composingNow.current && (!hint?.until || Date.now() < hint.until) &&
             motionSpan(surface, inputActions, text, revision)?.start === caret.start;
           const plan = justAccepted && !accepted.partial ? accepted.plan : hint && motionPlan(hint, data, text, exchange);
-          if (inline && hint?.kind !== 'dialogue' && !decorated && !(hint?.packet && data?.draftPreview?.visual?.plan?.team)) content = plan;
-          return h(Motion, { node: surface.node, view: { identity: key, phrase,
+          if (inline && !hint?.paired && hint?.kind !== 'dialogue' && !decorated && !(hint?.packet && data?.draftPreview?.visual?.plan?.team)) content = plan;
+          return h(Motion, { node: surface.node, view: { identity: key, phrase, model: hint?.model, preview: hint?.preview,
             material:optedIn && data?.draftPreview?.state==='ready' && data.draftPreview.files?.length ?
               tr('已备 '+data.draftPreview.files.length+' 份',data.draftPreview.files.length+' prepared'):null, alternative: hint?.alternative, preparing: hint?.state === 'preparing' && data?.draftPreview?.state === 'preparing', pos: caret.start, text, partial, searching, placed: justAccepted,
-            message, pending, accept, valid, dismiss: silent => { resume.current = null; suppress(basis); if (!silent) dismiss?.(); } } },
+            message, pending, accept, valid, dismiss: silent => {
+              resume.current = null;
+              if (!silent && hint?.receipt) reportPrompt('dismissed');
+              if (hint?.paired) { skipPrompt(turnKey); return; }
+              suppress(basis);
+              if (!silent) dismiss?.();
+            } } },
             decorated || (!inline && plan));
         };
         const justAccepted = accepted && accepted.text === text && accepted.sessionId === sessionId &&
@@ -4448,6 +4823,7 @@ window.__ModuleLoader__.load({
         }
 
         const accept = async (items = [], alternate, piece, stillValid = () => true) => {
+          if (hint.preview) return;
           const id = alternate ? alternate.id : hint.id;
           const phrase = alternate ? alternate.description : hint.insert;
           const record = name => { if (!hint.local) postSuggestionEvent(sessionId, id, name, data?.director?.revision); };
@@ -4457,6 +4833,11 @@ window.__ModuleLoader__.load({
               !composingNow.current && stillValid() && !(hint.until && hint.until <= Date.now());
           };
           if (!valid()) return;
+          if (hint.receipt) {
+            const checked = await reportPrompt('check');
+            if (!valid()) return;
+            if (!checked) { skipPrompt(turnKey); hide(); return; }
+          }
           if (hint.grounded) {
             // Recheck identity, permissions and categories even on a partial
             // acceptance. No script command ever becomes an insertion.
@@ -4517,6 +4898,7 @@ window.__ModuleLoader__.load({
           }
           hide();
           if (!ok) { record('failed'); return; }
+          if (hint.receipt) reportPrompt('accepted');
           if(surface)acceptedInk(surface.node,span.start,prompt);
           const result = text.slice(0, span.start) + prompt + text.slice(span.end);
           if (surface) {
@@ -4530,15 +4912,18 @@ window.__ModuleLoader__.load({
           record('inserted');
         };
         const dismiss = () => { if (current.current?.key === key) { event('dismissed'); hide(); } };
-        if (surface && caret && actionable && !checklist.length && !privateText(hint.insert)) {
-          const partial = !hint.grounded && !hint.packet && !hint.impact && !hint.id && caret.start === text.length &&
+        const inlinePrompt = () => {
+          if (!surface || !caret || !actionable || checklist.length || privateText(hint.insert)) return null;
+          const partial = !hint.preview && !hint.grounded && !hint.packet && !hint.impact && !hint.id && caret.start === text.length &&
             firstSegment(hint.insert) !== hint.insert;
-          const state = justAccepted ? tr('已插入一段', 'Inserted a phrase') : progress ||
+          const state = hint.preview ? tr('下一句预测中', 'Predicting your next message') : justAccepted ? tr('已插入一段', 'Inserted a phrase') : progress ||
             (text ? tr('预测已就绪', 'Prediction ready') : tr('下一步已就绪', 'Next step ready'));
           return motion(hint.insert, (piece, valid) => accept([], null, piece, valid), dismiss,
             state + (partial ? tr('  ·  → 插入一段', '  ·  → Insert part') : ''),
             partial, hint.state === 'preparing');
-        }
+        };
+        const ghostInput = inlinePrompt();
+        if (ghostInput && !hint.paired) return ghostInput;
         if (inline && hint.kind === 'handoff') {
           content = h(Handoff, { key, packet: hint.packet, zh: hint.zh, insert: () => accept(), dismiss });
           return null;
@@ -4564,11 +4949,11 @@ window.__ModuleLoader__.load({
             } catch { return false; }
           };
           content = h(Workspace, { key: turnKey, spec: hint.workspace, automatic: !!surface && !hint.workspace.fallback, insert, dismiss });
-          return null;
+          return ghostInput;
         }
         if (inline && hint.kind === 'lab') {
           content = h(InteractiveLab, { key: turnKey, spec: hint.spec, dismiss });
-          return null;
+          return ghostInput;
         }
         if (inline && actionable && (next || hint.kind === 'followup')) {
           const items = checklist;
@@ -4743,8 +5128,17 @@ window.__ModuleLoader__.load({
       const saved = props && props.savedSettings && typeof props.savedSettings === 'object' ? props.savedSettings : {};
       const [mode, setMode] = React.useState(saved.mode || 'balanced');
       const [concurrency, setConcurrency] = React.useState(saved.backgroundConcurrency || 2);
-      const network = saved.allowNetworkPrediction === true;
-      const extraModel = saved.allowExtraModelPrediction === true;
+      const [modelPrompt, setModelPrompt] = React.useState(saved.modelPrompt === true);
+      const [multi, setMulti] = React.useState(saved.sessionPrompt === true);
+      const [host, setHost] = React.useState(saved.hostPrompt === true);
+      const sessionPrompt = modelPrompt && multi;
+      const hostPrompt = sessionPrompt && host;
+      function changeMulti(value) {
+        setMulti(value);
+        if (!value) setHost(false);
+      }
+      const network = modelPrompt || (!saved.modelPrompt && saved.allowNetworkPrediction === true);
+      const extraModel = modelPrompt || (!saved.modelPrompt && saved.allowExtraModelPrediction === true);
       const [localLearning, setLocalLearning] = React.useState(saved.localLearning !== false);
       const [proactiveHints, setProactiveHints] = React.useState(saved.proactiveHints === true);
       const [dialogueMode, setDialogueMode] = React.useState(saved.dialogueMode ?? 'local');
@@ -4759,7 +5153,7 @@ window.__ModuleLoader__.load({
         allowNetworkPrediction: network,
         allowExtraModelPrediction: extraModel,
         localLearning,
-        proactiveHints, dialogueMode,
+        proactiveHints, dialogueMode, modelPrompt, sessionPrompt, hostPrompt,
         currentHostSettings: current,
       };
       const json = JSON.stringify(config, null, 2);
@@ -4788,13 +5182,13 @@ window.__ModuleLoader__.load({
               allowNetworkPrediction: network,
               allowExtraModelPrediction: extraModel,
               localLearning,
-              proactiveHints, dialogueMode, confirmDialogue: consent,
+              proactiveHints, dialogueMode, confirmDialogue: consent, modelPrompt, confirmModelPrompt: modelPrompt, sessionPrompt, confirmSessionPrompt: sessionPrompt, hostPrompt, confirmHostPrompt: hostPrompt,
             }),
           }).then((response) => {
             if (!response.ok) throw new Error('Settings unavailable');
             return response.json();
           }).then(result => {
-            for (const notify of controls) notify({ enabled: result.settings.proactiveHints === true, dialogueMode: result.settings.dialogueMode });
+            for (const notify of controls) notify({ enabled: result.settings.proactiveHints === true, modelPrompt: result.settings.modelPrompt === true, sessionPrompt: result.settings.sessionPrompt === true, dialogueMode: result.settings.dialogueMode });
             setStatus(result.persisted ? tr('设置已保存', 'Settings saved') : tr('已保存，本次运行有效', 'Saved in memory'));
           })
             .catch(() => setStatus(tr('保存失败，请重试', 'Save unavailable'))).finally(() => setSaving(false));
@@ -4854,14 +5248,26 @@ window.__ModuleLoader__.load({
           .dsh-settings .minor {display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0}
         `),
         toggle(tr('上下文预测与下一步建议', 'Context and next-step suggestions'),
-          tr('根据任务和回复提前准备下一步。基础补全在本地运行。Tab 接受，→ 分段，Esc 忽略。', 'Prepare the next step from tasks and replies. Basic completions run locally. Tab accepts, → inserts a phrase, Esc dismisses.'),
-          proactiveHints, setProactiveHints),
+          tr('回答后在空输入框显示下一句建议。Tab 填入草稿，→ 分段，Esc 忽略。不会自动发送。', 'Suggest the next prompt in the empty composer after a reply. Tab inserts, → accepts a phrase, Esc dismisses. Never auto-sends.'),
+          proactiveHints, value => { setProactiveHints(value); if (!value) { setModelPrompt(false); changeMulti(false); } }),
+        dialogueMode !== 'private' && current.modelPromptAllowed !== false &&
+          toggle(tr('用当前会话模型预测下一句', 'Predict with the current chat model'),
+            tr('同时开启下一步建议。空输入框会把本轮问题与回答节选发给当前模型，每轮最多额外请求一次，可能计费。不传草稿，不调用工具。', 'Also enables suggestions. With an empty composer, send this turn’s question and answer excerpts to the current model. Up to one extra, potentially billed request per turn. No drafts or tools.'),
+            modelPrompt, value => { setModelPrompt(value); if (value) setProactiveHints(true); else changeMulti(false); }),
+        modelPrompt && dialogueMode !== 'private' && toggle(
+          tr('结合最近几轮，提前预测', 'Predict early with recent turns'),
+          tr('允许同一模型额外参考本会话最近 4 轮问答节选和工具成败次数。回答中即可预览，完成后按 Tab 采纳。与单轮共用一次请求额度，输入费用可能增加。', 'Include up to four prior exchanges and tool outcome counts from this session. Preview during the answer and use Tab after verification. Same one-call limit, potentially more input tokens.'),
+          sessionPrompt, changeMulti),
+        sessionPrompt && dialogueMode !== 'private' && toggle(
+          tr('复用主会话请求前缀', 'Reuse the chat request prefix'),
+          tr('允许向同一模型再次发送本轮系统提示和工具声明，可能包含项目资料。不会执行工具。输入费用可能增加，缓存命中由服务商决定。', 'Resend system instructions and tool schemas to the same model. May include project data and increase input charges. No tool execution. Cache hits depend on the provider.'),
+          hostPrompt, setHost),
         h('div', { className: 'spec-row' }, h('span', null, h('strong', null, tr('双向预测交互', 'Two-way prediction')),
           h('small', null, tr('输入建议控制预览显示。切换模式后从下一轮开始推演。', 'Hints control visibility. New mode applies to previews from the next turn.'))),
           h('select', { 'aria-label': tr('双向预测交互', 'Two-way prediction'), value: dialogueMode,
             style: { font: 'inherit', color: 'inherit', background: 'var(--hover)', border: '1px solid var(--line)', borderRadius: 8, padding: 7 },
-            onChange: e => { setDialogueMode(e.target.value); setConsent(false); } },
-            h('option', { value: 'local' }, tr('本地感知', 'Local only')),
+            onChange: e => { setDialogueMode(e.target.value); if (e.target.value === 'private') { setModelPrompt(false); changeMulti(false); } setConsent(false); } },
+            h('option', { value: 'local' }, tr('本地感知', 'Local context')),
             h('option', { value: 'collaborate' }, tr('实时协作', 'Shared intent')),
             h('option', { value: 'guide' }, tr('主动引导', 'Guided')),
             h('option', { value: 'private' }, tr('私密输入', 'Private input')))),
@@ -5151,13 +5557,31 @@ window.__ModuleLoader__.load({
         header,
         h('div', { style: { color: COLORS.muted, fontSize: '13px' } },
           stats.settings?.enabled === false ? tr('插件已停用', 'Plugin disabled') : tr('插件已启用', 'Plugin enabled'),
-          stats.settings?.extraModelCallsPerTurn === 0 && stats.settings?.networkPrediction === false
+          stats.dashboardSettings?.modelPrompt ? tr(' · 当前会话模型预测已开启', ' · Current chat model predictions on')
+          : stats.settings?.extraModelCallsPerTurn === 0 && stats.settings?.networkPrediction === false
             ? tr(' · 本地预测，不额外调用模型', ' · Local predictions, no extra model calls')
             : tr(' · 请在诊断中核对网络与模型配置', ' · Check network and model settings in diagnostics')),
         h('h2', { style: { margin: 0, fontSize: '15px' } }, tr('输入与隐私', 'Personalization settings')),
         h(PluginSettings, { key: 'plugin-settings', settings: objectOf(stats.settings), savedSettings: objectOf(stats.dashboardSettings) }),
         h('h2', { style: { margin: 0, fontSize: '15px' } }, tr('本次运行', 'Work overview')),
         runDistribution(stats),
+        stats.dashboardSettings?.sessionPrompt && stats.modelPrompts && h('div', {
+          style:{ fontSize:'13px', lineHeight:1.7, color:COLORS.muted, fontVariantNumeric:'tabular-nums' }
+        }, [
+          [tr('节流跳过','Throttled'), stats.modelPrompts.throttled??0],
+          [tr('精简请求','Compacted'), stats.modelPrompts.compacted??0],
+          [tr('提前预测','Early calls'), stats.modelPrompts.early],
+          [tr('已撤回','Withdrawn'), stats.modelPrompts.invalidated],
+          [tr('已采纳','Accepted'), stats.modelPrompts.accepted],
+          [tr('改写后发送','Edited'), stats.modelPrompts.edited],
+          [tr('已忽略','Ignored'), stats.modelPrompts.ignored + stats.modelPrompts.dismissed],
+          ...(stats.dashboardSettings.hostPrompt ? [
+            [tr('沿用前缀','Host prefix'), stats.modelPrompts.hostRequests],
+            [tr('回退精简','Compact fallbacks'), stats.modelPrompts.hostFallbacks],
+            [tr('前缀请求缓存读取','Cache reads on prefix requests'), stats.modelPrompts.hostCacheReadTokens == null ? '—' : stats.modelPrompts.hostCacheReadTokens+' tok'],
+          ] : []),
+          [tr('缓存读取','Cache reads'), stats.modelPrompts.cacheReadTokens == null ? '—' : stats.modelPrompts.cacheReadTokens+' tok'],
+        ].map(([k,v]) => k+' '+v).join('  ·  ')),
         h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(100%,130px),1fr))', gap: '12px' } },
           [cards[0], cards[1], metricCard(tr('额外预测调用', 'Extra prediction calls'), stats.cost?.predictionCalls ?? '—', 'calls')]),
         h('details', { style: { borderTop: '1px solid ' + COLORS.border, minWidth: 0, paddingTop: '12px' } },
@@ -5297,12 +5721,12 @@ window.__ModuleLoader__.load({
       const entry=catalog;
       if(!entry || entry.until<=Date.now() || (kind==='skills' && entry.sessionId!==sessionId) ||
         !Array.isArray(rows) || rows.length>1000)return rows;
-      const first=[],rest=[];
+      const first=[],rest=[],selected=[];
       for(const row of rows){
         const name=typeof row?.name==='string'?row.name.slice(0,180):'';
-        (entry.category[3].test(name)?first:rest).push(row);
+        (kind==='skills' && entry.activeSkill===name ? selected : entry.category?.[3].test(name)?first:rest).push(row);
       }
-      return first.length?[...first,...rest]:rows;
+      return first.length || selected.length ? [...selected,...first,...rest]:rows;
     }
     function notifyHost(){for(const update of hostListeners)update();}
     function resetCatalog(){
@@ -5313,8 +5737,8 @@ window.__ModuleLoader__.load({
       if(!model){hostViews.delete(owner);if(catalog?.sessionId===owner)resetCatalog();notifyHost();return;}
       hostViews.set(owner,model);
       resetCatalog();
-      if(model.category){
-        catalog={sessionId:model.sessionId,category:model.category,until:Date.now()+60000};
+      if(model.category || model.activeSkill){
+        catalog={sessionId:model.sessionId,category:model.category,activeSkill:model.activeSkill,until:Date.now()+60000};
         catalogTimer=setTimeout(()=>{resetCatalog();notifyHost();},60000);
         catalogTimer.unref?.();
       }
@@ -5382,7 +5806,7 @@ window.__ModuleLoader__.load({
     const hostBridge=Object.freeze({
       mount(kind,props){return h(HostView,{...props,kind});},
       hint(sessionId,name){
-        return catalog?.sessionId===sessionId && catalog.until>Date.now() && typeof name==='string' && catalog.category[3].test(name)
+        return catalog?.sessionId===sessionId && catalog.until>Date.now() && typeof name==='string' && (catalog.activeSkill===name || catalog.category?.[3].test(name))
           ?tr('当前任务 · ','Current task · '):'';
       },
       rank(kind,rows,id){try{return rankCatalog(kind,rows,id);}catch{return rows;}}

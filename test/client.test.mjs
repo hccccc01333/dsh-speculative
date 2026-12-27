@@ -157,7 +157,19 @@ test('status and dashboard components render aggregate stats with a stub React',
     return settings.type(settings.props);
   };
   const controls = renderSettings();
-  assert.deepEqual(elements(controls, 'input').filter(i => i.props.role === 'switch').map(i => i.props.checked), [false, true]);
+  assert.deepEqual(elements(controls, 'input').filter(i => i.props.role === 'switch').map(i => i.props.checked), [false, false, true]);
+  const switches = view => elements(view, 'input').filter(i => i.props.role === 'switch');
+  switches(controls)[1].props.onChange({ target: { checked: true } });
+  assert.deepEqual(switches(renderSettings()).map(i => i.props.checked), [true, true, false, true]);
+  switches(renderSettings())[2].props.onChange({ target: {checked:true} });
+  assert.deepEqual(switches(renderSettings()).map(i => i.props.checked), [true, true, true, false, true]);
+  switches(renderSettings())[3].props.onChange({ target: {checked:true} });
+  assert.deepEqual(switches(renderSettings()).map(i=>i.props.checked),[true,true,true,true,true]);
+  switches(renderSettings())[2].props.onChange({ target: {checked:false} });
+  switches(renderSettings())[2].props.onChange({ target: {checked:true} });
+  assert.equal(switches(renderSettings())[3].props.checked,false);
+  switches(controls)[0].props.onChange({ target: { checked: false } });
+  assert.deepEqual(switches(renderSettings()).map(i => i.props.checked), [false, false, true]);
   assert.equal(guideButton(controls, 'Balanced').props['aria-pressed'], true);
   guideButton(controls, 'Conservative').props.onClick();
   const updated = renderSettings();
@@ -168,7 +180,7 @@ test('status and dashboard components render aggregate stats with a stub React',
   modePicker.props.onChange({ target: { value: 'guide' } });
   const shared = renderSettings();
   assert.equal(guideButton(shared, 'Save settings').props.disabled, true);
-  elements(shared, 'input').filter(i => i.props.role === 'switch')[1].props.onChange({ target: { checked: true } });
+  switches(shared)[2].props.onChange({ target: { checked: true } });
   assert.equal(guideButton(renderSettings(), 'Save settings').props.disabled, false);
   const privacy = elements(controls, 'details').find(d => guideButton(d, 'Confirm clear'));
   assert.ok(privacy && !privacy.props?.open);
@@ -251,7 +263,7 @@ function composer(t, { enabled = true, placeholder = true } = {}) {
     const path = url.pathname.split('/').pop();
     const payload = options.body && JSON.parse(options.body);
     let result;
-    if (path === 'stats') result = { dashboardSettings:{localLearning:fixture.learning===true}, nextIntent: { proactiveHints: fixture.enabled, dialogueMode: fixture.dialogueMode ?? 'local' } };
+    if (path === 'stats') result = { dashboardSettings:{localLearning:fixture.learning===true,modelPrompt:!!fixture.generate, sessionPrompt:!!fixture.stream}, nextIntent: { proactiveHints: fixture.enabled, dialogueMode: fixture.dialogueMode ?? 'local' } };
     if (path === 'draft') {
       posts.push(payload);
       result = { ok: true, revision: payload.revision };
@@ -269,6 +281,10 @@ function composer(t, { enabled = true, placeholder = true } = {}) {
       fixture.guidanceRequests.push(payload);
       if (fixture.guidanceWait) await fixture.guidanceWait.promise;
       result = { valid: fixture.guidanceValid !== false };
+    }
+    if (path === 'model-prompt') {
+      if (fixture.stream && !payload.action) return fixture.stream(payload, options.signal);
+      result = await fixture.generate(payload, options.signal);
     }
     if (path === 'intent-feedback') events.push(payload.event);
     if (path === 'next-intents') {
@@ -392,10 +408,10 @@ function composer(t, { enabled = true, placeholder = true } = {}) {
     return fixture.render(ms);
   };
   fixture.button = () => tree?.children.find(c => c?.type === 'button' && c.props.className === 'body');
-  fixture.mountMotion = () => {
+  fixture.mountMotion = (motion = tree) => {
     let remove;
     react.useLayoutEffect = fn => { remove = fn(); };
-    tree.type(tree.props);
+    motion.type(motion.props);
     return remove;
   };
   fixture.dismiss = () => tree.children.at(-1).props.onClick();
@@ -2623,4 +2639,278 @@ test('5.0 repetition never completes sensitive or destructive instructions',asyn
   rows.unshift({...rows[0],messageId:'earlier'});
   const item=await c.type('请把遗留的',900);
   assert.doesNotMatch(item?.props?.view?.phrase||'',/删除/);
+});
+
+test('empty composer offers an editable next prompt alongside a generated workspace', async t => {
+  const c = motionComposer(t);
+  c.tail();
+  exchange(c, {request:'分析销量：华东25件，华南60件', answer:'| 区域 | 销量 | 占比 |\n| --- | --- | --- |\n| 华东 | 25 | 29% |'});
+  const view = await c.render();
+  assert.match(view.props.view.phrase, /销量最低/);
+  assert.equal(c.input.draft, '');
+  const dispose = c.mountMotion();
+  assert.ok(c.key('Tab'));
+  assert.equal(c.input.draft, view.props.view.phrase);
+  assert.equal(c.insertions.length, 1);
+  dispose();
+});
+
+test('a blank draft uses the completed turn, does not write on display and yields to typing', async t => {
+  const c = motionComposer(t);
+  c.tail();
+  exchange(c, {request:'离目标还差多少？', answer:'当前总销量 **140 件**，还差 **20 件**。'});
+  const view = await c.render();
+  assert.match(view.props.view.phrase, /20 件/);
+  assert.equal(c.input.draft, '');
+  assert.deepEqual(c.insertions, []);
+  const old = view.props.view;
+  await c.type('换个方向');
+  await old.accept(old.phrase, () => true);
+  assert.equal(c.input.draft, '换个方向');
+  assert.equal(await c.type(''), null);
+  c.tail(22,2);
+  exchange(c, {turn:2,request:'只剩两天，去掉龙井。',answer:'需要我把餐饮和市内交通也按每天估算一下吗？'});
+  assert.match((await c.render()).props.view.phrase, /餐饮和交通/);
+});
+
+test('no zero-input prediction for sensitive, interrupted, tool markup or opted-out turns', async t => {
+  const c = motionComposer(t);
+  for (const [i, opts] of [
+    {request:'分析销量，不要建议'}, {answer:'密码：123 还差 25 件'}, {reason:'aborted'},
+    {answer:'<｜｜DSML｜｜ invoke name="bash">解释销量变化</｜｜DSML｜｜ invoke>'},
+  ].entries()) {
+    exchange(c,{turn:i+1, request:'解释销量',answer:'还差 25 件。',...opts});
+    assert.equal(await c.render(),null);
+  }
+  exchange(c,{turn:5,request:'解释销量',answer:'还差 25 件。'});
+  c.data.director = { quiet:true };
+  assert.equal((await c.render())?.props?.view,undefined);
+});
+
+test('Escape hides an empty suggestion without closing the editable table or reviving the suggestion on blur', async t => {
+  const c = motionComposer(t);
+  const read = c.tail();
+  exchange(c, {request:'分析销量',answer:'| 区域 | 销量 |\n| --- | --- |\n| 华东 | 25 |'});
+  const view = await c.render();
+  assert.match(view.props.view.phrase, /从高到低/);
+  const dispose = c.mountMotion();
+  assert.ok(c.key('Escape'));
+  dispose();
+  assert.equal(await c.render(), null);
+  c.surface.focused=false;
+  c.surface.node.ownerDocument.activeElement=null;
+  await c.render();
+  assert.equal(c.placeholder(), undefined);
+  assert.ok(read().children.some(child => child?.props?.spec?.kind === 'table'));
+  assert.deepEqual(c.insertions, []);
+});
+
+test('unfocused empty composer shows passive text only, never accepts a stale suggestion', async t => {
+  const c = motionComposer(t);
+  c.tail();
+  exchange(c, {request:'更新后的销售额',answer:'华北销量修正后是 55 件。'});
+  const first = await c.render();
+  assert.match(first.props.view.phrase,/修正前后/);
+  c.surface.focused=false;
+  c.surface.node.ownerDocument.activeElement=null;
+  await c.render();
+  assert.equal(c.placeholder().component().children[0],first.props.view.phrase);
+  assert.equal(c.placeholder().options.select({sessionId:'another'}), null);
+  await first.props.view.accept(first.props.view.phrase, first.props.view.valid);
+  assert.equal(c.input.draft,'');
+  c.input.composing=true;
+  await c.render();
+  assert.equal(c.placeholder(),undefined);
+});
+
+test('local-only basic completion mode does not enable unsolicited empty prompts', async t => {
+  const c=motionComposer(t,{enabled:false});
+  exchange(c,{request:'分析销量',answer:'销量还差 25 件。'});
+  assert.equal(await c.render(),null);
+  assert.equal(c.placeholder(),undefined);
+  assert.equal(c.insertions.length,0);
+});
+
+test('empty composer follows the latest constraint rather than a generic answer keyword', async t => {
+  const c = motionComposer(t);
+  const examples = [
+    ['改去室内展馆，预算 40 元。','雨天参观博物馆。需要把门票、餐饮和交通合起来吗？',/门票、餐饮和交通/],
+    ['保留雨天安排，去掉龙井。','第二天去展馆。需要我把餐饮和交通按每天估算一下吗？',/按天列出预算/],
+    ['接口推迟了，给团队写一句风险提醒。','接口延期影响联调，周五内测存在风险。',/备选排期/],
+    ['What are our sales figures?', 'The western region has a 20% share.',/weakest region/],
+  ];
+  for (const [i,[request,answer,expected]] of examples.entries()) {
+    c.tail(10*(i+1)+2,i+1);
+    exchange(c,{turn:i+1,request,answer});
+    const tree = await c.render();
+    assert.match(tree.props.view.phrase,expected);
+    assert.equal(c.input.draft,'');
+  }
+});
+
+test('an opted-in, completed turn upgrades a local suggestion with the chat model, never auto-sends', async t => {
+  const c = motionComposer(t);
+  c.tail();
+  const requests = [];
+  const prompt = '请按各区域销量占比拆分缺口。';
+  c.generate = payload => { requests.push(payload); return { prompt }; };
+  exchange(c, { request: '离目标还差多少？', answer: '当前总销量 140 件，还差 20 件。' });
+  const local = await c.render();
+  assert.match(local.props.view.phrase, /20 件/);
+  assert.equal(requests.length, 0);
+  const upgrade = await c.render(300);
+  assert.equal(upgrade.props.view.model, true);
+  assert.equal(upgrade.props.view.phrase, prompt);
+  assert.deepEqual(Object.keys(requests[0]).sort(), ['instanceId', 'revision', 'sessionId', 'turn']);
+  await c.render(5000);
+  assert.equal(requests.length, 1);
+  assert.equal(c.input.draft, '');
+  const remove = c.mountMotion();
+  assert.ok(c.key('Tab'));
+  assert.equal(c.input.draft, prompt);
+  assert.deepEqual(c.events, []);
+  remove();
+});
+
+test('typing while a model prompt is pending aborts it and a late reply cannot return', async t => {
+  const c = motionComposer(t);
+  c.tail();
+  let signal, finish;
+  c.generate = (_, s) => { signal = s; return new Promise(resolve => { finish = resolve; }); };
+  exchange(c, { request: '目标还差多少？', answer: '还差 20 件。' });
+  await c.render();
+  await c.render(300);
+  assert.equal(signal.aborted, false);
+  await c.type('换个方向');
+  assert.ok(signal.aborted);
+  finish({ prompt: '请计算销售额。' });
+  await c.render(300);
+  assert.equal(c.input.draft, '换个方向');
+  assert.equal(await c.type(''), null);
+});
+
+test('itinerary uses time slots once and ignores overlapping summary and ranged costs', async t => {
+  const {read} = await workspace(t, '安排杭州旅行行程',
+    '## 一日行程 280 元\n| 时间 | 地点 | 费用 |\n|---|---|---|\n| 08:00–11:30 | 灵隐 | 70 元 |\n| 12:00 | 龙井 | 90 元 |\n| 15:00 | 西湖 | 120 元 |\n| 下午 | 餐食 | 25–30 元 |\n- 西湖门票 120 元\n- 合计 280 元', 'trip');
+  assert.match(JSON.stringify(read()), /280\.00/);
+  assert.equal(elements(read(), 'input').length, 8);
+});
+
+test('table editor removes emphasis markers from whole cells', async t => {
+  const {read} = await workspace(t, '分析表格', '|区域|销售|\n|---|---|\n|**合计**|**140**|', 'table');
+  assert.doesNotMatch(JSON.stringify(read()), /\*\*合计\*\*/);
+  assert.match(JSON.stringify(read()), /合计/);
+});
+
+test('5.1 provisional text cannot be accepted, survives the DSH commit gap and becomes a single editable prompt',async t=>{
+  const c=motionComposer(t);
+  c.tail();
+  const request='请介绍青禾读书会的目标。';
+  const answer='青禾读书会鼓励成员用阅读交流观点。我们会讨论如何共同选书、共享笔记，并在每次见面时交换读书心得，做好活动准备。';
+  const events=[];
+  c.generate = payload => { events.push(payload.action); return {ok:true}; };
+  const streams=[];
+  c.stream = (payload,signal) => {
+    const stream={payload,signal};
+    streams.push(stream);
+    return new Response(new ReadableStream({ start(ctrl) {
+      stream.send = frame => ctrl.enqueue(new TextEncoder().encode(JSON.stringify(frame)+'\n'));
+      stream.close = () => ctrl.close();
+    }}),{headers:{'content-type':'application/x-ndjson'}});
+  };
+  const open=exchange(c,{request,reason:null});
+  open.partial={blocks:[{kind:'text',text:answer}]};
+  await c.render();
+  await c.render(200);
+  assert.equal(streams.length,1);
+  const first=streams[0];
+  assert.equal(first.payload.stream,true);
+  first.send({preview:'请列一份准备清单'});
+  await c.render();
+  const tree=await c.render();
+  const preview = tree.props.view ? tree : tree.children.find(child => child?.props?.view?.preview);
+  assert.equal(preview?.props.view.preview,true);
+  const unmount=c.mountMotion(preview);
+  assert.equal(c.key('Tab'),false);
+  assert.equal(c.input.draft,'');
+  unmount();
+  open.partial=null;
+  await c.render();
+  exchange(c,{request,answer});
+  c.session.running=true;
+  await c.render();
+  c.session.running=false;
+  await c.render();
+  assert.equal(first.signal.aborted,false);
+  const prompt='请列一份准备清单，把选书放在最前面。';
+  first.send({prompt,receipt:'new',expiresAt:Date.now()+60000});
+  first.close();
+  await c.render(200);
+  const final=await c.render();
+  assert.equal(streams.length,1);
+  assert.equal(final.props.view.phrase,prompt);
+  const remove=c.mountMotion();
+  assert.ok(c.key('Tab'));
+  await c.render();
+  assert.equal(c.input.draft,prompt);
+  assert.deepEqual(events,['shown','check','accepted']);
+  remove();
+});
+
+test('5.1 a clear cost discrepancy takes priority locally without sampling or sending',async t=>{
+  const c=motionComposer(t);
+  c.tail();
+  const requests=[];
+  c.generate = payload => { requests.push(payload); return {prompt:'请起草邀请函。'}; };
+  exchange(c,{request:'现在人数改为25人，其他条件不变。请用两句话说清调整后的总额和人均费用，不用工具。',
+    answer:'调整后总额不变，仍为900元，其中场地300元、书400元、茶点200元，按25人计算，人均书费16元、人均茶点费8元。若把场地费也摊到每人，场地人均12元，三项合计人均24元。'});
+  await c.render();
+  const view=await c.render(500);
+  assert.match(view.props.view.phrase,/900 ÷ 25 = 36 元.+24 元/);
+  assert.deepEqual(requests,[]);
+  assert.equal(c.input.draft,'');
+  const remove=c.mountMotion();
+  assert.ok(c.key('Tab'));
+  assert.equal(c.input.draft,view.props.view.phrase);
+  assert.deepEqual(c.events,[]);
+  remove();
+});
+
+for (const answer of ['总额900元，人均费用36元。','总额900元，人均书费16元，人均茶点费8元。',
+  '总额900元，20人参加，人均费用45元。','总额900元，扣除补贴后，人均费用24元。',
+  '总额900元，调整后的总额600元，人均费用24元。','总额900元，人均费用约35元。']) {
+  test('5.1 does not override the next prompt for '+answer,async t=>{
+    const c=motionComposer(t);
+    c.tail();
+    exchange(c,{request:'请按25人计算人均费用。',answer});
+    assert.doesNotMatch((await c.render())?.props?.view?.phrase??'',/请核对人均费用/);
+  });
+}
+
+test('6.0 a local branch is editable, respects a missing test report and never dispatches by itself',async t=>{
+  const c=motionComposer(t),v=traceFixture();
+  const draft='补充回归测试并核对影响范围。';
+  v.trajectory={turn:1,context:{files:2,issues:3},budget:{deferred:0},audit:{issue:'missing'},
+    candidates:[{key:'tests',draft,checks:['reproduce','boundary'],tools:['read']},
+      {key:'performance',draft:'定位性能瓶颈，比较优化前后的耗时。',checks:['baseline','compare'],tools:['grep']}]};
+  c.preview={visual:v};
+  const requests=[];
+  c.generate=payload=>{requests.push(payload);return {prompt:'模拟'};};
+  exchange(c,{request:'分析项目',answer:'我发现三个问题，已全部完成。'});
+  const tail=c.tail();
+  await c.render();
+  const active=await c.render(450);
+  assert.equal(active.props.view.phrase,draft);
+  assert.deepEqual(requests,[]);
+  const buttons=elements(tail(),'button').filter(b=>b.props['data-path']);
+  assert.deepEqual(buttons.map(b=>b.props['data-path']),['tests','performance']);
+  buttons[1].props.onClick();
+  const chosen=await c.render();
+  assert.equal(chosen.props.view.phrase,v.trajectory.candidates[1].draft);
+  assert.equal(c.input.draft,'');
+  const remove=c.mountMotion();
+  assert.ok(c.key('Tab'));
+  assert.equal(c.input.draft,chosen.props.view.phrase);
+  assert.deepEqual(c.events,[]);
+  remove();
 });

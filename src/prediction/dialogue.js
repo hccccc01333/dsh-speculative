@@ -7,7 +7,7 @@ const correction = /先别|不要|不想|先不|不用|取消|别再|暂缓|换�
 const topics = [
   ['release', /发布|上线|发版|\b(?:release|publish|deploy)\b/i],
   ['tests', /测试|验收|回归|\b(?:test[s]?|regression|verify)\b/i],
-  ['design', /架构|设计|界面|交互|\b(?:design|architecture|ui)\b/i],
+  ['design', /架构|设计(?!稿)|界面|交互|\b(?:design|architecture|ui)\b/i],
   ['implement', /开发|实现|代码|落地|\b(?:code|develop|implement|build)\b/i],
   ['explain', /解释|为什么|原理|举例|没懂|\b(?:why|example|explain)\b/i],
   ['risk', /风险|问题|局限|证据|成本|代价|难度|\b(?:risk[s]?|limitations?|cost|evidence)\b/i],

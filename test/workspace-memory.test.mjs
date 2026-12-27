@@ -357,3 +357,60 @@ test('3.2 release hints need matching foreground evidence, scoped consent and a 
   assert.equal((await h.view()).review,undefined);
   assert.doesNotMatch(JSON.stringify(h.data),/acceptance\/v3/);
 });
+
+test('6.0 verification checkpoints survive a restart without storing a command or path',async t=>{
+  const opts={proactiveHints:true};
+  const h=host({},opts);
+  await h.change('enable');
+  const end=h.start('开始开发 V6');
+  h.run.observe({name:'edit',toolStep:{},agent:h.user},{isError:false,value:{path:'sample-name.js'}});
+  end();
+  assert.equal((await h.view()).pending.reason,'review-change');
+  const r=host(h.data,opts);
+  const close=r.start('继续');
+  assert.equal((await r.run.api.plan(r.user)).next.reason,'pending-check');
+  close();
+  const shell=r.start('检查项目');
+  r.run.observe({name:'bash',toolStep:{},agent:r.user,arguments:{command:'git switch confidential-name'}},{isError:false,value:{exitCode:0}});
+  shell();
+  const m=await r.view();
+  assert.equal(m.pending.reason,'review-branch');
+  assert.doesNotMatch(JSON.stringify(h.data),/sample-name|confidential-name|git switch/);
+  assert.equal(await r.change('resolveCheck',{id:'other'}),'invalid');
+  assert.equal(await r.change('resolveCheck',{id:m.pending.id}),'ok');
+  assert.equal((await r.view()).pending,undefined);
+});
+
+test('6.0 cross-project impact disappears after consent withdrawal and never exposes peer code',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:1800000000000});
+  const opts={proactiveHints:true,sharedHistory:true,workspaceGroups:[[a,b]]};
+  const h=host({},opts),peer=h.agent('peer',b);
+  await h.change('enable');
+  await h.change('enable',{},peer);
+  t.mock.timers.tick(100);
+  const app=h.start('开发 V6');
+  h.read('package.json',JSON.stringify({name:'consumer',dependencies:{'private-dep':'workspace:*'}}));app();
+  const lib=h.start('开发 V6',peer);
+  h.read('package.json','{"name":"private-dep"}',peer);lib();
+  const update=h.start('修改项目代码',peer);
+  h.run.observe({name:'edit',agent:peer,toolStep:{}},{isError:false,value:{path:'lib/index.js'}});update();
+  assert.equal((await h.view()).changedDependencies.length,1);
+  assert.doesNotMatch(JSON.stringify(await h.view()),/consumer|private-dep|index.js/);
+  assert.equal((await host(h.data,{proactiveHints:true}).view()).changedDependencies,undefined);
+  await h.change('pause',{},peer);
+  assert.equal((await h.view()).changedDependencies,undefined);
+});
+
+test('6.0 only completed accepted routes teach an explicitly enabled workspace and reset removes them',async()=>{
+  const h=host({},{proactiveHints:true});
+  await h.change('enable');
+  for(let i=0;i<2;i++){
+    h.start('请分析项目代码')();
+    const v=await h.run.api.trajectory(h.user);
+    const choice=v.candidates.find(row=>row.key==='performance');
+    h.start(choice.draft)();
+  }
+  assert.deepEqual((await h.view()).profile.directions,[{route:'performance',count:2}]);
+  await h.change('resetProfile');
+  assert.equal((await h.view()).profile.directions,undefined);
+});

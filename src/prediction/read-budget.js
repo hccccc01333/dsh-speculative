@@ -1,6 +1,6 @@
 // One budget per active workspace/session. Only guarded local read paths
 // can reserve capacity. Other tools remain suggestions even on a perfect hit rate.
-const allowed = new Set(['change-impact', 'harness-glob']);
+const allowed = new Set(['change-impact', 'harness-glob', 'local-skill']);
 const mean = values => values.length ? values.reduce((sum, n) => sum + n, 0) / values.length : null;
 const ms = n => Math.max(0, Math.min(3000, n));
 const round = n => n == null ? null : Math.round(n * 100) / 100;

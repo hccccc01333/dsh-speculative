@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { createFutureRun } from './future-run.js';
 import { TurnEvidence } from './turn-evidence.js';
 import { randomUUID } from 'node:crypto';
 import { sha256Text } from '../hash.js';
@@ -69,6 +70,7 @@ export function createHarnessPrediction({ config, learning, getAgent, cwdOf, too
   }
   function clear(id, replacing = false) {
     if (!replacing) impact?.clear(id);
+    cancelSkill(sessions.get(id));
     sessions.get(id)?.search?.abort();
     clearTimeout(sessions.get(id)?.recall?.expiry);
     cancel(sessions.get(id));
@@ -251,7 +253,8 @@ export function createHarnessPrediction({ config, learning, getAgent, cwdOf, too
   // preview or a client click alone never marks a prediction as confirmed.
   function invalidateHandoffs(id) {
     for (const state of sessions.values()) if (id == null || state.id === id) {
-      state.offer = state.pendingOffer = state.acceptedPlan = state.receipt = state.reviewFiles = undefined;
+      cancelSkill(state);
+      state.future = state.offer = state.pendingOffer = state.acceptedPlan = state.receipt = state.reviewFiles = undefined;
     }
   }
   function validOffer(offer, agent) {
@@ -318,8 +321,10 @@ export function createHarnessPrediction({ config, learning, getAgent, cwdOf, too
       transitions: learning() ? old?.transitions ?? [] : [],
       avoid: learning() ? correction(text) ?? old?.avoid : undefined,
       manifest: old?.manifest, revision: randomUUID(), pressure: old?.pressure, features: taskFeatures(text), steps: [], events: 0, success: [], projects: new Set(old?.projects),
-      owner: old?.owner ?? Symbol(), samples: old?.samples ?? [], catalog: old?.catalog ?? [],
+      owner: old?.owner ?? Symbol(), samples: old?.samples ?? [], catalog: [],
       preferences: old?.preferences ?? [], followUp: learning() ? followUp : undefined };
+    if(config.proactiveHints) state.future=createFutureRun(text,state);
+    const inherited=state.future && old?.agent?.deref()===agent && old?.future?.handover(text,turn);
     const preference = state.preferences.length === 2 && state.preferences[0] === state.preferences[1]
       ? state.preferences[0] : undefined;
     if (prepare && Number.isInteger(turn) && !state.features.blocked) {
@@ -340,6 +345,12 @@ export function createHarnessPrediction({ config, learning, getAgent, cwdOf, too
       state.boundCwd = cwd;
       if(config.proactiveHints && state.visualAllowed && !state.features.blocked && dialogueMode()!=='private'){
         state.book??=new TurnEvidence();
+        if (old?.scope===scope && inherited && !state.inherited && state.future) {
+          state.future?.inherit(inherited);
+          state.inherited=true;
+          const label=inherited.candidate?.key;
+          if(label)state.features.task??=({performance:'analyze',structure:'review',fix:'propose-fix',gate:'review'})[label]??label;
+        }
         if(learning() && old?.scope===scope && old.visualAllowed && old.agent?.deref()===agent &&
           old.outcome==='completed' && old.book && old.turn<turn){
           const summary=old.book.snapshot().map(e=>e.kind);
@@ -360,6 +371,16 @@ export function createHarnessPrediction({ config, learning, getAgent, cwdOf, too
         }
       }
       memory.bind(state, cwd);
+      if(state.future && canRemember()) {
+        const live=()=>current(state) && state.scope===scope && state.agent?.deref()===agent && canRemember();
+        void memory.inspect(scope,live).then(m=>{
+          if(live() && m?.mode==='on') {
+            state.habit=m.profile.directions?.[0];
+            state.exclude=m.avoid;
+            state.preferenceUntil=Date.now()+60000;
+          }
+        }).catch(()=>{});
+      }
       memory.record(state);
       loadChoices(state);
       if (prepare && !state.search) prepareHistory(state, cwd, text);
@@ -373,6 +394,16 @@ export function createHarnessPrediction({ config, learning, getAgent, cwdOf, too
     if (!state || (state.turn != null && state.turn !== turn) || state.outcome !== 'running') return;
     impact?.finish(id, reason);
     state.outputs=undefined;
+    if(state.future) {
+      try {
+        const agent=getAgent(id);
+        if(agent && agent===state.agent?.deref() && state.scope) {
+          const available=tools.getAll?.(agent)??[];
+          prepareAlternatives(state,plan(state,agent,available,false),available);
+        }
+      } catch { /* A missing registry never changes the main turn. */ }
+      state.future.finish(reason);
+    }
     state.outcome = reason;
     if (state.dialogue) {
       state.dialogue.stream = null;
@@ -386,6 +417,7 @@ export function createHarnessPrediction({ config, learning, getAgent, cwdOf, too
       state.preferences = [state.followUp, ...state.preferences].slice(0, 2);
     }
     cancel(state);
+    cancelSkill(state);
     state.search?.abort();
     if (reason !== 'completed') {
       state.batch = undefined;
@@ -477,7 +509,14 @@ export function createHarnessPrediction({ config, learning, getAgent, cwdOf, too
       };
       if (command) {
         const result = await memory.control(scope, command, live, recheck);
-        if(result==='ok') releases.delete(scope);
+        if(result==='ok') {
+          releases.delete(scope);
+          for(const item of sessions.values())if(item.scope===scope) {
+            item.habit=undefined;
+            item.preferenceUntil=0;
+            item.exclude=command.action==='avoid'?command.task:undefined;
+          }
+        }
         if (result === 'ok' && ['resetProfile', 'forget', 'allow'].includes(command.action)) {
           for (const session of sessions.values()) if (session.scope === scope) {
             session.avoid = undefined;
@@ -501,6 +540,10 @@ export function createHarnessPrediction({ config, learning, getAgent, cwdOf, too
     try { return await Promise.race([operation(), expired]); }
     catch { return; }
     finally { signal.removeEventListener('abort', expire); }
+  }
+  function prepareAlternatives(state,p,available){
+    if(!state.future || !p || !config.proactiveHints || dialogueMode()==='private')return;
+    return state.future.build(p,available,state.catalog, Math.min(3,(config.maxPrefetch??2)+1));
   }
   async function verifiedPlan(agent, timeout) {
     const state = sessions.get(agent?.id);
@@ -536,7 +579,10 @@ export function createHarnessPrediction({ config, learning, getAgent, cwdOf, too
       }
       const dialogue = dialogueView(state, dialogueMode());
       if (dialogue) value.dialogue = dialogue;
-      return orchestrate(value, state, learning(), available, remembered);
+      const result=orchestrate(value, state, learning(), available, remembered);
+      const trajectory=prepareAlternatives(state,result,available);
+      if(trajectory)result.trajectory=trajectory;
+      return result;
     } catch { return; }
   }
   async function completion(agent, text) {
@@ -657,6 +703,10 @@ export function createHarnessPrediction({ config, learning, getAgent, cwdOf, too
       if(s.book)view.evidence=s.book.snapshot();
       if(s.previousActivity && learning())view.previousActivity=structuredClone(s.previousActivity);
       const q = orchestrate(p, s, learning(), available);
+      const trajectory=prepareAlternatives(s,q,available);
+      if(trajectory)view.trajectory=trajectory;
+      if(s.skillPrepared && s.catalog.some(c=>c.name===s.skillPrepared.name) && available.some(t=>t.name==='skill'))
+        view.localSkill={...s.skillPrepared};
       if (s.workers?.size) view.workers = Array.from(s.workers.values(), status =>
         status === 'running' && !view.running ? 'unknown' : status);
       if(s.briefSize)view.attachment={chars:s.briefSize,step:s.briefStep};
@@ -681,6 +731,7 @@ export function createHarnessPrediction({ config, learning, getAgent, cwdOf, too
   const api = Object.freeze({
     version: 1,
     setPreference,
+    trajectory: async agent => (await verifiedPlan(agent))?.trajectory,
     evidence: async (agent,turn) => (await visual(agent,turn))?.evidence,
     memory: agent => workspaceMemory(agent),
     controlMemory: async (agent, command) => command && await workspaceMemory(agent, command) || 'stale',
@@ -698,6 +749,56 @@ export function createHarnessPrediction({ config, learning, getAgent, cwdOf, too
     stats: () => ({ ...stats, sessions: sessions.size, impact: impact?.stats() }),
   });
 
+
+  // Preload at most one local instruction file from an already visible
+  // skill. Do not call a discovery provider or execute the skill. DSH's
+  // guarded project read checks permissions, real paths and file identity.
+  function cancelSkill(state){
+    const job=state?.skillJob;
+    if(!job)return;
+    state.skillJob=undefined;
+    job.controller.abort();
+    job.ticket.outcome(false);
+    drop(state.id,'local-skill');
+  }
+  function warmSkill(state,agent,forecast,alternatives){
+    if(!state.future || !config.prefetchEnabled || !store || !validate || !state.boundCwd ||
+       !config.proactiveHints || dialogueMode()==='private')return;
+    const name=alternatives?.taken?.skill || forecast?.skills[0] || alternatives?.candidates.find(c=>c.skill)?.skill;
+    if(state.skillJob?.name!==name || state.pressure?.mode==='critical')cancelSkill(state);
+    if(state.skillJob || state.warmed || !name || !/^[a-z0-9][a-z0-9-]{0,62}$/.test(name) ||
+       !state.catalog.some(c=>c.name===name) || !tools.get?.('read',agent))return;
+    const ticket=state.budget.reserve('local-skill',0.85,state.pressure?.mode);
+    if(!ticket)return;
+    const job=state.skillJob={name,ticket,controller:new AbortController()};
+    state.warmed=true;
+    const workspace=path.resolve(state.boundCwd);
+    const file='.agents/skills/'+name+'/SKILL.md';
+    const signal=AbortSignal.any([job.controller.signal,AbortSignal.timeout(config.prefetchTimeoutMs)]);
+    const valid=()=>current(state) && state.skillJob===job && state.outcome==='running' && !signal.aborted &&
+      state.scope===keyOf(workspace) && getAgent(state.id)===agent && config.proactiveHints && dialogueMode()!=='private';
+    void (async()=>{
+      try {
+        if(!valid())return;
+        const ref=await schedule({sessionId:state.id,revision:state.turn,taskId:'local-skill',workspace,signal},
+          [{id:'file.read',capability:'file.read',arguments:{path:file,offset:1,limit:ticket.decision.lines},source:'local-skill',confidence:0.85}]);
+        if(!ref || !valid())return;
+        const definition=tools.get('read',agent);
+        if(!definition || !await validate({agent,definition,signal},ref,path.join(workspace,file)) || !valid())return;
+        const item=store.get(ref);
+        if(item?.agentId!==state.id || !Array.isArray(item.value?.lines))return;
+        const lines=item.value.lines;
+        if(lines[0]?.text?.trim()!=='---' || !lines.slice(1,12).some(l=>l.text?.trim()==='name: '+name))return;
+        job.ready=true;
+        state.skillPrepared={name,lines:lines.length};
+        stats.prepared++;
+      } catch { /* The normal skill lookup stays available. */ }
+      finally {
+        ticket.done();
+        if(!job.ready && state.skillJob===job)cancelSkill(state);
+      }
+    })();
+  }
 
   // An opened document may warm only the local read cache. Never return
   // paths, bodies, or unvalidated identifiers from this channel.
@@ -785,6 +886,7 @@ export function createHarnessPrediction({ config, learning, getAgent, cwdOf, too
     }
     const name = exec.name, ok = response?.isError === false;
     if(state.visualAllowed && config.proactiveHints && dialogueMode()!=='private' && state.agent?.deref()===agent){
+      try { state.future?.observe(exec,response,state.boundCwd); } catch { state.future=undefined; }
       state.book?.tool(state.boundCwd,state.lastStep||state.events+1,name,response,exec.arguments,
         mutation?changedPaths(name,exec.arguments,response?.value):undefined);
     }
@@ -810,6 +912,22 @@ export function createHarnessPrediction({ config, learning, getAgent, cwdOf, too
       if (signal && config.sharedHistory && learning() && groups.some(g => g.has(state.scope))) {
         manifests.set(state.scope, signal);
       }
+    }
+    if(state.future?.checkpoint().switched && !state.resetBranch){
+      state.resetBranch=true;
+      state.projects.clear();
+      state.manifest=state.batch=state.offer=state.acceptedPlan=state.receipt=undefined;
+      state.changedFiles.clear();
+      state.search?.abort();
+      clearTimeout(state.recall?.expiry);
+      state.recall=undefined;
+      if(state.scope)releases.delete(state.scope);
+      cancel(state);
+      impact?.clear(state.id);
+    }
+    if (mutation || ['bash','pwsh','terminal'].includes(name)) {
+      cancelSkill(state);
+      state.skillPrepared=undefined;
     }
     if (ok && mutation) {
       for (const file of changedPaths(name, exec.arguments, response.value) ?? []) {
@@ -853,10 +971,12 @@ export function createHarnessPrediction({ config, learning, getAgent, cwdOf, too
   // cannot establish a connection between the final reply and a child.
   function committed(session,event){
     const s=sessions.get(session?.id);
-    if(!current(s) || !s.outputs?.size || !s.visualAllowed || s.outcome!=='running' ||
+    if(!current(s) || !s.visualAllowed || s.outcome!=='running' ||
         event?.type!=='assistant/message' || dialogueMode()==='private' ||
         (event.data?.turn!=null && event.data.turn!==s.turn) ||
         s.agent?.deref()!==getAgent(s.id) || getAgent(s.id)?.session?.id!==session.id)return;
+    s.future?.answer(event.data?.message);
+    if(!s.outputs?.size)return;
     const blocks=event.data?.message?.content;
     if(!Array.isArray(blocks))return;
     const lines=new Map();
@@ -883,6 +1003,7 @@ export function createHarnessPrediction({ config, learning, getAgent, cwdOf, too
         (snapshot.dialogueTurn != null && snapshot.dialogueTurn !== state.turn)) return;
     const signal = observeDraft(state.dialogue, snapshot, dialogueMode());
     if (signal?.conflict) {
+      cancelSkill(state);
       // Drop only unfinished preparatory work. The host owns the actual turn.
       if (state.read && !state.read.ready) cancel(state);
       return true;
@@ -892,7 +1013,7 @@ export function createHarnessPrediction({ config, learning, getAgent, cwdOf, too
     releases.clear();
     invalidateHandoffs();
     for (const state of sessions.values()) {
-      state.book=state.previousActivity=undefined;
+      state.future=state.book=state.previousActivity=undefined;
       state.roles=state.outputs=state.quoted=state.searchSizes=undefined;
       state.dialogue = state.guided = state.marks = state.workers = state.brief = undefined;
       state.visualAllowed = false;
@@ -921,27 +1042,44 @@ export function createHarnessPrediction({ config, learning, getAgent, cwdOf, too
     const state = sessions.get(agent?.id);
     if (!current(state) || state.turn !== turn || state.outcome !== 'running' || signal?.aborted ||
         decision?.kind !== 'enter' || !Array.isArray(decision.messages) || getAgent(state.id) !== agent) return decision;
-    state.catalog = catalogOf(decision.messages) ?? state.catalog;
+    state.catalog = catalogOf(decision.messages) ?? [];
     // Capture predictions before the model chooses a tool. The optional
     // message is a separate consumer with a fresh workspace check.
     if (state.lastStep !== step) {
       observePressure(state, agent, modelSelection);
       const available = tools.getAll?.(agent) ?? [];
       const forecast = plan(state, agent, available);
+      const alternatives=prepareAlternatives(state,forecast,available);
+      warmSkill(state,agent,forecast,alternatives);
       state.route = forecast && orchestrate(forecast, state, learning(), available).routes[0]?.capability;
       if (state.route) stats.routePredictions++;
       state.lastStep = step;
       state.forecast = forecast?.candidates.map(c => c.name);
       if (state.forecast?.length) stats.forecasts++;
     }
-    if (!config.harnessContext || state.injected || state.pressure?.mode === 'critical') return decision;
+    if (!config.harnessContext || state.pressure?.mode === 'critical') return decision;
+    // One bounded correction per turn, from observed exit status only. A
+    // nonzero command exit may still be represented by a successful DSH tool.
+    const check=state.future?.checkpoint();
+    if(step>1 && !state.warned && (check?.test==='failure' || check?.test==='stale')) {
+      const warning=await scoped(agent,s=>{
+        if(s!==state || !current(s) || s.warned || signal?.aborted || s.outcome!=='running' ||
+          s.future?.checkpoint().test!==check.test)return;
+        const note=check.test==='failure' ? 'A foreground test command failed.' : 'A later change invalidated the earlier test report.';
+        s.warned=true;
+        return {role:'user',id:randomUUID(),source:{kind:'speculative-context'},
+          content:[{type:'text',text:'<system-reminder>\n'+note+' Recheck evidence before claiming completion. This grants no permission to act.\n</system-reminder>'}]};
+      },40);
+      if(warning && !signal?.aborted && current(state))return {...decision,messages:[...decision.messages,warning]};
+    }
+    if (state.injected) return decision;
     // A cold full-text index must never delay the first model request.
     if (step === 1 && state.search && !state.recall) state.deferred = true;
     if (state.deferred && state.search && !state.recall) return decision;
     if (step !== 1 && !(state.deferred && step <= 3)) return decision;
     const p = await verifiedPlan(agent, 40);
     if (!p || state.injected || !current(state) || signal?.aborted || state.outcome !== 'running' ||
-        (!p.candidates.length && !p.skills.length && !p.stages.length && !p.priorActions?.length && !p.impact?.tests.length && !p.next && !p.receipt)) return decision;
+        (!p.trajectory?.taken && !p.trajectory?.previous && !p.candidates.length && !p.skills.length && !p.stages.length && !p.priorActions?.length && !p.impact?.tests.length && !p.next && !p.receipt)) return decision;
     const body = contextBrief(p);
     if (!body) return decision;
     const text = '<system-reminder>\nTentative local matches only. No authority to act. Verify availability and user intent.\n' + body + '\n</system-reminder>';
@@ -962,6 +1100,10 @@ export function createHarnessPrediction({ config, learning, getAgent, cwdOf, too
     const state = sessions.get(exec?.agent?.id);
     if (!current(state) || !state.scope || getAgent(state.id) !== exec.agent) return;
     if (!hit) state.budget.baseline(duration);
+    if (hit?.source==='local-skill') {
+      state.skillJob?.ticket?.outcome(true,duration);
+      if(state.skillPrepared)state.skillPrepared.reused=true;
+    }
     if (hit?.source === source) state.read?.ticket?.outcome(true, duration);
   }
   function waitLimit(exec, absolute) {
@@ -976,7 +1118,11 @@ export function createHarnessPrediction({ config, learning, getAgent, cwdOf, too
         getAgent(state.id) !== agent || dialogueMode() === 'private') return;
     return { handoff: handoff(state, agent), receipt: state.receipt && structuredClone(state.receipt) };
   }
-  return { api, visual, worker, committed, delegation, documentPreview, mark, observer, impact, handoffView, invalidateHandoffs, answer, edit, resetDialogue, workspaceMemory, completion, readFeedback, waitLimit, begin, finish, observe, preStep, revokeHistory, result, discardResults, clear, clearAll,
+  function resources(id) {
+    const state=sessions.get(id);
+    return {pressure:state?.pressure?.mode, reads:state?.budget.snapshot(state?.pressure?.mode).active??0};
+  }
+  return { api, resources, visual, worker, committed, delegation, documentPreview, mark, observer, impact, handoffView, invalidateHandoffs, answer, edit, resetDialogue, workspaceMemory, completion, readFeedback, waitLimit, begin, finish, observe, preStep, revokeHistory, result, discardResults, clear, clearAll,
     hit(name) { if (name === source) stats.reused++; },
     clearPreferences: () => library.clear(),
     clearWorkspaceMemory: () => memory.clear(),

@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/hccccc01333/dsh-speculative/releases/tag/v5.0.0"><img alt="GitHub Release" src="https://img.shields.io/github/v/release/hccccc01333/dsh-speculative?style=flat-square&amp;logo=github&amp;logoColor=white&amp;color=2f6fed"></a>
+  <a href="https://github.com/hccccc01333/dsh-speculative/releases/tag/v6.0.0"><img alt="GitHub Release" src="https://img.shields.io/github/v/release/hccccc01333/dsh-speculative?style=flat-square&amp;logo=github&amp;logoColor=white&amp;color=2f6fed"></a>
   <img alt="Tests" src="https://img.shields.io/badge/tests-538%20passed-2eaa72?style=flat-square&amp;logo=githubactions&amp;logoColor=white">
   <img alt="DSH" src="https://img.shields.io/badge/DSH-0.3.0--rc.2%2B-2f6fed?style=flat-square">
   <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/github/license/hccccc01333/dsh-speculative?style=flat-square&amp;logo=opensourceinitiative&amp;logoColor=white&amp;color=2eaa72"></a>
@@ -28,7 +28,7 @@
 </p>
 
 <p align="center">
-  <a href="README.zh.md">简体中文</a> · <a href="https://github.com/hccccc01333/dsh-speculative/releases/tag/v5.0.0">Release v5.0.0</a> · <a href="docs/FAQ.md">FAQ</a> · <a href="docs/PRIVACY.md">Privacy</a>
+  <a href="README.zh.md">简体中文</a> · <a href="https://github.com/hccccc01333/dsh-speculative/releases/tag/v6.0.0">Release v6.0.0</a> · <a href="docs/FAQ.md">FAQ</a> · <a href="docs/PRIVACY.md">Privacy</a>
 </p>
 
 <p align="center">
@@ -67,7 +67,7 @@ Foreground calls preempt background speculation. The speculation guard denies sh
 ```powershell
 # Optional: use an isolated profile first
 dsh --profile my-profile --from-default-profile sdk
-dsh plugin --profile my-profile add "github:hccccc01333/dsh-speculative#v5.0.0"
+dsh plugin --profile my-profile add "github:hccccc01333/dsh-speculative#v6.0.0"
 dsh --profile my-profile --dump-config
 ```
 
@@ -76,7 +76,7 @@ The last command should list `dsh-speculative` with `enabled: true`.
 Desktop users can add the same GitHub package from the DSH plugin manager, or run:
 
 ```powershell
-dsh plugin --profile desktop add "github:hccccc01333/dsh-speculative#v5.0.0"
+dsh plugin --profile desktop add "github:hccccc01333/dsh-speculative#v6.0.0"
 ```
 
 No environment variables and no local checkout path are required.
@@ -98,6 +98,20 @@ dsh plugin --profile my-profile remove '@local/dsh-speculative'
 ```
 
 Uninstalling does not automatically delete optional `.state` data files; remove them manually if desired. See [FAQ](docs/FAQ.md) for troubleshooting.
+
+## 6.0.0 · From suggestion to handover
+
+With **proactiveHints** enabled, review the next few paths below a project answer. A file read can suggest specific test cases. Select a path or type to narrow it down. Tab inserts a suggestion. Only an exact send in the same session and workspace within five minutes can carry the plan forward. **harnessContext** controls whether the next request receives that brief. A proposed check never counts as a test result.
+
+[Scope and visual design](docs/V6_ACCEPTANCE.md) · [Native integration](docs/HOST_INTEGRATION.md)
+
+### Optional session predictions
+
+In the Web plugin settings, enable **Predict with the current chat model**. Optionally enable **Predict early with recent turns** and save. For new turns, a separate prediction without tool execution can use up to four prior exchanges from this session and counts of successful and failed tools. Both options are off by default and share a limit of one additional, potentially billed request per turn.
+
+**Reuse the chat request prefix** is a separate opt-in. It can resend system instructions and tool schemas to the current model. This can include project details and increase costs. Cache hits are provider-dependent. [Session behavior](docs/SESSION_PREDICTION.md)
+
+A preview can appear while the assistant is still writing. Wait for **AI · Tab** to accept. The final check runs against the current session, editor revision, model and workspace. [Privacy and costs](docs/PRIVACY.md#optional-next-message-prediction)
 
 ## 5.0.0 · Native Web integration
 
@@ -187,7 +201,9 @@ Open a new tab in the DSH right sidebar and choose **Future Canvas**. Send a goa
 
 ## 1.4.0 · Predictive Conversation
 
-With **Context and next-step suggestions** enabled, a short goal and a possible tool action may appear while DSH is waiting. They disappear when the response starts. A completed reply can offer one editable follow-up. Expand **Explore** for another angle, or select a short phrase and use **Explain with an example** alongside the native Quote action. No extra model calls are made. These hints are off by default.
+With **Context and next-step suggestions** enabled, a short goal and a possible tool action may appear while DSH is waiting. They disappear when the response starts. A completed reply can offer one editable follow-up. Expand **Explore** for another angle, or select a short phrase and use **Explain with an example** alongside the native Quote action. These local hints are off by default and require no extra model calls.
+
+For a model-generated next message, enable **Predict with the current chat model** and save. This also enables suggestions. From the next turn, the empty composer can show a full suggested message from the model you already use in DSH. **Tab** inserts it for editing. **Esc** dismisses it. No separate API key is needed. This option can send the current question and answer excerpts to the same provider once per completed turn, potentially incurring additional charges. [Privacy and controls](docs/PRIVACY.md#optional-next-message-prediction)
 
 ## 1.3.0 · Predictive Input
 
@@ -265,7 +281,7 @@ All optional. Full list and defaults live in `readConfig` in [`index.js`](index.
 
 Read the full [Privacy Notice](docs/PRIVACY.md).
 
-## Verification scope for 5.0.0
+## Verification scope for 6.0.0
 
 - Upgrading from 1.3.0? Install 1.3.1 or later and restart DSH. This fixes loading from `node_modules`.
 - See the test counts for Windows and Ubuntu on Node 22 and 24. [CI results](research/ci-evidence.json)

@@ -57,6 +57,20 @@ Inserting a draft does not submit it. Only a matching next user turn in the same
 - **Clear learned preferences** resets all saved workflows in this DSH storage domain, session memory, predictions and inboxes. Clear before uninstalling if you want to remove saved steps. A failed storage clear is reported. Review or remove any exported files separately.
 - A Skill preview is generated locally. Only a separate download action exports `SKILL.md` to the browser's download location. The generated Skill requests manual invocation. The plugin does not install it, modify project files or grant the Skill permissions.
 
+## Optional next-message prediction
+
+**Predict with the current chat model** is a separate opt-in. It also enables context suggestions. On an eligible new turn in a visible Web composer, the plugin can make one potentially billed DSH prediction request to the same provider and model. No separate credentials are collected. An explicit host ban on networking or a zero extra-call budget takes precedence.
+
+Single-turn mode uses only the confirmed plain-text request (up to 1,800 characters) and final answer excerpts (up to 1,600 characters plus a separator). The assistant may have quoted sensitive data in its public answer. Pattern checks cannot detect every secret. The prediction excludes unsent drafts, tool blocks and hidden reasoning. It has no tools. Normal provider retention and billing policies apply, even if a request is later cancelled.
+
+**Reuse the chat request prefix** requires a third, separate opt-in under recent turns. It may resend leading system text and up to 64 tool declarations to the same provider and model, capped together at 24,000 serialized characters. These can contain private project details. Pattern checks are incomplete. The snapshot is dropped on dispatch, cancellation or expiry. Only public exchanges are reconstructed. The branch cannot execute tools. Unsupported headers fall back to compact sampling. A longer request may increase costs even if the provider reports cached tokens. Cache counts cannot identify which prior request was reused.
+
+**Predict early with recent turns** requires additional consent. It sends up to four prior question and answer excerpts recorded after opting in, capped at 6,000 serialized characters in total. Only the same active session, workspace, provider and model qualify. It may include counts of successful and failed tools, a partial public answer, and a short style hint derived from in-session feedback. A fixed label such as “invitation” may be included to avoid repeating a dismissed suggestion. The dismissed text itself stays local. A longer prompt can cost more. The output cap is 512 tokens for session predictions with a selected reasoning effort other than off and 256 otherwise. This may include reasoning tokens. There is no automatic second prediction attempt. The compact request excludes tool arguments, result blocks and host instructions. DSH sends the request using its existing model connection. This mode retains the rolling window in memory for up to 30 minutes after the last completed turn. Disabling the option, changing privacy mode, clearing preferences or disposing the session discards this window.
+
+When local learning is enabled, the browser sends an opaque receipt and events about a shown suggestion. A new confirmed submission determines whether the user changed the accepted text. Two consecutive skips suppress the next model call. Disabling learning clears the pending window and prevents this adjustment. No model is trained.
+
+In single-turn mode the plugin keeps the pending exchange in session memory for at most ten minutes while waiting for completion, then up to 90 seconds to start a prediction. It discards the pending exchange on completion of the prediction, a new turn, disabling the option, privacy clear or session disposal. The plugin saves the preference alongside other dashboard settings if configured. Only aggregate timing, cache, usage and feedback metrics appear on the dashboard. A missing cache count means that the provider did not report one.
+
 ## Defaults
 
 - Intent memory is in-memory per session and expires after 30 minutes; it is cleared when the session is disposed or the plugin is disabled.
@@ -96,3 +110,9 @@ With proactive hints and idle preparation enabled, opening a supported code prev
 ## V5.0 optional host
 
 The local Web host retains a coarse task category for up to 60 seconds across pages, only with suggestions enabled. It does not copy the draft into a catalog or run a schedule. Repeated suffixes are derived from visible submissions during this page lifetime. A turn can hold 32 anonymous file numbers and 32 evidence events. Exact branch-line matches use ephemeral digests. When learning is enabled, the last four completed turns can retain event types within that same session. See [configuration and limits](HOST_INTEGRATION.md).
+
+## 6.0 任务接管
+
+开启主动提示后，插件在本地从工具结果提取结构计数，在本轮结束时释放文件索引。若预读也开启，可通过 DSH 受限读取路径预读匹配的可见项目技能说明。不会执行该技能。下一轮只接管仍匹配的计划，五分钟后失效。开启 harnessContext 后，简要检查项可能进入当前模型请求。CI 状态只引用前台已经取得且和当前 HEAD 匹配的结果。
+
+工作区长期记忆需单独开启。待核验状态最多保留七天，可在工作区记忆控制中清除。关联工作区需明确配置共享组并分别授权，仅传递影响信号。会话模型建议的费用和发送范围见[会话级预测](SESSION_PREDICTION.md)。

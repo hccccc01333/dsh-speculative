@@ -43,6 +43,7 @@ import { createPredictionRuntime } from './src/prediction/runtime.runtime.js';
 import { TrajectoryPredictor, SharedTrajectoryGraph } from './src/prediction/trajectory-predictor.runtime.js';
 import { AdaptiveController } from './src/learning/adaptive-controller.runtime.js';
 import { BudgetManager } from './src/learning/adaptive.runtime.js';
+import { modelPrompts } from './src/prediction/model-prompt.js';
 import { CostAccountant, usageFromFrame } from './src/learning/cost-accounting.runtime.js';
 import { createPlanningRuntime } from './src/planning/runtime.runtime.js';
 import { ReadOnlyToolRegistry } from './src/execution/read-only-registry.runtime.js';
@@ -363,6 +364,7 @@ export function apply(ctx, rawConfig) {
   ctx.on('session/disposed', (session) => {
     interactionLifecycle.onSession(session, 'disposed');
     if (session?.id) {
+      prompts.clear(session.id);
       clearPreparation(session.id);
       intentMemory.clear(session.id);
       draftPreviewMemory.clear(session.id);
@@ -382,6 +384,7 @@ export function apply(ctx, rawConfig) {
     const key = message.id ?? turn;
     if (key != null && lastConfirmedDraft.get(id) === key) return;
     markActive(id);
+    prompts.begin(agent, message, turn);
     lastConfirmedDraft.set(id, key);
     if (lastConfirmedDraft.size > config.maxDraftSessions) lastConfirmedDraft.delete(lastConfirmedDraft.keys().next().value);
     const previous = sessionPredictions.query(id);
@@ -435,6 +438,7 @@ export function apply(ctx, rawConfig) {
     }
   });
   ctx.on('session/event', (session, event) => {
+    if (session?.id && event) prompts.observe(session.id, event);
     if (['permission/preset', 'approval/policy', 'sandbox/mode'].includes(event?.type)) {
       harnessPrediction.impact?.clear(session?.id);
       harnessPrediction.invalidateHandoffs(session?.id);
@@ -622,13 +626,22 @@ export function apply(ctx, rawConfig) {
     ? path.join(path.dirname(path.resolve(pluginDir, config.auditFile)), 'dashboard-settings.json')
     : null;
   let dashboardSettings = { mode: 'balanced', backgroundConcurrency: 2, allowNetworkPrediction: false, allowExtraModelPrediction: false, localLearning: true, proactiveHints: config.proactiveHints === true, dialogueMode: config.dialogueMode };
+  const modelAllowed = rawConfig?.networkPrediction !== false &&
+    (rawConfig?.extraModelCallsPerTurn == null || config.extraModelCallsPerTurn > 0);
   const sanitizeDashboardSettings = (value) => {
     const source = value && typeof value === 'object' && !Array.isArray(value) ? value : {};
     const mode = ['conservative', 'balanced', 'aggressive'].includes(source.mode) ? source.mode : 'balanced';
     const conc = Number.isInteger(source.backgroundConcurrency) ? Math.max(1, Math.min(8, source.backgroundConcurrency)) : 2;
+    const modelPrompt = modelAllowed && source.modelPrompt === true && source.allowNetworkPrediction === true &&
+      source.allowExtraModelPrediction === true && source.proactiveHints === true &&
+      ['local', 'collaborate', 'guide'].includes(source.dialogueMode);
+    const sessionPrompt = modelPrompt && source.sessionPrompt === true;
     return {
       mode,
       backgroundConcurrency: conc,
+      ...(modelPrompt ? { modelPrompt:true } : {}),
+      ...(sessionPrompt ? { sessionPrompt:true } : {}),
+      ...(sessionPrompt && source.hostPrompt === true ? { hostPrompt:true } : {}),
       allowNetworkPrediction: source.allowNetworkPrediction === true,
       allowExtraModelPrediction: source.allowExtraModelPrediction === true,
       localLearning: source.localLearning !== false,
@@ -639,6 +652,30 @@ export function apply(ctx, rawConfig) {
   // Resolve scope outside the inbox hook's critical path. A newer claim,
   // privacy clear or session disposal invalidates an unfinished lookup.
   const guidanceEnabled = () => config.dialogueMode !== 'private' && config.proactiveHints && !['off', 'shadow'].includes(config.nextIntentMode);
+  const prompts = modelPrompts({
+    enabled: () => dashboardSettings.modelPrompt === true && guidanceEnabled(),
+    sessionMode: () => dashboardSettings.sessionPrompt === true,
+    hostMode: () => dashboardSettings.hostPrompt === true,
+    resources(id) {
+      const {pressure,reads}=harnessPrediction.resources(id);
+      return {pressure,slots:Math.max(1,Math.min(dashboardSettings.backgroundConcurrency,config.maxPrefetch)-reads),
+        paused:dashboardSettings.mode==='conservative',
+        remainingTokens:config.maxSessionTokens-costAccountant.snapshot(id).totalTokens};
+    },
+    learning: () => dashboardSettings.localLearning,
+    workspace: async agent => sha256Text(path.resolve(await workingDirectory.ensure(agent, AbortSignal.timeout(config.prefetchTimeoutMs)))),
+    limit: config.maxDraftSessions, getAgent: agents.get, getLLM: () => getService('llm'),
+    record(id, usage) {
+      if (!activeSessionIds.has(id)) return;
+      const recorded = costAccountant.recordModelUsage(id, usageFromFrame({ usage }));
+      adaptiveController.noteUsage(id, { tokens: recorded.tokens, cost: recorded.costUsd });
+    },
+  });
+  ctx.effect(() => () => prompts.clear());
+  ctx.on('llm/stream', (options, next) => {
+    try { prompts.capture(options); } catch { /* Unrecognized host headers use compact sampling. */ }
+    return next();
+  });
   const director = (id, learnedType) => canvas.director(id, {
     learning: memoryEnabled(), balanced: dashboardSettings.mode === 'balanced',
     budget: config.idlePrepare ? config.maxPrefetch : 0,
@@ -691,6 +728,7 @@ export function apply(ctx, rawConfig) {
       .catch(() => {});
   }
   ctx.on('agent/assistant-stream', ({ agent, frame }) => {
+    try { prompts.stream(agent, frame); } catch { /* Prediction is optional. */ }
     try { harnessPrediction.answer(agent, frame); } catch { /* Optional, never disrupt streaming. */ }
     if (!agent?.id || frame?.type !== 'end') return;
     const usage = usageFromFrame(frame);
@@ -830,6 +868,7 @@ export function apply(ctx, rawConfig) {
   }, { prepend: true });
   ctx.on('tools/result', (exec, result) => {
     if (speculation.getStore()) return;
+    prompts.tool(exec, result);
     try { harnessPrediction.observe(exec, result); } catch { /* host evidence is optional */ }
   });
   function clearPreparation(sessionId) {
@@ -1498,6 +1537,7 @@ export function apply(ctx, rawConfig) {
         ...(config.historyEnabled ? deriveHistoryCandidates(text, history.recent(sessionId, config.historyLimit)) : []),
       ],
       onSnapshot: (snapshot, candidates) => {
+        prompts.edited(snapshot.sessionId);
         const conflict = harnessPrediction.edit(snapshot);
         try {
           interactionRevisions.observe({
@@ -1777,8 +1817,9 @@ export function apply(ctx, rawConfig) {
       idlePrepare: config.idlePrepare,
       proactiveHints: config.proactiveHints,
       attributionMode: config.attributionMode,
-      extraModelCallsPerTurn: config.extraModelCallsPerTurn,
-      networkPrediction: config.networkPrediction,
+      modelPromptAllowed: modelAllowed,
+      extraModelCallsPerTurn: dashboardSettings.modelPrompt ? 1 : config.extraModelCallsPerTurn,
+      networkPrediction: !!dashboardSettings.modelPrompt || config.networkPrediction,
       persistentLearning: config.persistentLearning,
         searchReuseTtlMs: 3000,
         tokenInputPricePerMillion: config.tokenInputPricePerMillion,
@@ -1805,6 +1846,7 @@ export function apply(ctx, rawConfig) {
       interaction: { sessions: interactionRevisions.size(), events: interactionBus.count() },
       prediction: predictionRuntime ? predictionRuntime.stats() : null,
       trajectoryShared: sharedTrajectoryGraph.stats(),
+      modelPrompts: prompts.stats(),
       cost: costAccountant.snapshot(),
       performance: {
         ...performanceStats,
@@ -1836,6 +1878,48 @@ export function apply(ctx, rawConfig) {
       gitReuse: gitService ? gitService.stats() : null,
       gitPrefetch: gitPrefetcher ? gitPrefetcher.stats() : null
     });
+    ctx.effect(() => connection.fetch.register({
+      path: '/api/speculative/model-prompt',
+      methods: ['POST'],
+      requestBody: 'buffered',
+      fetch: async request => {
+        const reply = prompt => Response.json({ prompt }, { headers: { 'cache-control': 'no-store' } });
+        try {
+          const { sessionId: id, instanceId, revision, turn, stream, action, receipt } = await request.json();
+          if (!activeSessionIds.has(id) || !Number.isSafeInteger(turn) || !Number.isSafeInteger(revision) ||
+              typeof instanceId !== 'string' || !request.headers.get('content-type')?.startsWith('application/json')) return reply(null);
+          if (action !== undefined && action !== 'check') return Response.json({ ok: prompts.feedback(id, turn, receipt, action) });
+          const valid = () => {
+            const draft = drafts?.get(id);
+            const policy = director(id);
+            const cost = costAccountant.snapshot(id);
+            return draft?.instanceId === instanceId && draft.revision === revision && draft.phase === 'plain' &&
+              draft.rawPhase === 'plain' && draft.text === '' && !policy?.manual && !policy?.quiet && !policy?.canvasOnly &&
+              cost.totalTokens < config.maxSessionTokens && cost.costUsd < config.maxSessionCostUsd;
+          };
+          if (action === 'check') return Response.json({ ok: await prompts.check(id, turn, receipt, valid) });
+          if (stream === true && dashboardSettings.sessionPrompt) {
+            const encoder = new TextEncoder();
+            const abort = new AbortController();
+            const signal = AbortSignal.any([abort.signal, request.signal]);
+            const body = new ReadableStream({
+              async start(controller) {
+                const emit = value => {
+                  if (!signal.aborted) controller.enqueue(encoder.encode(JSON.stringify(value) + '\n'));
+                };
+                try {
+                  if (!await prompts.predict(id, turn, signal, valid, emit)) emit({prompt:null});
+                } catch { emit({prompt:null}); }
+                finally { if (!abort.signal.aborted) controller.close(); }
+              },
+              cancel() { abort.abort(); },
+            });
+            return new Response(body, { headers:{ 'content-type':'application/x-ndjson', 'cache-control':'no-store' } });
+          }
+          return reply(await prompts.predict(id, turn, request.signal, valid));
+        } catch { return reply(null); }
+      },
+    }), 'dsh-speculative:model-prompt-route');
     ctx.effect(
       () =>
         connection.fetch.register({
@@ -2061,7 +2145,22 @@ export function apply(ctx, rawConfig) {
                     payload.dialogueMode !== before.dialogueMode && payload.confirmDialogue !== true) {
                   return Response.json({ error: 'confirmation-required' }, { status: 400 });
                 }
-                dashboardSettings = sanitizeDashboardSettings({ ...dashboardSettings, ...payload });
+                const next = sanitizeDashboardSettings({ ...dashboardSettings, ...payload });
+                if (next.modelPrompt && !before.modelPrompt && (payload.confirmModelPrompt !== true ||
+                    !request.headers.get('content-type')?.startsWith('application/json'))) {
+                  return Response.json({ error: 'confirmation-required' }, { status: 400 });
+                }
+                if (next.sessionPrompt && !before.sessionPrompt && (payload.confirmSessionPrompt !== true ||
+                    !request.headers.get('content-type')?.startsWith('application/json'))) {
+                  return Response.json({ error: 'session-confirmation-required' }, { status: 400 });
+                }
+                if (next.hostPrompt && !before.hostPrompt && (payload.confirmHostPrompt !== true ||
+                    !request.headers.get('content-type')?.startsWith('application/json'))) {
+                  return Response.json({ error: 'host-confirmation-required' }, { status: 400 });
+                }
+                if (next.hostPrompt !== before.hostPrompt || next.modelPrompt !== before.modelPrompt || next.dialogueMode !== before.dialogueMode ||
+                    next.sessionPrompt !== before.sessionPrompt || next.localLearning !== before.localLearning) prompts.clear();
+                dashboardSettings = next;
                 if (before.dialogueMode !== dashboardSettings.dialogueMode) {
                   config.dialogueMode = dashboardSettings.dialogueMode;
                   clearGuidance();
@@ -2116,6 +2215,7 @@ export function apply(ctx, rawConfig) {
           methods: ['POST'],
           requestBody: 'buffered',
           fetch: async () => {
+            prompts.reset();
             future.clearAll();
             clearGuidance();
             canvas.clearAll();
@@ -2365,6 +2465,7 @@ export function apply(ctx, rawConfig) {
 
   ctx.on('agent/disposed', ({ agent }) => {
     handleFailure('session-switched', agent.id);
+    prompts.clear(agent.id);
     costAccountant.clearSession(agent.id);
     intentMemory.clear(agent.id);
     draftPreviewMemory.clear(agent.id);

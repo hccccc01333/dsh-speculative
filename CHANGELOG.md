@@ -1,5 +1,21 @@
 # Changelog
 
+## 6.0.0 — Predictive handover
+
+- Prepare up to three local alternatives from real tool observations. Show test designs, workflow steps, team dependencies and skill readiness inline with the answer.
+- Carry a matching plan into the next authorized context. Contract alternatives under pressure and report missing, stale or failed verification after edits.
+- Add opt-in workspace checkpoints, verified preferences and linked workspace impact. Match observed CI reports against the current commit.
+- Extend acceptance to 45 recorded scenarios including an empty composer and multi-turn model calls.
+
+### Session predictions (includes 5.1 development)
+
+- Offer optional next messages in the empty DSH composer with the current model and a separate consent for recent turns.
+- Stream provisional text, recheck the completed answer before insertion and adapt to acceptance, edits and dismissals within a session.
+- Add opt-in reuse of leading host instructions and inert tool declarations. Report compact fallbacks separately from provider cache reads.
+- Prefer a local, editable calculation check over a paid follow-up for clear per-person cost discrepancies in Chinese.
+- Recognize the original sender among DSH runtime messages and screen previews for unsupported scheduling details and obsolete group sizes.
+- Correct Markdown cell labels, duplicate itinerary costs and task lists containing a design asset.
+
 ## 5.0.0 — Predictive DSH Web integration (2026-12-27)
 
 - Compose a separate, fingerprint-checked Web runtime from a supported local DSH installation.

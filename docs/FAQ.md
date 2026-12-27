@@ -44,7 +44,7 @@ Enable **Context and next-step suggestions** (`proactiveHints`) in plugin settin
 
 ### Why does model-assisted prediction not appear?
 
-A4 is opt-in and requires an injected provider. No external model/network provider is bundled; `extraModelCallsPerTurn=0` and `networkPrediction=false` by default.
+Enable **Predict with the current chat model** and save before starting a new turn. For background previews, separately enable **Predict early with recent turns**. The composer must be empty. Private mode, explicit network restrictions, an explicit zero extra-call budget, ineligible content and an unavailable model can all suppress the request. The model may return no suggestion. Older A4 integrations still require an injected provider. See [privacy and costs](PRIVACY.md#optional-next-message-prediction).
 
 ### What happens when the plugin makes a wrong prediction?
 

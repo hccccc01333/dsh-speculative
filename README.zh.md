@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/hccccc01333/dsh-speculative/releases/tag/v5.0.0"><img alt="GitHub Release" src="https://img.shields.io/github/v/release/hccccc01333/dsh-speculative?style=flat-square&amp;logo=github&amp;logoColor=white&amp;color=2f6fed"></a>
+  <a href="https://github.com/hccccc01333/dsh-speculative/releases/tag/v6.0.0"><img alt="GitHub Release" src="https://img.shields.io/github/v/release/hccccc01333/dsh-speculative?style=flat-square&amp;logo=github&amp;logoColor=white&amp;color=2f6fed"></a>
   <img alt="Tests" src="https://img.shields.io/badge/tests-538%20passed-2eaa72?style=flat-square&amp;logo=githubactions&amp;logoColor=white">
   <img alt="DSH" src="https://img.shields.io/badge/DSH-0.3.0--rc.2%2B-2f6fed?style=flat-square">
   <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/github/license/hccccc01333/dsh-speculative?style=flat-square&amp;logo=opensourceinitiative&amp;logoColor=white&amp;color=2eaa72"></a>
@@ -28,7 +28,7 @@
 </p>
 
 <p align="center">
-  <a href="README.md">English</a> · <a href="https://github.com/hccccc01333/dsh-speculative/releases/tag/v5.0.0">Release v5.0.0</a> · <a href="docs/FAQ.md">常见问题</a> · <a href="docs/PRIVACY.md">隐私说明</a>
+  <a href="README.md">English</a> · <a href="https://github.com/hccccc01333/dsh-speculative/releases/tag/v6.0.0">Release v6.0.0</a> · <a href="docs/FAQ.md">常见问题</a> · <a href="docs/PRIVACY.md">隐私说明</a>
 </p>
 
 <p align="center">
@@ -67,7 +67,7 @@ DSH Speculative 把这些等待时间拿来做提前准备，**但绝不改变�
 ```powershell
 # 可选：先建一个独立 profile 试
 dsh --profile my-profile --from-default-profile sdk
-dsh plugin --profile my-profile add "github:hccccc01333/dsh-speculative#v5.0.0"
+dsh plugin --profile my-profile add "github:hccccc01333/dsh-speculative#v6.0.0"
 dsh --profile my-profile --dump-config
 ```
 
@@ -76,7 +76,7 @@ dsh --profile my-profile --dump-config
 Desktop 用户可以在 DSH 插件管理器里添加同一个 GitHub 包，或执行：
 
 ```powershell
-dsh plugin --profile desktop add "github:hccccc01333/dsh-speculative#v5.0.0"
+dsh plugin --profile desktop add "github:hccccc01333/dsh-speculative#v6.0.0"
 ```
 
 不需要环境变量，也不依赖本地仓库路径。
@@ -98,6 +98,20 @@ dsh plugin --profile my-profile remove '@local/dsh-speculative'
 ```
 
 卸载不会自动删除可选 `.state` 数据文件；需要时手动删除。更多问题看 [FAQ](docs/FAQ.md)。
+
+## 6.0.0 · 从预测到接管
+
+开启 **proactiveHints** 后，项目回答下方会预演最多三个方向。读过异步代码后，可以展开回归方向，查看取消、异常等具体检查项。输入文字可聚焦方向，也可以直接选择。Tab 填入草稿，五分钟内在原工作区和同一会话原样发送，下一轮才接管。**harnessContext** 控制是否把简报带进模型请求。待验证的用例不会计为测试通过。
+
+[范围与视觉设计](docs/V6_ACCEPTANCE.md) · [宿主融合安装](docs/HOST_INTEGRATION.md)
+
+### 可选的会话级预测
+
+在 DSH Web 的插件设置中打开「用当前会话模型预测下一句」。可进一步打开「结合最近几轮，提前预测」，保存后从下一轮开始生效。空输入框里的浅色文字是建议。看到「模型 · Tab」后可按 Tab 填入，按 → 分段采纳，按 Esc 忽略。输入框仍由你控制。
+
+多轮模式允许当前模型参考本会话最近四轮公开问答节选和工具成败次数。每轮共用至多一次可能计费的额外请求。另可单独开启「复用主会话请求前缀」，允许同一模型再次接收可能包含项目资料的系统指令和工具声明，可能增加输入费用。三项默认关闭。详见[操作与限制](docs/VISUAL_FEEDBACK.md)和[隐私说明](docs/PRIVACY.md#optional-next-message-prediction)。
+
+[会话级预测](docs/SESSION_PREDICTION.md)也支持在本地核对明确的人均金额。发现简单均摊疑点时，空输入框会给出带算式的核对草稿。
 
 ## 5.0.0 · 宿主融合
 
@@ -187,7 +201,7 @@ DSH 的搜索或读取结果中出现测试文件对源码的直接引用后，�
 
 ## 1.4.0 · 预测式对话
 
-开启「上下文预测与下一步建议」后，等待回答时可看到简短的目标和工具预测。正式回答到达后，这些提示会收起。完整回答最多提供一条可编辑追问，展开「换个角度」可查看延伸方向。选中短语后，可在「引用文本」旁点击「举例解释」。全程不额外调用模型。这些提示默认关闭。
+开启「上下文预测与下一步建议」后，等待回答时可看到简短的目标和工具预测。正式回答到达后，这些提示会收起。完整回答最多提供一条可编辑追问，展开「换个角度」可查看延伸方向。选中短语后，可在「引用文本」旁点击「举例解释」。这些本地提示默认关闭，单独使用不会增加模型请求。
 
 ## 1.3.0 · 预测式输入
 
@@ -265,7 +279,7 @@ Dashboard 预设保存后立即作用于运行时：
 
 完整说明见 [隐私说明](docs/PRIVACY.md)。
 
-## 5.0.0 验收范围
+## 6.0.0 验收范围
 
 - 使用 1.3.0 的用户请升级到 1.3.1 或更高版本并重启 DSH，以修复从 `node_modules` 加载失败的问题。
 - Windows 和 Ubuntu 上的 Node 22、24 四组 CI 结果见验收记录。[查看 CI 记录](research/ci-evidence.json)

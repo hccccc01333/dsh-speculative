@@ -92,7 +92,8 @@ test('plugin wires reuse, draft route and read-only prefetch together', async (t
   assert.equal(pre[0].options?.prepend, true);
   assert.equal(approval?.length, 1);
   assert.equal(approval[0].options?.prepend, true);
-  assert.equal(routes.length, 11);
+  assert.equal(routes.length, 12);
+  assert.deepEqual(routes.find(r => r.path === '/api/speculative/model-prompt')?.methods, ['POST']);
   const documentRoute=routes.find(route=>route.path==='/api/speculative/document');
   assert.deepEqual(documentRoute.methods,['POST']);
   assert.deepEqual(await (await documentRoute.fetch(new Request('http://localhost/api/speculative/document',{

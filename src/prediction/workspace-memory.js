@@ -8,6 +8,8 @@ const DAY = 86400000;
 const tasks = new Set(['implementation', 'tests', 'review', 'release', 'report', 'workflow', 'team',
   'plugins', 'schedule', 'context', 'propose-fix', 'summarize', 'explain', 'table', 'analyze',
   'inspect-tests', 'inspect-related-files', 'key-points', 'compare', 'translate', 'visualize', 'examples', 'exercise', 'continue-writing', 'revise-draft', 'read']);
+const routes = new Set(['tests','fix','performance','structure','review','gate','team','workflow']);
+const statuses = new Set(['review-change','review-branch','retry','incomplete','retest']);
 const styles = ['brief', 'detailed', 'auto'];
 const stamp = n => Number.isSafeInteger(n) && n > 0;
 const digest = x => typeof x === 'string' && /^[0-9a-f]{64}$/.test(x);
@@ -17,7 +19,9 @@ const version = /^v\d{1,3}(?:\.\d{1,3}){0,2}$/i;
 const scripts = ['test', 'build', 'lint', 'typecheck'];
 const valid = m => m && uuid(m.id) && typeof m.enabled === 'boolean' && stamp(m.since) &&
   styles.includes(m.style) && (m.avoid == null || tasks.has(m.avoid)) &&
-  list(m.events, 64, e => e && stamp(e.at) && tasks.has(e.task) &&
+  (!m.pending || (statuses.has(m.pending.reason) && stamp(m.pending.at) && uuid(m.pending.id))) &&
+  (!m.updatedCode || stamp(m.updatedCode)) && (!m.reviewedAt || stamp(m.reviewedAt)) &&
+  list(m.events, 64, e => e && stamp(e.at) && tasks.has(e.task) && (e.route == null || routes.has(e.route)) &&
     (e.before == null || tasks.has(e.before)) && styles.includes(e.style)) &&
   list(m.open, 12, e => e && uuid(e.id) && tasks.has(e.task) && stamp(e.at) && typeof e.pinned === 'boolean' &&
     ['interrupted', 'failed', 'planned'].includes(e.reason) && (e.due === 0 || stamp(e.due)) &&
@@ -52,10 +56,12 @@ function prune(m, now) {
   const events = m.events.filter(e => recent(e.at, 90));
   const open = m.open.filter(e => recent(Math.max(e.at, e.due), 30));
   const edges = m.edges.filter(e => recent(e.at, 30));
+  const pending = m.pending && recent(m.pending.at,7) ? m.pending : null;
+  const updatedCode = m.updatedCode && recent(m.updatedCode,7) ? m.updatedCode : null;
   const manifest = m.manifest && recent(m.manifest.at, 7) ? m.manifest : null;
   if (events.length === m.events.length && open.length === m.open.length && edges.length === m.edges.length &&
-      manifest === m.manifest) return m;
-  return { ...m, events, open, edges, manifest, id: randomUUID() };
+      pending === (m.pending??null) && updatedCode === (m.updatedCode??null) && manifest === m.manifest) return m;
+  return { ...m, events, open, edges, manifest, pending, updatedCode, id: randomUUID() };
 }
 
 function profile(events, now) {
@@ -85,7 +91,12 @@ function profile(events, now) {
     .filter(r => r.count >= 2).sort((a,b) => b.count - a.count);
   const styles = events.filter(e => e.style !== 'auto' && now - e.at <= 30 * DAY).slice(-2);
   const preferred = styles.length === 2 && styles[0].style === styles[1].style ? styles[0].style : 'auto';
-  return { preferred, frequent: [...counts].sort((a,b) => b[1] - a[1]).slice(0, 4).map(([task]) => task),
+  // Only count drafts taken over by a confirmed follow-up and completed.
+  const selected=new Map();
+  for(const event of events)if(event.route && event.at<=now && now-event.at<=30*DAY)
+    selected.set(event.route,(selected.get(event.route)??0)+1);
+  const directions=[...selected].filter(([,count])=>count>=2).sort((a,b)=>b[1]-a[1]).map(([route,count])=>({route,count}));
+  return { preferred, ...(directions.length?{directions}:{}), frequent: [...counts].sort((a,b) => b[1] - a[1]).slice(0, 4).map(([task]) => task),
     routines: wins.slice(0, 8), weekly: times.slice(0, 3) };
 }
 
@@ -97,7 +108,9 @@ function observeGraph(state, name, value, mutation, signal) {
   if (mutation || /^(bash|pwsh|terminal)$/.test(name)) {
     graph.reset = true;
     graph.edges.clear();
-    graph.manifest = null;
+    // A single confirmed source edit cannot rewrite package.json. Unknown
+    // mutations and shell commands still discard the entire manifest.
+    if(!mutation || !localCode(graph.root,value?.path)) graph.manifest = null;
     return;
   }
   if (name !== 'grep' && name !== 'read') return;
@@ -137,14 +150,18 @@ function summarize(scope, m, all, related, now, epoch) {
     return nodes.get(key);
   }
   const edges = m.edges.map(e => ({ from: node(e.from), to: node(e.to), kind: e.kind }));
-  const links = [];
+  const links = [], changedDependencies=[];
   if (m.manifest) for (const [key, peer] of Object.entries(all)) {
     if (scope === key || !related(scope, key) || !peer.enabled || !peer.manifest || now - peer.manifest.at > 7 * DAY) continue;
     const direction = m.manifest.deps.includes(peer.manifest.name) ? 'dependency' :
       peer.manifest.deps.includes(m.manifest.name) ? 'dependent' : null;
     if (direction) links.push({ direction, workspace: key.slice(0,8) });
+    if (direction==='dependency' && peer.updatedCode && peer.updatedCode>m.since && peer.updatedCode<=now &&
+        now-peer.updatedCode<=7*DAY && peer.updatedCode>(m.reviewedAt||0))changedDependencies.push(key.slice(0,8));
   }
   return { mode: 'on', revision, workspace: scope.slice(0,8), style: m.style, avoid: m.avoid,
+    ...(m.pending ? {pending:{...m.pending}} : {}),
+    ...(changedDependencies.length ? {changedDependencies} : {}),
     profile: profile(m.events, now), samples: m.events.length, open, graph: { edges, nodes: nodes.size,
       scripts: m.manifest?.scripts.slice() ?? [], links } };
 }
@@ -198,7 +215,8 @@ export function createWorkspaceMemory({ storage, enabled, related, audit }) {
         else if (!m.enabled) return { result: 'stale' };
         else if (action === 'style' && styles.includes(command.style)) m.style = command.style;
         else if (action === 'resetProfile') { m.events = []; m.style = 'auto'; m.avoid = null; }
-        else if (action === 'resetGraph') { m.manifest = null; m.edges = []; }
+        else if (action === 'resetGraph') { m.manifest = null; m.edges = []; m.updatedCode=null; m.pending=null; m.reviewedAt=now; }
+        else if (action === 'resolveCheck' && m.pending && m.pending.id===command.id) m.pending=null;
         else if (action === 'allow') m.avoid = null;
         else if (action === 'avoid' && tasks.has(command.task)) m.avoid = command.task;
         else if (['pin','done'].includes(action) && m.open.some(t => t.id === command.id)) {
@@ -224,15 +242,26 @@ export function createWorkspaceMemory({ storage, enabled, related, audit }) {
     const scope = state.scope, at = state.endedAt;
     const task = state.features.task, before = state.previousTask;
     const { version, due, planned } = state.metadata;
+    const checkpoint=state.future?.checkpoint();
     const reason = ['failed', 'error'].includes(state.outcome) ? 'failed' : state.outcome !== 'completed' ? 'interrupted' :
-      state.steps.at(-1)?.ok === false ? 'failed' : planned ? 'planned' : null;
-    if (!tasks.has(task) && !state.correction && !graph.reset && graph.manifest === undefined && !graph.edges.size && !graph.replaced.size) return;
+      state.steps.at(-1)?.ok === false || checkpoint?.test==='failure' ? 'failed' : planned ? 'planned' : null;
+    if (!tasks.has(task) && !state.correction && !checkpoint?.switched && !graph.reset && graph.manifest === undefined && !graph.edges.size && !graph.replaced.size) return;
     if (backlog >= 64) return;
     backlog++;
     void db.transact(all => {
       const raw = all[scope];
       if (!raw?.enabled || (!draining && !enabled()) || graph.generation !== epochOf(scope) || state.startedAt < raw.since) return {};
       const m = { ...prune(raw, at), id: randomUUID() };
+      if(checkpoint && (!m.pending || m.pending.at<=at)) {
+        const {test,dirty,switched}=checkpoint;
+        if(dirty)m.updatedCode=at;
+        const issue = test==='failure'?'retry':test==='stale'?'retest':test==='incomplete'?'incomplete':
+          switched?'review-branch':dirty?'review-change':null;
+        if(test==='observed' && state.outcome==='completed') {
+          if(!m.pending || m.pending.at<=state.startedAt) m.pending=null;
+          m.reviewedAt=state.startedAt;
+        } else if(issue) m.pending={id:randomUUID(),at,reason:issue};
+      }
       if (state.correction && tasks.has(state.correction)) m.avoid = state.correction;
       if (tasks.has(task)) {
         const same = t => t.task === task && t.version === version;
@@ -245,7 +274,7 @@ export function createWorkspaceMemory({ storage, enabled, related, audit }) {
           if (version) m.open = m.open.filter(t => !same(t));
           if (m.avoid === task) m.avoid = null;
           m.events = [...m.events, { task, before: tasks.has(before) ? before : null,
-            style: state.features.style ?? 'auto', at }].slice(-64);
+            ...(routes.has(checkpoint?.choice)?{route:checkpoint.choice}:{}), style: state.features.style ?? 'auto', at }].slice(-64);
         }
       }
       if (graph.reset) m.edges = [];
@@ -270,12 +299,16 @@ export function withWorkspaceMemory(plan, state, memory) {
   const { open, graph, profile, avoid } = memory;
   const task = state.resume ? state.previousTask : state.features.task;
   const routines = profile.routines.filter(r => r.from === task && r.to !== avoid);
+  if(memory.changedDependencies?.length)plan.project.unresolved.push('check-upstream-changes');
+  if(memory.pending && (state.resume || task==='release' || task==='tests'))plan.project.unresolved.push(memory.pending.reason);
   const top = open.find(t => t.task !== avoid && t.task !== state.avoid);
   const weekly = profile.weekly.find(r => r.task !== avoid);
   if (!state.graph?.reset && graph.links.some(link => link.direction === 'dependent') && (state.modified || task === 'release')) {
     plan.project.unresolved.push('check-dependents');
   }
-  if (state.resume && !state.events && top && !plan.fallback && !state.interrupted && !plan.impact?.tests.length) {
+  if(state.resume && !state.events && !top && !plan.fallback && (memory.pending || memory.changedDependencies?.length) && avoid!=='tests'){
+    plan.next={task:'tests',reason:'pending-check',policy:'proposal-only'};
+  } else if (state.resume && !state.events && top && !plan.fallback && !state.interrupted && !plan.impact?.tests.length) {
     plan.resumeTask = { ...top };
     plan.project.unresolved.unshift('resume-workspace-task');
     plan.next = { task: top.task, reason: 'unfinished', policy: 'proposal-only' };

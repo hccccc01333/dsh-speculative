@@ -78,6 +78,11 @@ test('draft edits reorder forecasts, maintain ordinal selections, detect conflic
   }
 });
 
+test('a design asset in a task list does not switch to interface design', () => {
+  assert.equal(draftSignal('管理任务：设计稿；接口；联调 依赖1,2；内测 依赖3'), undefined);
+  assert.equal(draftSignal('设计一个输入框').kind, 'design');
+});
+
 test('sharing is limited to one subsequent step per edit, suppresses unsafe states and excludes raw text', () => {
   const s = create();
   const snap = snapshot('先不要发布，我想重新设计客户代号 ALPHA123');

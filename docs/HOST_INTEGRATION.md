@@ -1,4 +1,4 @@
-# V5.0 宿主融合版
+# V6.0 宿主融合版
 
 普通安装保留输入框、回答尾部和文档工具栏。要在原生回答、启动页、技能菜单、插件列表和自动化页使用预测，需要运行下面构建的独立 DSH Web。现有 Desktop 窗口不会加载该副本。
 
@@ -14,7 +14,7 @@ if ($LASTEXITCODE) { throw '请检查宿主版本、文件指纹和目标目录'
 $bin = Join-Path $target 'node_modules\@deepseek-ai\dsh\lib\bin.js'
 $env:DSH_HOME = Join-Path $target 'profiles-home'
 node $bin --profile predictive --from-default-profile web --dump-config
-node $bin plugin --profile predictive add "github:hccccc01333/dsh-speculative#v5.0.0"
+node $bin plugin --profile predictive add "github:hccccc01333/dsh-speculative#v6.0.0"
 node $bin --profile predictive
 ```
 

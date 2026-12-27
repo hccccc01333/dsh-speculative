@@ -71,7 +71,11 @@ export async function searchPrior(service, header, query, signal) {
 export function contextBrief(plan) {
   if (plan.pressure?.mode === 'critical') return;
   const compact = plan.pressure?.mode === 'prepare';
+  const active = plan.trajectory?.taken;
   const data = {
+    ...(active ? { continuation:active.key, checklist:active.checks.slice(0,compact?2:5),
+      ...(active.skill?{matchedSkill:active.skill}:{}), ...(!compact && {available:active.tools,cases:active.cases,waves:active.waves,pattern:active.steps}) } : {}),
+    ...(plan.trajectory?.previous?.interrupted ? {resumeInterrupted:true} : {}),
     ...(plan.receipt ? { handoff: plan.receipt.task, verify: plan.receipt.checks,
       ...(!compact && { prior: plan.receipt.context }) } : {}),
     task: plan.task ?? 'other', day: plan.date,

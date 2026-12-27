@@ -72,7 +72,7 @@ export function compose(source, destination) {
       filter:path=>{if(lstatSync(path).isSymbolicLink())throw Error('Expected self-contained runtime');return true;}});
   }
   for(const [file,body] of changes) writeFileSync(join(target,file),body);
-  writeFileSync(join(target,'prediction-host.json'),JSON.stringify({version:5,source:meta.version,hashes},null,2),{flag:'wx'});
+  writeFileSync(join(target,'prediction-host.json'),JSON.stringify({version:6,bridge:5,source:meta.version,hashes},null,2),{flag:'wx'});
   return join(target,'node_modules/@deepseek-ai/dsh/lib/bin.js');
 }
 

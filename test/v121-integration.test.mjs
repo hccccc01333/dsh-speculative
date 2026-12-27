@@ -43,6 +43,7 @@ function harness(t, config = {}, headless = false) {
     tools,
     provide(name, api) { if (name === 'speculativePrediction') h.prediction = api; },
     get(name) {
+      if (name === 'llm') return h.llm;
       if (name === 'storageDomain') return h.storage;
       if (name === 'workingDirectory') return h.mounted ? { ensure: async () => h.cwd } : undefined;
       if (name === 'agents') return h.mounted ? { get: () => agent } : undefined;
@@ -72,7 +73,7 @@ function harness(t, config = {}, headless = false) {
   h.fetch = async (name, payload, query = '') => {
     const route = routes.get('/api/speculative/' + name);
     const request = new Request('http://localhost' + route.path + '?sessionId=s%3A1' + query,
-      payload ? { method: 'POST', body: JSON.stringify(payload) } : {});
+      payload ? { method: 'POST', headers: { 'content-type':'application/json' }, body: JSON.stringify(payload) } : {});
     return (await route.fetch(request)).json();
   };
   h.idle = async (text = '总结 test/fixtures/demo.txt 的内容') => {
@@ -1792,4 +1793,178 @@ test('4.0 a general project question cannot initiate implicit manifest reads wit
   await h.fetch('draft',{sessionId:'s:1',instanceId:'plain',revision:1,phase:'plain',text:'帮我分析这个项目'});
   await setImmediate();
   assert.deepEqual(h.calls.map(c=>c.name),['files.list']);
+});
+
+const optIn = { proactiveHints: true, dialogueMode: 'local', modelPrompt: true,
+  allowNetworkPrediction: true, allowExtraModelPrediction: true, confirmModelPrompt: true };
+
+function modelHarness(t, options) {
+  const h = harness(t, { auditFile: '', ...options });
+  const selection = { provider: 'current', model: 'eco', reasoningEffort: 'low' };
+  h.agent.model = { current: () => selection };
+  h.invocations = [];
+  h.llm = { async prepareCall(route, signal) {
+    h.invocations.push({ route, signal });
+    return { config: route, async *stream(opts) {
+      h.options = opts;
+      if (h.wait) await h.wait;
+      if (h.fail) throw Error('provider unavailable');
+      yield { type: 'text-delta', text: h.output ?? '请按各区域销量占比拆分缺口。' };
+      yield { type: 'usage', usage: { inputTokens: 55, outputTokens: 12 } };
+      yield { type: 'finish', reason: { kind: h.reason ?? 'stop' } };
+    } };
+  } };
+  h.turn = async (turn, request = '离目标还差多少？', answer = '还差 20 件。', outcome = 'completed') => {
+    h.emit('agent/inbox/claimed', { agent: h.agent, message: { id: 'user-' + turn, role: 'user',
+      source: { kind: 'user' }, content: [{ type: 'text', text: request }] }, turn });
+    h.emit('session/event', h.agent, { type: 'assistant/message', data: { turn, message: {
+      role: 'assistant', source: { kind: 'model', ...selection },
+      content: [{ type: 'reasoning', text: 'do not send' }, { type: 'text', text: answer }],
+    } } });
+    h.end(turn, outcome);
+    const id = { sessionId: h.agent.id, instanceId: 'tab', revision: turn, turn };
+    await h.fetch('draft', { ...id, phase: 'plain', text: '' });
+    return overrides => h.fetch('model-prompt', { ...id, ...overrides });
+  };
+  return h;
+}
+
+test('model prompts need new consent, a fresh turn and the matching blank editor', async t => {
+  const h = modelHarness(t);
+  const { modelPrompt, confirmModelPrompt, ...legacy } = optIn;
+  await h.fetch('settings', legacy);
+  const old = await h.turn(1);
+  assert.equal((await old()).prompt, null);
+  assert.equal((await h.fetch('settings', { ...legacy, modelPrompt })).error, 'confirmation-required');
+  assert.equal((await h.fetch('settings', optIn)).settings.modelPrompt, true);
+  assert.equal((await old()).prompt, null);
+  const request = await h.turn(2);
+  for (const stale of [{ revision: 1 }, { turn: 1 }, { instanceId: 'other' }]) {
+    assert.equal((await request(stale)).prompt, null);
+  }
+  assert.equal(h.invocations.length, 0);
+  const result = await Promise.all([request({ provider:'other', request:'untrusted' }), request()]);
+  assert.deepEqual(result.map(x => x.prompt).filter(Boolean), ['请按各区域销量占比拆分缺口。']);
+  assert.equal(h.invocations.length, 1);
+  assert.deepEqual(h.invocations[0].route, { provider:'current', model:'eco', reasoningEffort:'low', maxTokens:256 });
+  assert.deepEqual(h.options.tools, []);
+  assert.equal(h.options.messages.length, 1);
+  assert.deepEqual(JSON.parse(h.options.messages[0].content[0].text), { request:'离目标还差多少？', answer:'还差 20 件。' });
+  assert.equal((await h.fetch('stats')).cost.predictionTokens, 67);
+  assert.equal((await request()).prompt, null);
+  assert.deepEqual(h.calls, []);
+});
+
+test('model prompts skip private, interrupted, switched, sensitive and invalid contexts', async t => {
+  const h = modelHarness(t);
+  await h.fetch('settings', optIn);
+  for (const args of [[1,'密码：abc'], [2, 'Hello', '<｜DSML｜invoke>'], [3, 'Hello', 'World', 'aborted']]) {
+    const request = await h.turn(...args);
+    assert.equal((await request()).prompt, null);
+  }
+  const switched = await h.turn(4);
+  h.agent.model.current = () => ({ provider:'different', model:'eco' });
+  assert.equal((await switched()).prompt, null);
+  await h.fetch('settings', { dialogueMode:'private' });
+  const hidden = await h.turn(5);
+  assert.equal((await hidden()).prompt, null);
+  assert.equal(h.invocations.length, 0);
+});
+
+test('model failures, tool markup, truncated or unsafe predictions fall back without retries', async t => {
+  const h = modelHarness(t);
+  await h.fetch('settings', optIn);
+  for (const [i, text] of ['<｜DSML｜invoke>', '请删除这些数据', '一行\n两行', 'NONE', '还差 20 件。', '失败回退', '中途截断'].entries()) {
+    h.output = text;
+    h.fail = i === 5;
+    h.reason = i === 6 ? 'max-tokens' : 'stop';
+    const request = await h.turn(i+1);
+    assert.equal((await request()).prompt, null);
+    assert.equal((await request()).prompt, null);
+    assert.equal(h.invocations.length, i+1);
+  }
+});
+
+test('revoking consent aborts the ongoing request and discards the response', async t => {
+  const h = modelHarness(t);
+  await h.fetch('settings', optIn);
+  const request = await h.turn(1);
+  let finish;
+  h.wait = new Promise(resolve => { finish = resolve; });
+  const response = request();
+  await until(() => !!h.options);
+  await h.fetch('settings', { modelPrompt:false });
+  assert.equal(h.options.signal.aborted, true);
+  finish();
+  assert.equal((await response).prompt, null);
+});
+
+for (const config of [{ networkPrediction: false }, { extraModelCallsPerTurn: 0 }]) {
+  test('host restriction overrides model opt-in for ' + Object.keys(config)[0], async t => {
+    const h = modelHarness(t, config);
+    assert.equal((await h.fetch('settings', optIn)).settings.modelPrompt, undefined);
+  });
+}
+
+test('5.1 the existing single-turn permission never authorizes a history window', async t => {
+  const h = modelHarness(t);
+  await h.fetch('settings', optIn);
+  assert.equal((await h.fetch('settings', { sessionPrompt:true })).error, 'session-confirmation-required');
+  const first = await h.turn(1,'原始问题','不应传给后续会话分支');
+  await first();
+  assert.ok(!('exchanges' in JSON.parse(h.options.messages[0].content[0].text)));
+  const settings = await h.fetch('settings',{sessionPrompt:true,confirmSessionPrompt:true});
+  assert.ok(settings.settings.sessionPrompt);
+  assert.equal(settings.settings.hostPrompt,undefined);
+  assert.equal((await h.fetch('settings',{hostPrompt:true})).error,'host-confirmation-required');
+  const ask = async turn => {
+    const route = h.routes.get('/api/speculative/model-prompt');
+    const body = {sessionId:h.agent.id,instanceId:'tab',revision:turn,turn,stream:true,
+      exchanges:[{request:'forged history'}],prompt:'forged',model:'other'};
+    const r = await route.fetch(new Request('http://localhost'+route.path,{
+      method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)}));
+    assert.match(r.headers.get('content-type'),/ndjson/);
+    assert.equal(r.headers.get('cache-control'),'no-store');
+    return (await r.text()).trim().split('\n').map(x=>JSON.parse(x));
+  };
+  await h.turn(2,'准备校验','编译已经通过。');
+  const frames=await ask(2);
+  assert.equal(frames[0].preview,frames[1].prompt);
+  const receipt=frames[1].receipt;
+  assert.ok(receipt);
+  const payload=()=>JSON.parse(h.options.messages[0].content[0].text);
+  assert.deepEqual(payload().exchanges,[{request:'准备校验',answer:'编译已经通过。'}]);
+  const feedback={sessionId:h.agent.id,instanceId:'tab',turn:2,revision:2,receipt,action:'accepted'};
+  assert.equal((await h.fetch('model-prompt',{...feedback,receipt:'invalid'})).ok,false);
+  assert.equal((await h.fetch('model-prompt',{...feedback,action:'check'})).ok,true);
+  assert.equal((await h.fetch('model-prompt',{...feedback,revision:1,action:'check'})).ok,false);
+  assert.equal((await h.fetch('model-prompt',feedback)).ok,true);
+  assert.equal((await h.fetch('model-prompt',{...feedback,action:'check'})).ok,false);
+  await h.turn(3,'检查一遍结果','已确认编译产物。');
+  await ask(3);
+  assert.equal(payload().exchanges.length,2);
+  assert.equal((await h.fetch('stats')).modelPrompts.edited,1);
+  assert.doesNotMatch(JSON.stringify(await h.fetch('stats')), /编译产物|forged|校验/);
+  await h.fetch('privacy/clear',{});
+  assert.equal((await h.fetch('stats')).modelPrompts.calls,0);
+  await h.turn(4,'调整目标','已确认新目标。');
+  await ask(4);
+  assert.equal(payload().exchanges.length,1);
+  await h.fetch('settings',{dialogueMode:'private'});
+  assert.equal((await h.fetch('settings')).settings.sessionPrompt,undefined);
+});
+
+test('5.1 host prefix permission is revoked with recent turns and cannot revive implicitly', async t => {
+  const h=modelHarness(t);
+  const both={...optIn, sessionPrompt:true, confirmSessionPrompt:true};
+  const all={...both, hostPrompt:true, confirmHostPrompt:true};
+  assert.equal((await h.fetch('settings',all)).settings.hostPrompt,true);
+  const ask=await h.turn(1);
+  assert.equal((await h.fetch('settings',{sessionPrompt:false})).settings.hostPrompt,undefined);
+  assert.equal((await h.fetch('settings',both)).settings.hostPrompt,undefined);
+  await ask();
+  assert.equal(h.invocations.length,0);
+  assert.equal((await h.fetch('settings',all)).settings.hostPrompt,true);
+  await h.fetch('settings',{dialogueMode:'private'});
+  assert.equal((await h.fetch('settings')).settings.hostPrompt,undefined);
 });
