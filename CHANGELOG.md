@@ -2,8 +2,8 @@
 
 ## 2.4.0 — Two-way prediction (unreleased)
 
+- Keep the Web composer and Future Canvas inactive when the server plugin is disabled.
 - Preserve the new direction in punctuated corrections. Reject ambiguous, out-of-range or misnumbered option references.
-
 - Prepare follow-up outlines from public answer text and update them when the user edits a draft. Recheck matching directions on the next confirmed task.
 - Display live previews in the conversation, compare selected options and append an editable follow-up after validation.
 - Add local, private, shared-intent and guided modes. Share only fixed labels and optional outlines with explicit consent at subsequent native steps.

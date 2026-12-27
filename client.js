@@ -2987,41 +2987,77 @@ window.__ModuleLoader__.load({
       );
     }
 
+    function registerSlots(ctx) {
+      slots = ctx.slots;
+      try { registerCanvas(ctx); } catch { /* Optional right sidebar. */ }
+      ctx.slots.inject('conversation.input.dock', () =>
+        ctx.slots.register(
+          {
+            name: 'conversation.input.dock',
+            id: 'dsh-speculative-predictive',
+            order: 20,
+          },
+          SpeculativeStatus,
+        ),
+      );
+      try {
+        ctx.slots.inject('conversation.chat.turnTail', () =>
+          ctx.slots.register({ name: 'conversation.chat.turnTail', id: 'dsh-speculative-next', order: 80 }, AnswerTail));
+      } catch { /* The input dock remains the fallback. */ }
+      // Optional child slot contributed by the native Quote plugin.
+      try {
+        ctx.slots.inject('conversation.chat.selection-actions', () =>
+          ctx.slots.register({ name: 'conversation.chat.selection-actions', id: 'dsh-speculative-example', order: 80 }, ExplainSelection));
+      } catch { /* Quote is optional. Keep the composer and dashboard available. */ }
+      ctx.slots.inject('plugins.tab', () =>
+        ctx.slots.register(
+          {
+            name: 'plugins.tab',
+            id: 'dsh-speculative-dashboard',
+            order: 100,
+            label: 'Speculative',
+          },
+          SpeculativeDashboard,
+        ),
+      );
+    }
+
     return {
       inject: ['slots'],
       apply(ctx) {
-        slots = ctx.slots;
-        try { registerCanvas(ctx); } catch { /* Optional right sidebar. */ }
-        ctx.slots.inject('conversation.input.dock', () =>
-          ctx.slots.register(
-            {
-              name: 'conversation.input.dock',
-              id: 'dsh-speculative-predictive',
-              order: 20,
-            },
-            SpeculativeStatus,
-          ),
-        );
-        try {
-          ctx.slots.inject('conversation.chat.turnTail', () =>
-            ctx.slots.register({ name: 'conversation.chat.turnTail', id: 'dsh-speculative-next', order: 80 }, AnswerTail));
-        } catch { /* The input dock remains the fallback. */ }
-        // Optional child slot contributed by the native Quote plugin.
-        try {
-          ctx.slots.inject('conversation.chat.selection-actions', () =>
-            ctx.slots.register({ name: 'conversation.chat.selection-actions', id: 'dsh-speculative-example', order: 80 }, ExplainSelection));
-        } catch { /* Quote is optional. Keep the composer and dashboard available. */ }
-        ctx.slots.inject('plugins.tab', () =>
-          ctx.slots.register(
-            {
-              name: 'plugins.tab',
-              id: 'dsh-speculative-dashboard',
-              order: 100,
-              label: 'Speculative',
-            },
-            SpeculativeDashboard,
-          ),
-        );
+        // DSH can still load the client bundle when the server plugin is disabled.
+        // Probe once before mounting any composer observers, tabs or polling loops.
+        if (!ctx.effect) return registerSlots(ctx);
+        ctx.effect(() => {
+          let disposed = false;
+          let timer;
+          let pending;
+          async function probe(attempt = 0) {
+            pending = new AbortController();
+            const timeout = setTimeout(() => pending.abort(), 5000);
+            try {
+              const response = await fetch(STATS_ROUTE, {
+                credentials: 'same-origin', headers: { accept: 'application/json' }, signal: pending.signal,
+              });
+              if (response.status === 404) return;
+              if (!response.ok) throw new Error('Stats unavailable');
+              const stats = await response.json();
+              if (stats?.settings?.enabled !== true) return;
+            } catch {
+              if (!disposed && attempt < 2) timer = setTimeout(() => probe(attempt + 1), 1000);
+              return;
+            } finally {
+              clearTimeout(timeout);
+            }
+            if (!disposed) registerSlots(ctx);
+          }
+          void probe();
+          return () => {
+            disposed = true;
+            clearTimeout(timer);
+            pending.abort();
+          };
+        }, 'dsh-speculative:availability');
       },
     };
   },

@@ -11,6 +11,37 @@ globalThis.window = {
 };
 await import('../client.js');
 
+test('Web activates slots only for a live enabled backend and ignores late probes after disposal', async t => {
+  const calls = [];
+  let respond;
+  t.mock.method(globalThis, 'fetch', (path, options) => {
+    calls.push({ path, options });
+    return new Promise(resolve => { respond = resolve; });
+  });
+  for (const mode of ['missing', 'disabled', 'disposed', 'enabled']) {
+    const slots = [];
+    let dispose;
+    const mod = captured.factory(() => ({}));
+    mod.apply({
+      effect(start) { dispose = start(); },
+      inject() { slots.push('canvas'); },
+      slots: { inject(name) { slots.push(name); } },
+    });
+    assert.deepEqual(slots, []);
+    assert.equal(calls.at(-1).path, '/api/speculative/stats');
+    if (mode === 'disposed') {
+      dispose();
+      assert.equal(calls.at(-1).options.signal.aborted, true);
+    }
+    respond(mode === 'missing' ? new Response(null, { status: 404 })
+      : Response.json({ settings: { enabled: mode !== 'disabled' } }));
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(slots.length, mode === 'enabled' ? 5 : 0);
+    dispose();
+  }
+  assert.equal(calls.length, 4);
+});
+
 test('client module uses one input dock for both drafts and suggestions', () => {
   assert.equal(captured.id, '@local/dsh-speculative');
   const fakeReact = {
