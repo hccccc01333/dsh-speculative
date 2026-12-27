@@ -2,10 +2,10 @@
   "schemaVersion": 2,
   "kind": "product-release-evidence",
   "releaseVersion": "2.5.0",
-  "testedCommit": "bcc80c129d7abea82373377759b9b0296f238839",
+  "testedCommit": "25a26fbf6461e330025e5709339aad1b5a78b3b3",
   "runtimeTestedCommit": "bcc80c129d7abea82373377759b9b0296f238839",
   "lifecycleTestedCommit": "bcc80c129d7abea82373377759b9b0296f238839",
-  "packageSha256": "29ceb0efb276b927ba1e785e717a6442b246be7289ed9e6c4c123702a21c2b3d",
+  "packageSha256": "8b14da50d65bcdf80a8f765bcbaa53a3b4fa19fa5203e66ed7ba892f3eca3f3f",
   "scope": "Windows, Node 24.19.0, DSH 0.3.0-rc.5 CLI and Web, headless Edge, isolated profiles and synthetic projects. Hosted Node 22 and 24 on Windows and Ubuntu.",
   "checks": {
     "install": true,
@@ -22,7 +22,7 @@
     "uiVerified": true
   },
   "evidence": {
-    "install": "Offline DSH plugin add installed the pnpm archive into isolated CLI and Web profiles. All 142 members matched the checkout, comparing the package manifest as JSON. Both Web installations matched byte for byte.",
+    "install": "DSH plugin add installed the release tarball offline and the resolved profile included the plugin. All 142 installed files matched the archive. Only README.md, README.zh.md, CHANGELOG.md and docs/ROADMAP.md changed from the CLI and Web acceptance archive.",
     "enable": "The DSH Web profile returned version 2.5.0, showed an edit-triggered review under the answer and in Future Canvas, and restored an opt-in scheduled task after a disabled restart.",
     "disable": "With enabled=false, the browser made one availability probe, mounted no speculative views and did not continue polling. Normal conversation completed. Explicit stats, canvas and next-intents requests returned 404.",
     "uninstall": "DSH plugin remove dropped the linked profile dependency and bundle. Verified and detached only the remaining junction. The resolved configuration no longer contained the plugin. All 142 files remained intact in the target package.",
@@ -37,7 +37,8 @@
     "regression": [
       "Local Node 24.19.0 passed 460/460 at default and four-worker concurrency. Temporary test fixtures were retained.",
       "Windows and Ubuntu with Node 22 and 24 each passed 460/460. All four job logs contain the tested SHA and no failures, skips, cancellations or TODOs.",
-      "Reproduced a missed correlation between relative and absolute file paths. The fix resolves relative paths in the bound DSH workspace, including the original argument when a read fails. Same-named files in other directories did not match."
+      "Reproduced a missed correlation between relative and absolute file paths. The fix resolves relative paths in the bound DSH workspace, including the original argument when a read fails. Same-named files in other directories did not match.",
+      "The release documentation commit passed 460 tests locally and in each of the four hosted jobs. The runtime and package manifest match the accepted build."
     ]
   },
   "knownLimits": [
@@ -45,5 +46,6 @@
     "Optional sharing can consume additional context tokens. Workflow and team handoffs are proposals and do not start tools or teams.",
     "The linked-profile uninstall required manual detachment of a residual junction. DSH may preserve an already open canvas tab as an unavailable view when disabled."
   ],
-  "verifiedAt": "2026-12-27T06:34:56.886Z"
+  "verifiedAt": "2026-12-27T06:34:56.886Z",
+  "acceptancePackageSha256": "29ceb0efb276b927ba1e785e717a6442b246be7289ed9e6c4c123702a21c2b3d"
 }

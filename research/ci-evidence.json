@@ -2,37 +2,15 @@
   "schemaVersion": 1,
   "kind": "hosted-ci-evidence",
   "repository": "hccccc01333/dsh-speculative",
-  "runId": 52069079686,
-  "url": "https://github.com/hccccc01333/dsh-speculative/actions/runs/52069079686",
-  "headSha": "bcc80c129d7abea82373377759b9b0296f238839",
+  "runId": 52069898440,
+  "url": "https://github.com/hccccc01333/dsh-speculative/actions/runs/52069898440",
+  "headSha": "25a26fbf6461e330025e5709339aad1b5a78b3b3",
   "branch": "qa/v2.5.0-acceptance-20261227",
   "conclusion": "success",
   "source": "GitHub Actions push run and per-job logs checked against the candidate SHA",
   "jobs": [
     {
-      "id": 160999504682,
-      "name": "Node 24 on ubuntu-latest",
-      "conclusion": "success",
-      "tests": 460,
-      "passed": 460,
-      "failed": 0,
-      "cancelled": 0,
-      "skipped": 0,
-      "todo": 0
-    },
-    {
-      "id": 160999504963,
-      "name": "Node 24 on windows-latest",
-      "conclusion": "success",
-      "tests": 460,
-      "passed": 460,
-      "failed": 0,
-      "cancelled": 0,
-      "skipped": 0,
-      "todo": 0
-    },
-    {
-      "id": 160999504985,
+      "id": 161002082921,
       "name": "Node 22 on ubuntu-latest",
       "conclusion": "success",
       "tests": 460,
@@ -43,8 +21,30 @@
       "todo": 0
     },
     {
-      "id": 160999504998,
+      "id": 161002083271,
+      "name": "Node 24 on ubuntu-latest",
+      "conclusion": "success",
+      "tests": 460,
+      "passed": 460,
+      "failed": 0,
+      "cancelled": 0,
+      "skipped": 0,
+      "todo": 0
+    },
+    {
+      "id": 161002083287,
       "name": "Node 22 on windows-latest",
+      "conclusion": "success",
+      "tests": 460,
+      "passed": 460,
+      "failed": 0,
+      "cancelled": 0,
+      "skipped": 0,
+      "todo": 0
+    },
+    {
+      "id": 161002083288,
+      "name": "Node 24 on windows-latest",
       "conclusion": "success",
       "tests": 460,
       "passed": 460,
