@@ -1,261 +1,333 @@
 {
   "walkthroughs": {
-    "packageSha256": "a790e46731203e62d40260a1db9f0a9f0a96c7ca4d40a91b35af415ab6b77eb8",
-    "videoSha256": "5eb4d08f4495386dc28ddd157e5597a3e14f63dc8bf603652356ea6712fb7abc",
-    "video": "DSH-Speculative-v4.1.0.mp4",
+    "packageSha256": "5afc8b8b6a24e74570254bce858bd902a6f9b1a1843ed2b3c7b8da2f89be3a58",
+    "videoSha256": "f5d88789c9d8b7d7bd93bf06eaee0fa2cb59dcf6ea4b9e242cf0e0cfa421bae3",
+    "video": "DSH-Speculative-v5.0.0.mp4",
     "fps": 24,
-    "frames": 7954,
+    "frames": 8814,
     "chapters": [
       {
         "id": "01-input",
         "title": "输入意图与项目脚本",
         "passed": true,
-        "frames": 311,
+        "frames": 294,
         "startFrame": 0,
-        "sha256": "a4e287f3fdfd9653d0894f3c7c6792ff6bcca23ca4e8ad62e43dfde4185b7008"
+        "sha256": "1720749b8b320246790340d941413eb74fd2c431c761673db2b17cfc947d0685"
       },
       {
         "id": "02-answer",
         "title": "流式大纲、追问与代码差异",
         "passed": true,
-        "frames": 673,
-        "startFrame": 311,
-        "sha256": "ee85fb4ff00f7c3a117fb1005b51e8ecd53ff35487b1deed6244e756e94ef6ee"
+        "frames": 452,
+        "startFrame": 294,
+        "sha256": "ad22f14f63597837bbd646015d11161237d7834b0639b4572dc25ff3a0a4b7d2"
       },
       {
         "id": "03-tools",
         "title": "预读命中与失败回退",
         "passed": true,
-        "frames": 444,
-        "startFrame": 984,
-        "sha256": "67c0b993e2de18ef0aa4b7fc5f5ce6e6317d6d5f627f7acb0f6d89b1a781067c"
+        "frames": 286,
+        "startFrame": 746,
+        "sha256": "cc12190d9ae05ce46b81523448db518aca6d13ecb769a52e48f369e3df1192aa"
       },
       {
         "id": "04-context",
         "title": "上下文来源与容量",
         "passed": true,
-        "frames": 413,
-        "startFrame": 1428,
-        "sha256": "44e3e466124b81f9b1a29cbc0530152a1c002367fddc38e3b96966f2cae1b372"
+        "frames": 214,
+        "startFrame": 1032,
+        "sha256": "a712d17ade3560ac53029fea04ccc18f67b4f787752b20114678e4e210a0ca07"
       },
       {
         "id": "05-table",
         "title": "发送前绘图与表格编辑",
         "passed": true,
-        "frames": 317,
-        "startFrame": 1841,
-        "sha256": "882613e6f6e5b7aaf18ffa8fd66374d42a9bd3d3a0c35177600ced54c3873772"
+        "frames": 307,
+        "startFrame": 1246,
+        "sha256": "604753cde6dc7a33237f998864009a2317b83d9805284957e101643d7a2b3f78"
       },
       {
         "id": "06-team",
         "title": "双分支执行与汇聚",
         "passed": true,
         "frames": 478,
-        "startFrame": 2158,
-        "sha256": "d3803bd43f4c52276c706684eadfac3292cb7d723bed6008706d7cfede9f493a"
+        "startFrame": 1553,
+        "sha256": "c565fff6ec8e3b9de8199de71fab6d894d855aa4bb74597c2e3287ef97d65a21"
       },
       {
         "id": "07-resume",
         "title": "新会话恢复计划",
         "passed": true,
-        "frames": 247,
-        "startFrame": 2636,
-        "sha256": "e66167506fb0cea6b6da9dc00191e89b0a985fb2cf249a5ad5fbdd1eef195e43"
+        "frames": 284,
+        "startFrame": 2031,
+        "sha256": "cae8537e31d13f0b7985481020540cfc60d8adedbf7a55959d9dcfae498a2508"
       },
       {
         "id": "08-motion",
         "title": "窄屏与减少动态效果",
         "passed": true,
-        "frames": 284,
-        "startFrame": 2883,
-        "sha256": "f3b7c77ad73e60929e02c563324a329359bf334e4a323e571b61ced30298b68e"
+        "frames": 166,
+        "startFrame": 2315,
+        "sha256": "335ed4d53f7ef439d29754adb46a4ec868dca2f908b49f4ed74648ce9fa40a63"
       },
       {
         "id": "09-plot",
         "title": "函数图与参数试算",
         "passed": true,
-        "frames": 146,
-        "startFrame": 3167,
-        "sha256": "27963b79b4f343da5eff800074ed4836a1c557c6cd4b56d0d7cdfbc43d891b8c"
+        "frames": 137,
+        "startFrame": 2481,
+        "sha256": "e40192f8dbeebb7d495af89b8b6562fc1377cadc5276ddf641ae586bf690f537"
       },
       {
         "id": "10-compare",
         "title": "多方案对照与合并",
         "passed": true,
-        "frames": 320,
-        "startFrame": 3313,
-        "sha256": "13079c72170409fc1de98ce66378d107dc20346aaaf8c865ab8b864d46819932"
+        "frames": 182,
+        "startFrame": 2618,
+        "sha256": "082d8df7e736adce57a65bb6a123fd9ceb3fd606f113c4c1971e7d3bd0674223"
       },
       {
         "id": "11-edit",
         "title": "本地改写与差异",
         "passed": true,
-        "frames": 185,
-        "startFrame": 3633,
-        "sha256": "9c8fb5991194e7af942c0b36e6927712da72d203d95c7225a9f74f97adee3c62"
+        "frames": 151,
+        "startFrame": 2800,
+        "sha256": "df7e731645d4e779ff305605efd156d5065d5f0f93612b87fd693d8c526fdf96"
       },
       {
         "id": "12-flow",
         "title": "编辑工作流",
         "passed": true,
-        "frames": 328,
-        "startFrame": 3818,
-        "sha256": "e224284e069770b9e00574026dc660c9b2d74a254f9a0216b4779bd85357cf12"
+        "frames": 157,
+        "startFrame": 2951,
+        "sha256": "7a365767d51d74152861c61a5d045e048e08769eda4d713b95e494b172a1fd5e"
       },
       {
         "id": "13-trip",
         "title": "行程与预算",
         "passed": true,
-        "frames": 269,
-        "startFrame": 4146,
-        "sha256": "79bdfc04a0d6ed576841257e388bbdb13c21b774a557959869c6143d3c3f002b"
+        "frames": 165,
+        "startFrame": 3108,
+        "sha256": "f41d75255cf53cef712caced9be5caa6ad5ab6f402e6aa5cecb0839320adacde"
       },
       {
         "id": "14-tasks",
         "title": "任务与依赖",
         "passed": true,
-        "frames": 267,
-        "startFrame": 4415,
-        "sha256": "ea97a049e69a81ee6d951aa53dfa4f28356fe536ac7f572e913ed671d66684bf"
+        "frames": 171,
+        "startFrame": 3273,
+        "sha256": "320dc027adce5aea422b9bd6310840daa83f5fd74af02344e2c459234b2c953f"
       },
       {
         "id": "15-impact",
         "title": "代码改动影响",
         "passed": true,
-        "frames": 261,
-        "startFrame": 4682,
-        "sha256": "0a3a0796a05c2a5ea9493bbcc2d92e0ad98686d381653f1f7f2c1732f6bed5ff"
+        "frames": 145,
+        "startFrame": 3444,
+        "sha256": "8d31d0a805995557c3e323c04a60ee780a4f8be49e4b1b681c86d80ea9bb1ae5"
       },
       {
         "id": "16-debug",
         "title": "排查错误",
         "passed": true,
-        "frames": 244,
-        "startFrame": 4943,
-        "sha256": "b0b54da06dc1fd99553b5497cb5b2ab599126b94b79ed732145ca29d03a35043"
+        "frames": 172,
+        "startFrame": 3589,
+        "sha256": "80865fd65c17e682f3a81fdc951ccb12bff982a80f6a71119c7f12cea1b1875b"
       },
       {
         "id": "17-release",
         "title": "发布核对",
         "passed": true,
-        "frames": 305,
-        "startFrame": 5187,
-        "sha256": "60e31194e3567d7a7299a07ca601035f2c17f3c279c1a3685e8755b366dd8657"
+        "frames": 170,
+        "startFrame": 3761,
+        "sha256": "af7c92ed9de658ddfaa17599f3244432756e3f0b19f5265d635dc9e416770db9"
       },
       {
         "id": "18-file",
         "title": "文件预览与关联测试",
         "passed": true,
-        "frames": 216,
-        "startFrame": 5492,
-        "sha256": "0cd10e2e14234827e5af89039d227148bf16364a616be0dc305b33ad758a5227"
+        "frames": 193,
+        "startFrame": 3931,
+        "sha256": "5987a295cab3e943227d5924f31c62eba0a95bfcc503fdd36da8fa8e2e36269c"
       },
       {
         "id": "19-capability",
         "title": "插件权限与能力匹配",
         "passed": true,
-        "frames": 277,
-        "startFrame": 5708,
-        "sha256": "bdffcc08d1cb3ac705ca406168fe89c1e841cf2b80dda5d2ffc5ea9f2371de81"
+        "frames": 131,
+        "startFrame": 4124,
+        "sha256": "4d250f98d83f925e7256e372da4a9264a871e75f95a609f0860576f47ee9f7c5"
       },
       {
         "id": "20-relay",
         "title": "修改后接力与重读",
         "passed": true,
-        "frames": 314,
-        "startFrame": 5985,
-        "sha256": "3633cb9b313ff7910ccaa90e1335445b50c67558315f6e1b96fb94d9340fc0ca"
+        "frames": 210,
+        "startFrame": 4255,
+        "sha256": "d8b97ce3c8657936ee5aed42a7efcbe1a47e0cde8024fdbf7a70d0a7e38c1566"
       },
       {
         "id": "21-edit",
         "title": "分段接受、句中插入与撤销",
         "passed": true,
-        "frames": 182,
-        "startFrame": 6299,
-        "sha256": "d88495a09dcd1b367760ecdf568f16b1375d8d036ddaf6e9e85df8759e85c061"
+        "frames": 171,
+        "startFrame": 4465,
+        "sha256": "b121a195db520cf39ff5b6e8df27529bdc91fad98b7b2abe71c678e3a45092f6"
       },
       {
         "id": "22-intent",
         "title": "自然描述与静态备选",
         "passed": true,
-        "frames": 155,
-        "startFrame": 6481,
-        "sha256": "6e110a32657eb29fa1523cbbb0f1b1a945b8d6fa0c37347b6f5acb062a76084d"
+        "frames": 142,
+        "startFrame": 4636,
+        "sha256": "0df8a8eae7da6f5005b0f8f82cd4d705fc3ccbc8f5073120128c034a684704cc"
       },
       {
         "id": "23-desk",
         "title": "发送前试算并写入草稿",
         "passed": true,
-        "frames": 102,
-        "startFrame": 6636,
-        "sha256": "d3584ce6d8b380f8d1d7de05b657f30f3cbeabcde61b125ed38408425df5b464"
+        "frames": 96,
+        "startFrame": 4778,
+        "sha256": "1486b50f8ec34d85865d7909fc84e8099b088f8d327237c06ff8f5ee97e02ee3"
       },
       {
         "id": "24-arrange",
         "title": "多前置依赖与行程重排",
         "passed": true,
-        "frames": 163,
-        "startFrame": 6738,
-        "sha256": "26584472479bc82d9dbc8ea125bf40de06ed33c8e396275f7cb747c52f7f1a06"
+        "frames": 151,
+        "startFrame": 4874,
+        "sha256": "1b04c2d1add52f3c99f412949cad42d872286db9d43def52adc6409479939aac"
       },
       {
         "id": "25-plan",
         "title": "并行步骤与方案合并",
         "passed": true,
-        "frames": 134,
-        "startFrame": 6901,
-        "sha256": "50254863fc032e2949cbb4777dec520361c0f7743ad445402a962f62dbc2a8ad"
+        "frames": 119,
+        "startFrame": 5025,
+        "sha256": "24bb51d1051b0b178bc7475515932dd14b1ee1ddb4e8f0e215a9cf415ef6ddf1"
       },
       {
         "id": "26-curve",
         "title": "系数调节与草稿修订",
         "passed": true,
-        "frames": 109,
-        "startFrame": 7035,
-        "sha256": "c8ceea41197daadc77021dd6dbb6de248a514637801ff91237527ddc6382b28c"
+        "frames": 102,
+        "startFrame": 5144,
+        "sha256": "891b3a38dceabbfeec338619730fbe85a3118d1eac8ce43faac5e1be9d84d2f5"
       },
       {
         "id": "27-revise",
         "title": "原文对照与逐行恢复",
         "passed": true,
-        "frames": 156,
-        "startFrame": 7144,
-        "sha256": "b6fb2cad30050cfa1a23cf73af9d0aa3f49c31ffd54883e6ba3603c36c4339de"
+        "frames": 132,
+        "startFrame": 5246,
+        "sha256": "956d8f1281afad2154e9cae66d92517834474d75bfeab819df00fb4a5fb1d59d"
       },
       {
         "id": "28-scope",
         "title": "排障、发布与改动清单",
         "passed": true,
-        "frames": 158,
-        "startFrame": 7300,
-        "sha256": "9b5f166a87b9db508f3274ad29c5e30567125349de03697e5cf5912ccc0d61b0"
+        "frames": 140,
+        "startFrame": 5378,
+        "sha256": "4526fba5a788f19edb5ad6aec79133b71b58ef6f589186116d8e942ee6808ddb"
       },
       {
         "id": "29-series",
         "title": "多列趋势同步更新",
         "passed": true,
-        "frames": 246,
-        "startFrame": 7458,
-        "sha256": "81a94a1dba3d0ecf2e94288a5d23923c6de88775c1d9064372e3627d20507ec4"
+        "frames": 224,
+        "startFrame": 5518,
+        "sha256": "dad2e00455d9e989213c5fdf3c0b2cbd6b46adeda57970be7723fb550af0878b"
       },
       {
         "id": "30-outline",
         "title": "提前排版与流式填充",
         "passed": true,
-        "frames": 250,
-        "startFrame": 7704,
-        "sha256": "58372b0ba0485c13d9c5689e2124baa8006f6affa63b923b18019796dcb50c47"
+        "frames": 217,
+        "startFrame": 5742,
+        "sha256": "ca52bdf760bf88d937330ccf7944263771f25bba2e978983226dd9d7c9ddfb83"
+      },
+      {
+        "id": "31-automation",
+        "title": "自动化主页接续到新会话",
+        "passed": true,
+        "frames": 230,
+        "startFrame": 5959,
+        "sha256": "8280075149f0f7ea5ead2871ce3488fe48111385b109e57a4f469b565728b017"
+      },
+      {
+        "id": "32-plugins",
+        "title": "插件目录任务匹配",
+        "passed": true,
+        "frames": 316,
+        "startFrame": 6189,
+        "sha256": "e077fda39b1964a1108db722f0fac2e0c83559d31b692c448f0dee645b322898"
+      },
+      {
+        "id": "33-skills",
+        "title": "原生技能菜单按任务前移",
+        "passed": true,
+        "frames": 249,
+        "startFrame": 6505,
+        "sha256": "e9315181ee42dd304ed2b78e2e17f8540b0e09ed74bca0039b18876e5a70ebd6"
+      },
+      {
+        "id": "34-learn",
+        "title": "学习重复提交并在输入框补全",
+        "passed": true,
+        "frames": 252,
+        "startFrame": 6754,
+        "sha256": "d433b9ecc5142748f6cc4b1b941a538201dd501549789a140069018d714ce3d4"
+      },
+      {
+        "id": "35-evidence",
+        "title": "搜索候选与测试文件引用",
+        "passed": true,
+        "frames": 291,
+        "startFrame": 7006,
+        "sha256": "7f90dbdc9224428c1ad81188893883b355800af310725750439405f60be6eb2d"
+      },
+      {
+        "id": "36-renew",
+        "title": "同一文件的修改失效与重读",
+        "passed": true,
+        "frames": 258,
+        "startFrame": 7297,
+        "sha256": "821ef9886a90c441a7272f2c51c326da73e7df0f5cc4790dde854cf6f4446940"
+      },
+      {
+        "id": "37-context",
+        "title": "上下文构成与实际字段",
+        "passed": true,
+        "frames": 147,
+        "startFrame": 7555,
+        "sha256": "f4ef35247980ca1b230a6dca75b9f06d68086538b77de3dc74c2d5cb649fd67a"
+      },
+      {
+        "id": "38-history",
+        "title": "同一会话多轮回放",
+        "passed": true,
+        "frames": 270,
+        "startFrame": 7702,
+        "sha256": "4219dff5981872b76e1bf2b3d814bff8f64e9a9da4de2fc690216f3a379bea92"
+      },
+      {
+        "id": "39-transfer",
+        "title": "子任务原句交接与回答定位",
+        "passed": true,
+        "frames": 842,
+        "startFrame": 7972,
+        "sha256": "b61bc64f2da42526ea225b791c5e4c18d4c4c7c741c01ce97f6b94ced99e16d7"
       }
     ]
   },
   "schemaVersion": 2,
   "kind": "product-release-evidence",
-  "releaseVersion": "4.1.0",
-  "testedCommit": "16e466d9aac113bb9f24c6d527b7be968962141b",
-  "runtimeTestedCommit": "16e466d9aac113bb9f24c6d527b7be968962141b",
-  "lifecycleTestedCommit": "38779e010f0a1ae71150d03cca2ae8a23e50ab36",
-  "packageSha256": "a790e46731203e62d40260a1db9f0a9f0a96c7ca4d40a91b35af415ab6b77eb8",
-  "scope": "DSH 0.3.0-rc.5 CLI and Web on Windows with Node 24.19.0 and headless Edge. Isolated profiles and synthetic projects. Hosted Node 22 and 24 on Windows and Ubuntu.",
+  "releaseVersion": "5.0.0",
+  "testedCommit": "e84e47650665c8868962c12f024b5b890ad99a8a",
+  "runtimeTestedCommit": "e84e47650665c8868962c12f024b5b890ad99a8a",
+  "lifecycleTestedCommit": "e84e47650665c8868962c12f024b5b890ad99a8a",
+  "packageSha256": "5afc8b8b6a24e74570254bce858bd902a6f9b1a1843ed2b3c7b8da2f89be3a58",
+  "scope": "Isolated DSH 0.3.0-rc.5 CLI and composed Web runtime on Windows with Node 24.19.0 and headless Edge. Synthetic projects, scripted loopback replies and simulated usage. Hosted Node 22 and 24 on Windows and Ubuntu.",
   "checks": {
     "install": true,
     "enable": true,
@@ -271,23 +343,23 @@
     "uiVerified": true
   },
   "evidence": {
-    "install": "DSH plugin add installed the same archive in headless and Web profiles. All 143 installed entries matched the checkout, comparing package.json as parsed JSON. The profile and final archive reported version 4.1.0.",
-    "enable": "The profile was restarted with the plugin enabled. Inline suggestions and read preparation worked. A separate default configuration reported proactive hints off, committed read reuse and zero prediction model calls. The default profile showed a brief verified hit without suggesting a reply.",
-    "disable": "With enabled=false the statistics endpoint returned 404, typing sent no draft requests and showed no speculative layer. Tab preserved the native draft.",
-    "uninstall": "In a separate profile DSH removed the linked dependency and bundle. After verifying its target, only the approved leftover junction was detached. The resolved profile no longer referenced the plugin. The target installation still matched all 143 archive entries.",
-    "realDshCore": "Three headless DSH controls each ran ten native steps and nine successful tools including grep, read and six edits. Each resulting test passed. In DSH Web a real edit led to a review suggestion, Tab filled the draft without a model call, and submission read the updated file.",
-    "reuseCorrectness": "The enabled and disabled controls had identical formal results after path normalization and identical output files. One change-impact prediction was ready 7640 ms before the read and was reused. This interval is preparation lead time, not measured savings.",
-    "intentChangeAdjust": "Rewriting a failure diagnosis to a different request avoided another tool call. Changing the project prompt to performance replaced the architectural completion and removed its alternate without contacting the model. Forty alternating edits kept at most one inline layer.",
-    "fileChangeInvalidation": "An edit between preparation and formal use forced a fresh read of the new marker. No stale change-impact hit occurred.",
-    "autoFallback": "The stale control recorded native fallback. A missing file produced a failed read with a diagnostic proposal. An ordinary read without a verified hit never had to report reuse for the layout test.",
-    "noExtraFees": "Only scripted loopback model responses were used for these tasks. Editing, preview, Tab and the 40-edit loop issued no model requests. Private mode suppressed both suggestions and draft requests. The draft canary did not reach the provider.",
-    "boundedMemory": "Installed code passed 10,000-iteration checks for plans, feedback, guidance, future memory, harness predictions, dialogue and handoff. Session limits held at 64, pending feedback at 512, replay at 8, branches at 6. Cleanup assertions passed. Tests also bound worker metadata and cover stale callbacks.",
-    "uiVerified": "Headless Edge in DSH Web verified project alternatives, streaming outline and next reply, chart-to-editable-table transition, filtering, quadratic slider, real read evidence, failure recovery, private mode, native selection, IME composition, undo, six Escape cycles, tap, reduced motion and slash commands. Trace and route edges matched chat paragraphs at 390, 780, 1200 and 1690 CSS pixels during and after streaming. Each CI matrix job and the local suite passed 524 tests. The walkthrough contains 30 separately recorded scenarios. Two actual DSH subagents were observed with both running, one finished, and both finished. The preview toolbar filled an editable draft. Workspace memory recalled a pending test plan in a new session. Draft tools covered table calculations, plan merging, multiple dependencies, ordering, coefficient controls, line recovery, checklists and explicit sections. The geometry test used a fresh workspace."
+    "install": "DSH plugin add installed the same package in isolated CLI and Web profiles. All 146 archive entries matched the checkout, comparing package.json as parsed JSON. All six composed Web modules matched the installer output on the original fingerprinted DSH runtime.",
+    "enable": "DSH Web loaded 5.0.0. The default profile reused a prepared result with no unsolicited completion. In an opt-in profile, selection, simulated IME composition, segmented insertion and recovery after privacy mode worked.",
+    "disable": "With enabled=false, the stats endpoint returned 404. No speculative draft requests or inline layer, native Tab preserved.",
+    "uninstall": "DSH removed the linked package and bundle. Only the verified residual junction in the lifecycle profile was detached with approval. No remaining configuration reference. The target package still matched all 146 entries.",
+    "realDshCore": "Three CLI controls ran ten native steps and nine completed tools each. Resulting tests passed. In Web, editing a sample produced a review offer. Tab inserted it without a provider request. After submission a DSH read retrieved the new marker.",
+    "reuseCorrectness": "Enabled and disabled controls returned identical normalized tool results and files. One change-impact result was ready 909 ms before the read and reused. This is preparation lead time, not measured time saved.",
+    "intentChangeAdjust": "Changing project analysis to performance replaced the previous completion. Forty alternating edits kept at most one inline layer. No provider call during these edits.",
+    "fileChangeInvalidation": "A change between prediction and use resulted in a fallback read of the updated marker, with no stale hit. The Web event record connected a real read, edit and re-read.",
+    "autoFallback": "The stale control took the native fallback. A failed file read in Web produced recovery guidance.",
+    "noExtraFees": "Scripted local responses only. Draft edits and Tab did not trigger provider requests in the monitored checks. Private mode suppressed suggestions and draft requests. The draft canary was absent from provider events.",
+    "boundedMemory": "10,000-iteration runs for predictions, dialogue, handoff and future memory passed limits and cleanup. Session capacity 64, pending feedback 512, replay 8 and branches 6 in the stress fixture. The new evidence book has separate 32-event and 32-file limits.",
+    "uiVerified": "39 recorded chapters in real DSH Web with local scripted replies. Native inline outline, home recovery, slash skill ranking, plugin manager and automation page exercised. Observed two DSH workers running, then one complete, then both complete. A separate sequential run verified a unique copied child result and matching answer lines. Trace and route edges matched chat text at 390, 780, 1200 and 1690 CSS pixels during and after streaming. All four CI jobs and the local suite passed 538 tests."
   },
   "knownLimits": [
-    "Scripted responses do not measure production model quality, actual provider fees or latency savings. Pressure runs are finite. The native desktop shell and physical IMEs were not tested.",
-    "The 30 chapters demonstrate selected tasks, not 58 complete capabilities. The native message body, skill sorting, plugin catalog, automation home and external IDE are unchanged. No semantic attribution or actual context transfer graph. A worker that outlives the parent can have unknown status. Verbatim matches are evidence of a shared line only.",
-    "Lifecycle and supplementary Web regression checks (including private, disabled and default profiles) used 38779e0 before the final slider layout and accessibility label patch. The final package was installed again for the CLI controls, Web demonstrations and alignment tests. Linked uninstall required detaching the verified residual junction. The original installed directory was preserved. Three local integration tests initially missed background results under concurrent load and passed on a full standalone rerun. The plot, editor and handoff recordings were repeated after initial timing failures. The handoff check now waits for the actual read result."
+    "The 39 walkthroughs exercise selected paths. They do not establish completion of the 58 design items or production accuracy, actual fees or performance gains. Finite pressure tests. No physical IME or daily Desktop shell test.",
+    "Native slots require a separate fingerprinted DSH Web copy. No live marketplace, external IDE edit, live CI lookup, automatic schedule execution or global history. Matching uses local rules. File links and verbatim matches do not prove semantic adoption. No full material flow graph or continuous morph across every surface.",
+    "The first task-board recording timed out waiting for the workspace. It passed on an independent rerun, cause unconfirmed. The initial handoff recorder checked the wrong provider log. The corrected run verified the fresh read. Uninstall required detaching the verified leftover junction."
   ],
-  "verifiedAt": "2026-12-27T12:33:43.341Z"
+  "verifiedAt": "2026-12-27T13:11:58.419Z"
 }
