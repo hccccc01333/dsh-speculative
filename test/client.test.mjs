@@ -2914,3 +2914,22 @@ test('6.0 a local branch is editable, respects a missing test report and never d
   assert.deepEqual(c.events,[]);
   remove();
 });
+
+test('6.0 a missing check cannot overwrite an already prepared, revision-guarded handoff',async t=>{
+  const c=motionComposer(t), visual=traceFixture();
+  exchange(c,{request:'Implement this change',answer:'Done.'});
+  c.tail();
+  c.data.director={revision:'v1'};
+  visual.trajectory={turn:1,context:{files:1},audit:{issue:'missing'},budget:{deferred:0},
+    candidates:[{key:'tests',draft:'Add tests.',checks:['boundary'],tools:['read']}]};
+  c.preview={visual,handoff:nextPlan25()};
+  await c.render();
+  const result=await c.render(450);
+  assert.equal(result.props.view.phrase,'Review the changes.');
+  const remove=c.mountMotion();
+  c.preview.handoff.revision='changed';
+  assert.equal(c.key('Tab'),true);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual(c.insertions,[]);
+  remove();
+});

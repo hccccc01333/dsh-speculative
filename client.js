@@ -4443,7 +4443,11 @@ window.__ModuleLoader__.load({
         !/金额|预算|总额|人均|每人|表格|合计|统计|计算|budget|total|calculate|\btable\b/i.test(exchange.request);
       const checkCost = blank && !choice?.directed && (suggest || choice.kind === 'next') &&
         Date.now() < exchange.end+90000 && costCheck(exchange);
-      const preferredPath=blank && !choice?.directed && (selectedPath || (trajectory?.audit?.issue && trajectory.candidates[0]));
+      // Preserve the revision check on prepared work until the user explicitly
+      // selects another branch. Missing evidence stays visible in the answer.
+      const guarded = choice?.packet || choice?.impact || choice?.kind==='prepared' || choice?.kind==='resume';
+      const preferredPath=blank && !choice?.directed &&
+        (selectedPath || (!guarded && trajectory?.audit?.issue && trajectory.candidates[0]));
       const allowed = !!(!preferredPath && !checkCost && proactive && published && suppressed !== basis && skippedPrompt !== turnKey &&
         !data?.draftPreview?.guidance?.muted && (override?.modelPrompt ?? stats?.dashboardSettings?.modelPrompt) === true);
       const canStart = allowed && !!data && (blank || early) && !choice?.directed && (suggest || choice.kind === 'next');
