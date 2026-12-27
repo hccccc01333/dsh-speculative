@@ -1,12 +1,12 @@
 {
   "schemaVersion": 2,
   "kind": "product-release-evidence",
-  "releaseVersion": "2.5.0",
-  "testedCommit": "25a26fbf6461e330025e5709339aad1b5a78b3b3",
-  "runtimeTestedCommit": "bcc80c129d7abea82373377759b9b0296f238839",
-  "lifecycleTestedCommit": "bcc80c129d7abea82373377759b9b0296f238839",
-  "packageSha256": "8b14da50d65bcdf80a8f765bcbaa53a3b4fa19fa5203e66ed7ba892f3eca3f3f",
-  "scope": "Windows, Node 24.19.0, DSH 0.3.0-rc.5 CLI and Web, headless Edge, isolated profiles and synthetic projects. Hosted Node 22 and 24 on Windows and Ubuntu.",
+  "releaseVersion": "3.0.0",
+  "testedCommit": "678bf177a011d311b93838ab67c76712c361a483",
+  "runtimeTestedCommit": "678bf177a011d311b93838ab67c76712c361a483",
+  "lifecycleTestedCommit": "678bf177a011d311b93838ab67c76712c361a483",
+  "packageSha256": "eb7f51f8c6397995814bd022b5f70eb616e01a8cae47468b2078527d1ab58a2b",
+  "scope": "Windows, Node 24.19.0, DSH 0.3.0-rc.5 CLI and Web, headless Edge, isolated profiles and synthetic workspaces. Hosted Node 22 and 24 on Windows and Ubuntu.",
   "checks": {
     "install": true,
     "enable": true,
@@ -22,30 +22,29 @@
     "uiVerified": true
   },
   "evidence": {
-    "install": "DSH plugin add installed the release tarball offline and the resolved profile included the plugin. All 142 installed files matched the archive. Only README.md, README.zh.md, CHANGELOG.md and docs/ROADMAP.md changed from the CLI and Web acceptance archive.",
-    "enable": "The DSH Web profile returned version 2.5.0, showed an edit-triggered review under the answer and in Future Canvas, and restored an opt-in scheduled task after a disabled restart.",
-    "disable": "With enabled=false, the browser made one availability probe, mounted no speculative views and did not continue polling. Normal conversation completed. Explicit stats, canvas and next-intents requests returned 404.",
-    "uninstall": "DSH plugin remove dropped the linked profile dependency and bundle. Verified and detached only the remaining junction. The resolved configuration no longer contained the plugin. All 142 files remained intact in the target package.",
-    "realDshCore": "Three DSH CLI runs completed ten native steps each, with grep, read, six edits and a final read. All nine calls per run succeeded. The resulting scheduler test passed in each workspace. DSH Web edited an isolated sample, proposed a review and recorded the formal read of its updated contents only after submission.",
-    "reuseCorrectness": "All nine formal tool results matched the disabled run after normalizing the workspace root. Both final files matched. The enabled run recorded one matching reuse, prepared 888 ms before the request. A handoff read is tracked as a tool result, not proof of overall task success.",
-    "intentChangeAdjust": "The Web team plan separated parallel frontend and backend work from later validation and review. Inserting the draft did not confirm it. Rewriting it produced a new task with no receipt or team execution. Withdrawing a shared draft before the next native step suppressed the editing signal.",
-    "fileChangeInvalidation": "After preparation the fixture appended a marker to a test file. The formal read returned the new marker without a stale hit. Regression tests also reject unrelated paths and invalidate a handoff check following another edit.",
-    "autoFallback": "The changed file triggered a native read. A missing sample in DSH Web led to a failure-diagnosis proposal even though the model finished normally. Initiating a new conversation after restart remained possible.",
-    "noExtraFees": "Only local scripted model endpoints were used. All three CLI runs made ten native requests each. No provider request contained the hidden draft marker. Collaboration and guide modes supplied fixed signals in later native steps. Private mode sent no new draft requests, rejected a direct draft submission and displayed no handoff.",
-    "boundedMemory": "In 10,000 handoff scenarios the installed runtime prepared 10,000 offers, accepted 8,000 unchanged submissions and excluded 2,000 rewrites. Matching reads, failed reads, unrelated files and interruptions each accounted for 2,000 receipts. Sessions capped at 64 and closed at zero. Sampled heap after GC was 7.5 to 7.8 MB. Separate 10,000-iteration canvas, guidance, history and dialogue checks passed.",
-    "uiVerified": "Headless Edge exercised the real DSH Web composer, answer tail, Future Canvas, workflow plan, confirmation, editing, failure and privacy states. A 420 px dark layout showed no horizontal handoff overflow. After restart, Continue in a new session in the same workspace offered the V2.5.0 regression plan and inserted it without sending.",
+    "install": "DSH plugin add installed the local archive in separate Web and headless profiles. Each installation contained all 142 expected files. The manifest matched as JSON and the remaining files matched the worktree byte for byte.",
+    "enable": "The Web server reported version 3.0.0. The composer showed context-aware completions and verified sample.txt after prefetch. The disabled profile was restarted with the plugin enabled and suggestions returned.",
+    "disable": "After an enabled=false restart, stats returned 404, the composer displayed no speculative layer and sent no draft requests. Tab preserved the text.",
+    "uninstall": "DSH plugin remove cleared the dependency and bundle from an isolated linked profile. After checking the target, the operator-approved residual junction was detached. The resolved config no longer referenced the plugin. Both installations still matched all 142 archive entries.",
+    "realDshCore": "Three DSH CLI runs each completed ten native steps and nine successful tool calls, including grep, read, six edits and a final test-file read. Each resulting scheduler test passed. In DSH Web, a native edit produced a review prediction. Tab edited the draft without calling the model. Sending the accepted text triggered a read of the updated sample.",
+    "reuseCorrectness": "The nine formal results in the enabled and disabled runs matched after workspace path normalization. Both output files matched. One change-impact result prepared 887 ms ahead of the formal read was reused.",
+    "intentChangeAdjust": "When a failed read produced a diagnostic proposal, replacing the accepted draft and submitting a different question led to a new response without another tool call. In 40 alternating input revisions there was at most one active prediction layer. Tests also cover superseded handoffs, workspace switches and task-specific file previews.",
+    "fileChangeInvalidation": "The stale run appended a marker after preparation. The final native read returned the updated marker with zero stale hits. Regression tests verify that file names disappear from the matching preview on invalidation.",
+    "autoFallback": "The stale run recorded a native fallback. A missing file in DSH Web produced a failure diagnosis with no automatic retry. Tab did not insert an offscreen candidate and became available for acceptance again after the candidate was visible.",
+    "noExtraFees": "Only loopback scripted providers were used. All three CLI runs made ten native provider calls each. No additional model calls during input, suggestion acceptance, or repeated changes. Private input stopped publishing drafts. The hidden draft marker was absent from the Web provider requests.",
+    "boundedMemory": "The installed runtime completed 10,000 handoff scenarios with 8,000 confirmations, 2,000 rewrites, a 64-session cap and zero sessions after close. Sampled handoff heap after GC ranged from 7.50 to 7.72 MB. Separate 10,000-iteration harness, dialogue and canvas checks passed. After 40 alternating drafts, dismissal and GC, an Edge check without retained element handles found no remaining prediction layers.",
+    "uiVerified": "Headless Edge on DSH Web tested phrase and full insertion, in-sentence insertion with the suffix preserved, native undo, selection, browser IME composition, dismissal, native slash commands, tap acceptance, reduced motion, a 420 px viewport, privacy changes, restart and verified file preparation. In a 430 px viewport a long draft scrolled away from its candidate no longer accepted hidden text.",
     "regression": [
-      "Local Node 24.19.0 passed 460/460 at default and four-worker concurrency. Temporary test fixtures were retained.",
-      "Windows and Ubuntu with Node 22 and 24 each passed 460/460. All four job logs contain the tested SHA and no failures, skips, cancellations or TODOs.",
-      "Reproduced a missed correlation between relative and absolute file paths. The fix resolves relative paths in the bound DSH workspace, including the original argument when a read fails. Same-named files in other directories did not match.",
-      "The release documentation commit passed 460 tests locally and in each of the four hosted jobs. The runtime and package manifest match the accepted build."
+      "Local Node 24.19.0 passed 473 tests with default concurrency and with four workers. Temporary fixtures were retained.",
+      "All four Windows and Ubuntu jobs on Node 22 and 24 passed 473 tests. The job logs contained the candidate SHA and zero failures, cancellations, skips or TODOs.",
+      "Reproduced Tab inserting a clipped completion in a tall DSH draft before the fix. Added viewport and scrollport checks before intercepting keys and again after asynchronous verification. Retested on the installed archive."
     ]
   },
   "knownLimits": [
-    "Scripted local providers do not measure production prediction quality, desktop-shell behavior or end-to-end latency savings. Stress checks cover finite runs.",
-    "Optional sharing can consume additional context tokens. Workflow and team handoffs are proposals and do not start tools or teams.",
-    "The linked-profile uninstall required manual detachment of a residual junction. DSH may preserve an already open canvas tab as an unavailable view when disabled."
+    "Loopback model fixtures do not establish production prediction quality, actual provider charges or end-to-end latency savings. Stress checks are finite.",
+    "The adapter relies on DSH Web composer markers. The desktop shell, physical IMEs and other host builds were outside this run. Browser IME events were simulated.",
+    "DSH left a junction after removing the linked dependency. The verified target was preserved and only the isolated junction was detached."
   ],
-  "verifiedAt": "2026-12-27T06:34:56.886Z",
-  "acceptancePackageSha256": "29ceb0efb276b927ba1e785e717a6442b246be7289ed9e6c4c123702a21c2b3d"
+  "verifiedAt": "2026-12-27T08:26:34.029Z",
+  "acceptancePackageSha256": "eb7f51f8c6397995814bd022b5f70eb616e01a8cae47468b2078527d1ab58a2b"
 }
