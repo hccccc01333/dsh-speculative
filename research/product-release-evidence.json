@@ -2,10 +2,10 @@
   "schemaVersion": 2,
   "kind": "product-release-evidence",
   "releaseVersion": "3.0.0",
-  "testedCommit": "678bf177a011d311b93838ab67c76712c361a483",
+  "testedCommit": "387bf5135ba59aaeafd2adaae730f720b5161e34",
   "runtimeTestedCommit": "678bf177a011d311b93838ab67c76712c361a483",
   "lifecycleTestedCommit": "678bf177a011d311b93838ab67c76712c361a483",
-  "packageSha256": "eb7f51f8c6397995814bd022b5f70eb616e01a8cae47468b2078527d1ab58a2b",
+  "packageSha256": "0bc64b07ce92f41646b2b134ef5f250fdae8110f4a5f7d1cfbb12d8ec27ba4b1",
   "scope": "Windows, Node 24.19.0, DSH 0.3.0-rc.5 CLI and Web, headless Edge, isolated profiles and synthetic workspaces. Hosted Node 22 and 24 on Windows and Ubuntu.",
   "checks": {
     "install": true,
@@ -22,7 +22,7 @@
     "uiVerified": true
   },
   "evidence": {
-    "install": "DSH plugin add installed the local archive in separate Web and headless profiles. Each installation contained all 142 expected files. The manifest matched as JSON and the remaining files matched the worktree byte for byte.",
+    "install": "DSH plugin add installed the local archive in separate Web and headless profiles. Each installation contained all 142 expected files. The manifest matched as JSON and the remaining files matched the worktree byte for byte. The final release archive was installed offline in another isolated DSH profile, which resolved the enabled plugin. All 142 installed files matched the archive. Only README.md, README.zh.md, CHANGELOG.md and docs/ROADMAP.md changed from the acceptance package.",
     "enable": "The Web server reported version 3.0.0. The composer showed context-aware completions and verified sample.txt after prefetch. The disabled profile was restarted with the plugin enabled and suggestions returned.",
     "disable": "After an enabled=false restart, stats returned 404, the composer displayed no speculative layer and sent no draft requests. Tab preserved the text.",
     "uninstall": "DSH plugin remove cleared the dependency and bundle from an isolated linked profile. After checking the target, the operator-approved residual junction was detached. The resolved config no longer referenced the plugin. Both installations still matched all 142 archive entries.",
@@ -37,7 +37,8 @@
     "regression": [
       "Local Node 24.19.0 passed 473 tests with default concurrency and with four workers. Temporary fixtures were retained.",
       "All four Windows and Ubuntu jobs on Node 22 and 24 passed 473 tests. The job logs contained the candidate SHA and zero failures, cancellations, skips or TODOs.",
-      "Reproduced Tab inserting a clipped completion in a tall DSH draft before the fix. Added viewport and scrollport checks before intercepting keys and again after asynchronous verification. Retested on the installed archive."
+      "Reproduced Tab inserting a clipped completion in a tall DSH draft before the fix. Added viewport and scrollport checks before intercepting keys and again after asynchronous verification. Retested on the installed archive.",
+      "The final documentation commit passed 473 tests locally and in each of the four hosted jobs. Runtime files and the package manifest match the accepted build."
     ]
   },
   "knownLimits": [
@@ -45,6 +46,6 @@
     "The adapter relies on DSH Web composer markers. The desktop shell, physical IMEs and other host builds were outside this run. Browser IME events were simulated.",
     "DSH left a junction after removing the linked dependency. The verified target was preserved and only the isolated junction was detached."
   ],
-  "verifiedAt": "2026-12-27T08:26:34.029Z",
+  "verifiedAt": "2026-12-27T08:31:51.180Z",
   "acceptancePackageSha256": "eb7f51f8c6397995814bd022b5f70eb616e01a8cae47468b2078527d1ab58a2b"
 }
