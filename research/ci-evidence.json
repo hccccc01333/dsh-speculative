@@ -2,57 +2,57 @@
   "schemaVersion": 1,
   "kind": "hosted-ci-evidence",
   "repository": "hccccc01333/dsh-speculative",
-  "runId": 51963340666,
-  "url": "https://github.com/hccccc01333/dsh-speculative/actions/runs/51963340666",
-  "headSha": "3b0ef761017d4ebfc81c9a911e56449f08b06b16",
-  "branch": "qa/v1.7.0-acceptance-20261226",
+  "runId": 52053198742,
+  "url": "https://github.com/hccccc01333/dsh-speculative/actions/runs/52053198742",
+  "headSha": "359fa433b288279be7a8ca351fc97e316498776f",
+  "branch": "qa/v2.2.0-acceptance-20261227",
   "conclusion": "success",
-  "observedAt": "2026-12-26T14:47:41.272Z",
-  "source": "GitHub Actions push run and per-job test logs with matching checkout SHA",
+  "source": "GitHub Actions push run and per-job logs checked against the candidate SHA",
   "jobs": [
     {
-      "id": 160661388324,
-      "name": "Node 24 on windows-latest",
-      "conclusion": "success",
-      "tests": 297,
-      "passed": 297,
-      "failed": 0,
-      "skipped": 0,
-      "cancelled": 0,
-      "todo": 0
-    },
-    {
-      "id": 160661388560,
-      "name": "Node 24 on ubuntu-latest",
-      "conclusion": "success",
-      "tests": 297,
-      "passed": 297,
-      "failed": 0,
-      "skipped": 0,
-      "cancelled": 0,
-      "todo": 0
-    },
-    {
-      "id": 160661388571,
-      "name": "Node 22 on ubuntu-latest",
-      "conclusion": "success",
-      "tests": 297,
-      "passed": 297,
-      "failed": 0,
-      "skipped": 0,
-      "cancelled": 0,
-      "todo": 0
-    },
-    {
-      "id": 160661388660,
+      "id": 160948850918,
       "name": "Node 22 on windows-latest",
       "conclusion": "success",
-      "tests": 297,
-      "passed": 297,
+      "tests": 409,
+      "passed": 409,
+      "failed": 0,
+      "skipped": 0,
+      "cancelled": 0,
+      "todo": 0
+    },
+    {
+      "id": 160948851186,
+      "name": "Node 24 on ubuntu-latest",
+      "conclusion": "success",
+      "tests": 409,
+      "passed": 409,
+      "failed": 0,
+      "skipped": 0,
+      "cancelled": 0,
+      "todo": 0
+    },
+    {
+      "id": 160948851204,
+      "name": "Node 24 on windows-latest",
+      "conclusion": "success",
+      "tests": 409,
+      "passed": 409,
+      "failed": 0,
+      "skipped": 0,
+      "cancelled": 0,
+      "todo": 0
+    },
+    {
+      "id": 160948851252,
+      "name": "Node 22 on ubuntu-latest",
+      "conclusion": "success",
+      "tests": 409,
+      "passed": 409,
       "failed": 0,
       "skipped": 0,
       "cancelled": 0,
       "todo": 0
     }
-  ]
+  ],
+  "observedAt": "2026-12-27T03:56:31.289Z"
 }

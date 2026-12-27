@@ -1,13 +1,12 @@
 {
   "schemaVersion": 2,
   "kind": "product-release-evidence",
-  "verifiedAt": "2026-12-26T14:15:24.509Z",
-  "releaseVersion": "1.7.0",
-  "testedCommit": "3b0ef761017d4ebfc81c9a911e56449f08b06b16",
-  "runtimeTestedCommit": "3f14ececdff63d455e873f9e860f6c9e340b61e7",
-  "lifecycleTestedCommit": "3f14ececdff63d455e873f9e860f6c9e340b61e7",
-  "packageSha256": "7e2ddecd6c43a2e7aff41ac668670a1dfce3aa34a7364966370c99742f68131f",
-  "scope": "Windows, Node 24.19.0, isolated DSH Web 0.3.0-rc.5, headless Edge, synthetic samples and scripted loopback provider. Hosted CI on Windows and Ubuntu with Node 22 and 24.",
+  "releaseVersion": "2.2.0",
+  "testedCommit": "359fa433b288279be7a8ca351fc97e316498776f",
+  "runtimeTestedCommit": "359fa433b288279be7a8ca351fc97e316498776f",
+  "lifecycleTestedCommit": "359fa433b288279be7a8ca351fc97e316498776f",
+  "packageSha256": "35fe19abbbdc748125733c725e6665e5d70af3d575e3fdd957c7cccc5ccb6810",
+  "scope": "Windows, Node 24.19.0, DSH 0.3.0-rc.5. Isolated CLI and Web profiles, headless Edge, local scripted provider and synthetic fixtures. Hosted Node 22 and 24 on Windows and Ubuntu.",
   "checks": {
     "install": true,
     "enable": true,
@@ -23,37 +22,27 @@
     "uiVerified": true
   },
   "evidence": {
-    "install": "Packed 1.7.0 from the candidate and installed the tarball offline into a new DSH Web profile. All 127 shipped files matched the checkout (parsed JSON comparison for the manifest).",
-    "enable": "DSH reported version 1.7.0. Canvas and Future Memory loaded with proactive hints off. Re-enabling the same installation restored the routes and controls.",
-    "disable": "Restarted with the plugin disabled. Stats, canvas and guidance returned 404. A normal conversation and native read completed with the changed sample. DSH retained an inactive tab shell.",
-    "uninstall": "DSH plugin remove removed the dependency from a separate linked profile. pnpm left a junction. Verified its path and target and detached that single approved junction. The profile then loaded dsh-base without the plugin. Rechecked all 127 target files.",
-    "realDshCore": "In DSH Web, two completed explain/exercise cycles followed by another explanation showed the exercise prediction with 2/2 support. Parked a goal, interrupted it twice, and resumed. One full task survived both stops and cleared on completion. The canvas command opened an editable recent workflow.",
-    "reuseCorrectness": "Three directions shared one verified sample.txt preparation. A native two-line read recorded one range hit and the tool result contained the original marker.",
-    "intentChangeAdjust": "A short summary prompt became the current goal. Cancelling a direction reduced shared owners from three to two. A change to an unrelated explanation left no previous file material in the canvas.",
-    "fileChangeInvalidation": "Changed the sample after the second preparation was ready. Canvas marked the shared material expired before submission. Two real read lookups totaled one range hit and one miss.",
-    "autoFallback": "On the miss DSH read the updated marker without the original text. After privacy clear, a stale workflow button left the composer empty and displayed a refresh notice. The saved store was empty and stayed clear across restart.",
-    "noExtraFees": "Only a scripted loopback model was configured for conversation and tool continuations. Prediction calls were zero, extra model calls per turn zero and network prediction false. Scheduler returned to zero active and queued jobs.",
-    "boundedMemory": "Ran 10000 iterations each for planning, guidance and Future Memory against the installed package. Across 128 rotating IDs, memory held at most 64 sessions and 8 inbox tasks each. Only the 8000 completed turns were rewarded. The rolling 24-action window counted 12 pairs. Planning stayed within 192 plans, 128 tasks and 512 pending feedback items. Clear released tracked state.",
-    "uiVerified": "Verified editable drafts and native undo, session-only workflow, explicit save, preview and download. Only reviewed steps returned in a new session after restart. DSH listed the exported /dsh-workflow as user-only after manual placement at the isolated Git project root and restart. At 420px in dark reduced-motion mode the canvas, memory and preview fit without horizontal overflow."
-  },
-  "regression": {
-    "node": "v24.19.0",
-    "platform": "win32",
-    "tests": 297,
-    "passed": 297,
-    "failed": 0,
-    "skipped": 0,
-    "localCleanup": "Logged fixture cleanup requests and retained local samples. Hosted jobs ran unmodified tests.",
-    "hostedRun": "https://github.com/hccccc01333/dsh-speculative/actions/runs/51963340666",
-    "notes": [
-      "The baseline passed 292 tests. Five new tests reproduced short goal handling, retry context and duplication, unrelated inbox removal, clear with unavailable storage and incorrect cycle counts before each fix.",
-      "Both default and four-worker local runs passed. All four hosted logs contained the tested checkout SHA and 297 passes with no skips, cancellations or pending tests.",
-      "The release documentation and evidence changed after DSH acceptance. All runtime files match the tested installation. The package digest identifies the original archive used in DSH. The final documentation commit passed all four hosted jobs."
+    "install": "Packed the branch candidate and installed the tarball offline in separate DSH Web and headless profiles. Compared all 139 installed Web package files to the checkout, with parsed JSON for package.json.",
+    "enable": "DSH reported 2.2.0. After a disabled run, re-enabling the same Web installation restored the stats and settings routes. Session-only handoff learning did not persist across restart.",
+    "disable": "With the plugin switched off, stats, canvas and next-intents returned 404. A Web conversation completed without hints. A separate disabled CLI run completed the same nine tool calls as the enabled run.",
+    "uninstall": "DSH plugin remove cleared the dependency and bundle from a dedicated linked profile. Verified and detached its one residual junction. DSH dump-config no longer reported the plugin. All 139 target files still matched.",
+    "realDshCore": "Ran two completed development-to-verification sequences followed by another development turn. The short Chinese continuation offered a detailed regression review. In the CLI, six consecutive edits caused two 128-line requests, then a 64-line request, two skips and one 64-line probe.",
+    "reuseCorrectness": "The final headless read verified SHA-256 and served the requested range. The last probe was ready 859 ms before the read. After normalizing sample roots all nine formal tool outputs and final files matched the disabled baseline.",
+    "intentChangeAdjust": "In the live Web composer an explicit correction against regression followed by a new development turn removed the earlier continuation offer. The unrelated data task prepared regional percentages from the new input.",
+    "fileChangeInvalidation": "Modified the test fixture after the last background preparation and before the formal read. No change-impact hit was recorded for the stale fixture.",
+    "autoFallback": "The actual tool result contained the new marker on line four. The change-impact audit reported fallback. All three CLI sessions completed normally.",
+    "noExtraFees": "Web settings reported network and extra-model prediction off. The three CLI runs each used ten requests to a local scripted provider. No extra user input requests or approvals were observed. The code did not use a paid model.",
+    "boundedMemory": "Exercised the installed runtime over 10,000 turns with 128 rotating IDs. The session count plateaued at 64 and reset to zero on close. Read outcomes stayed at eight per source. Separate 10,000-iteration canvas, guidance and memory runs retained at most eight replay entries, six branches and eight inbox items and cleared successfully.",
+    "uiVerified": "A real Web session reproduced a missing short Chinese prefix. After the fix, accepting the offered suffix left the composer editable and the completed-turn count unchanged at five. The earlier 40/60 share result appeared on follow-up. A 420-pixel layout showed the canvas in dark mode and the prepared hint fit its 381-pixel container. Canvas insertion wrote the selected direction to the draft.",
+    "regression": [
+      "The short Chinese handoff test failed on the original client with an empty draft, then passed with narrowly scoped opted-in short prefixes. Disabled hints and unrelated short inputs remained excluded.",
+      "Final local default-parallel suite and all four hosted jobs passed 409 tests. Hosted logs contain the tested SHA. CI tested the normal cleanup behavior. Local regression fixtures were retained in an isolated temporary directory."
     ]
   },
   "knownLimits": [
-    "Used real DSH Web with a deterministic provider. Native desktop interaction, paid-model quality and latency were outside this run.",
-    "The host can take time to start. For project Skill discovery in nested folders DSH uses the nearest Git root.",
-    "Uninstall covered an isolated linked profile and required manual junction cleanup. The target package and samples were retained. Stress observations cover bounded test runs."
-  ]
+    "The model provider was scripted. This run does not measure production model quality, desktop-shell behavior or general speedup.",
+    "The final formal read took 6 ms enabled, 5 ms disabled and 13 ms after invalidation in a single synthetic scenario. Preparation lead time is not time saved.",
+    "The uninstall check covers a linked profile. pnpm required separate cleanup of the verified residual junction. Stress checks cover finite runs."
+  ],
+  "verifiedAt": "2026-12-27T03:56:31.289Z"
 }
