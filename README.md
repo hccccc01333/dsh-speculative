@@ -15,8 +15,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/hccccc01333/dsh-speculative/releases/tag/v3.2.0"><img alt="GitHub Release" src="https://img.shields.io/github/v/release/hccccc01333/dsh-speculative?style=flat-square&amp;logo=github&amp;logoColor=white&amp;color=2f6fed"></a>
-  <img alt="Tests" src="https://img.shields.io/badge/tests-497%20passed-2eaa72?style=flat-square&amp;logo=githubactions&amp;logoColor=white">
+  <a href="https://github.com/hccccc01333/dsh-speculative/releases/tag/v4.0.0"><img alt="GitHub Release" src="https://img.shields.io/github/v/release/hccccc01333/dsh-speculative?style=flat-square&amp;logo=github&amp;logoColor=white&amp;color=2f6fed"></a>
+  <img alt="Tests" src="https://img.shields.io/badge/tests-512%20passed-2eaa72?style=flat-square&amp;logo=githubactions&amp;logoColor=white">
   <img alt="DSH" src="https://img.shields.io/badge/DSH-0.3.0--rc.2%2B-2f6fed?style=flat-square">
   <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/github/license/hccccc01333/dsh-speculative?style=flat-square&amp;logo=opensourceinitiative&amp;logoColor=white&amp;color=2eaa72"></a>
 </p>
@@ -28,7 +28,7 @@
 </p>
 
 <p align="center">
-  <a href="README.zh.md">简体中文</a> · <a href="https://github.com/hccccc01333/dsh-speculative/releases/tag/v3.2.0">Release v3.2.0</a> · <a href="docs/FAQ.md">FAQ</a> · <a href="docs/PRIVACY.md">Privacy</a>
+  <a href="README.zh.md">简体中文</a> · <a href="https://github.com/hccccc01333/dsh-speculative/releases/tag/v4.0.0">Release v4.0.0</a> · <a href="docs/FAQ.md">FAQ</a> · <a href="docs/PRIVACY.md">Privacy</a>
 </p>
 
 <p align="center">
@@ -67,7 +67,7 @@ Foreground calls preempt background speculation. The speculation guard denies sh
 ```powershell
 # Optional: use an isolated profile first
 dsh --profile my-profile --from-default-profile sdk
-dsh plugin --profile my-profile add "github:hccccc01333/dsh-speculative#v3.2.0"
+dsh plugin --profile my-profile add "github:hccccc01333/dsh-speculative#v4.0.0"
 dsh --profile my-profile --dump-config
 ```
 
@@ -76,7 +76,7 @@ The last command should list `dsh-speculative` with `enabled: true`.
 Desktop users can add the same GitHub package from the DSH plugin manager, or run:
 
 ```powershell
-dsh plugin --profile desktop add "github:hccccc01333/dsh-speculative#v3.2.0"
+dsh plugin --profile desktop add "github:hccccc01333/dsh-speculative#v4.0.0"
 ```
 
 No environment variables and no local checkout path are required.
@@ -98,6 +98,10 @@ dsh plugin --profile my-profile remove '@local/dsh-speculative'
 ```
 
 Uninstalling does not automatically delete optional `.state` data files; remove them manually if desired. See [FAQ](docs/FAQ.md) for troubleshooting.
+
+## 4.0.0 · Predictive Harness
+
+Start typing a project review, a data series or a task plan. A local preview adapts to your draft. Turn on context suggestions to follow material preparation, streamed responses, verified tool reuse and real subagent activity. Opt in to workspace memory separately to resume a planned task. [See the recorded walkthroughs](https://github.com/hccccc01333/dsh-speculative/releases/tag/v4.0.0).
 
 ## 3.2.0 · Continuous predictions
 
@@ -253,7 +257,7 @@ All optional. Full list and defaults live in `readConfig` in [`index.js`](index.
 
 Read the full [Privacy Notice](docs/PRIVACY.md).
 
-## Verification scope for 3.2.0
+## Verification scope for 4.0.0
 
 - Upgrading from 1.3.0? Install 1.3.1 or later and restart DSH. This fixes loading from `node_modules`.
 - See the test counts for Windows and Ubuntu on Node 22 and 24. [CI results](research/ci-evidence.json)

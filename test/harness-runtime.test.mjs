@@ -886,3 +886,18 @@ test('3.2 child lifecycle is turn-bound, bounded, content-free and private-mode 
   r.resetDialogue();
   assert.equal(await r.visual(agent,2),undefined);
 });
+
+test('4.0 a one-argument DSH lifecycle event resolves the live parent and never reveals child content',async t=>{
+  const {runtime:r,start}=setup({proactiveHints:true});
+  t.after(()=>r.close());
+  const agent=start('current');
+  const info={parentSessionId:'current',runId:'anonymous',lastAssistantMessage:['confidential']};
+  r.worker('start',info);
+  r.worker('start',{...info,runId:'second'});
+  assert.deepEqual((await r.visual(agent,1)).workers,['running','running']);
+  r.worker('end',{...info,stopReason:'completed'});
+  r.worker('end',{...info,runId:'second',stopReason:'aborted'});
+  const v=await r.visual(agent,1);
+  assert.deepEqual(v.workers,['done','stopped']);
+  assert.doesNotMatch(JSON.stringify(v),/anonymous|confidential/);
+});

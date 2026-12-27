@@ -577,7 +577,9 @@ export function createHarnessPrediction({ config, learning, getAgent, cwdOf, too
 
   // A display refresh must never search history, read a file or launch a plan.
   // Re-evaluate only the in-memory ranking, against the current tool registry.
-  function worker(phase, info, parent) {
+  // DSH rc.5 dispatches only the event payload. Resolve the live owner
+  // through the same agent registry used for turn and workspace checks.
+  function worker(phase, info, parent = info?.parentSessionId && getAgent(info.parentSessionId)) {
     const s = sessions.get(parent?.id);
     if (!current(s) || !config.proactiveHints || s.agent?.deref() !== parent || getAgent(s.id) !== parent ||
         !s.visualAllowed || s.features.blocked || s.outcome !== 'running' || dialogueMode() === 'private' ||
@@ -619,6 +621,9 @@ export function createHarnessPrediction({ config, learning, getAgent, cwdOf, too
         plugin: p.plugin && { checks: p.plugin.checks, inspect: p.plugin.inspect, installer: !!p.plugin.installer },
         recovery: p.recovery?.tools, references: p.references, workspace: p.workspace,
         preferences: p.preferences.slice(0, 6), context: q.context.map(item => item.kind),
+        sources: [s.features.task && 'task', s.projects.size && 'project', s.success.includes('read') && 'read',
+          s.changedFiles.size && 'changes', p.references && 'history', p.skills.length && 'skills',
+          p.preferences.length && 'preferences', p.workflow && 'workflow'].filter(Boolean),
         alternatives: p.fallback?.alternatives, correction: s.correction,
       };
       return view;

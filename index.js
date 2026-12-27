@@ -15,7 +15,8 @@ import { SpecBox } from './src/prediction/specbox.runtime.js';
 import { canonicalArgs, isReadArgs, projectReadValue } from './src/derive.js';
 import { realpath } from 'node:fs/promises';
 import { gitHead, planPwshGitLog } from './src/git-log.js';
-import { deriveHistoryCandidates } from './src/intent-rules.js';
+import { packageSignal } from './src/prediction/workspace-links.js';
+import { deriveHistoryCandidates, projectMaterial } from './src/intent-rules.js';
 import { sha256Text } from './src/hash.js';
 import { filePathFromArguments } from './src/stream-args.js';
 import { createGitReuseService } from './src/git-reuse.js';
@@ -1482,10 +1483,10 @@ export function apply(ctx, rawConfig) {
       audit,
       maxCandidates: config.maxCandidates,
       graphEnabled: config.graphEnabled,
-      historicalCandidates: (sessionId, text) =>
-        config.historyEnabled
-          ? deriveHistoryCandidates(text, history.recent(sessionId, config.historyLimit))
-          : [],
+      historicalCandidates: (sessionId, text) => [
+        ...(guidanceEnabled() && config.idlePrepare ? projectMaterial(text) : []),
+        ...(config.historyEnabled ? deriveHistoryCandidates(text, history.recent(sessionId, config.historyLimit)) : []),
+      ],
       onSnapshot: (snapshot, candidates) => {
         const conflict = harnessPrediction.edit(snapshot);
         try {
@@ -1848,6 +1849,18 @@ export function apply(ctx, rawConfig) {
             const liveDraft = draft?.phase === 'plain' ? draft.text : '';
             const draftPreview = { predictions: liveDraft.trim().length >= 4 ? draftPreviewMemory.predict(sessionId).slice(0, 2).map((item) => ({ id: item.id, type: item.type, description: item.description, confidence: item.confidence, source: item.source })) : [] };
             const agent = agents?.get?.(sessionId);
+            if (url.searchParams.has('receiptTurn')) {
+              const turn=url.searchParams.get('receiptTurn');
+              if (!agent || !matchesDraft() || !url.searchParams.has('draftRevision') ||
+                  !/^\d{1,12}$/.test(turn) || liveDraft || draft?.rawPhase!=='plain' ||
+                  config.dialogueMode==='private' || ['off','shadow'].includes(config.nextIntentMode)) return reply(empty);
+              const v=await harnessPrediction.visual(agent,Number(turn));
+              if(!matchesDraft() || agents.get(sessionId)!==agent || request.signal.aborted ||
+                 config.dialogueMode==='private' || !v || v.running) return reply(empty);
+              const hit=v.marks.at(-1);
+              const receipt=['exact','range','git-hit','search-hit'].includes(hit?.event)?hit.event:null;
+              return reply({...empty,draftPreview:{revision:draft.revision,instanceId:draft.instanceId,receipt}});
+            }
             const prediction = sessionPredictions.query(sessionId);
             let workspace = '';
             const canvasWorkspace = canvas.workspace(sessionId);
@@ -1885,6 +1898,14 @@ export function apply(ctx, rawConfig) {
                 state = 'ready';
                 if (matchesDraft() && url.searchParams.has('draftRevision') && guidanceEnabled()) {
                   draftPreview.files = verified.slice(0, 3);
+                  // Only expose allowlisted script categories from this verified
+                  // manifest. No script body, package or dependency name.
+                  if (projectMaterial(liveDraft).length && draftPreview.files.includes('package.json')) {
+                    const ref=refs.get(path.resolve(workspace,'package.json'));
+                    const entry=ref && store.get(ref.resultRef);
+                    const pkg=entry?.agentId===agent.id && packageSignal(entry.value,sha256Text(path.resolve(workspace)));
+                    if(pkg) draftPreview.project={scripts:pkg.scripts,links:pkg.dependencies.size};
+                  }
                 }
               }
             }

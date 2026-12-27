@@ -36,7 +36,7 @@ test('Web activates slots only for a live enabled backend and ignores late probe
     respond(mode === 'missing' ? new Response(null, { status: 404 })
       : Response.json({ settings: { enabled: mode !== 'disabled' } }));
     await new Promise(resolve => setImmediate(resolve));
-    assert.equal(slots.length, mode === 'enabled' ? 6 : 0);
+    assert.equal(slots.length, mode === 'enabled' ? 7 : 0);
     dispose();
   }
   assert.equal(calls.length, 4);
@@ -76,9 +76,10 @@ test('client module uses one input dock for both drafts and suggestions', () => 
     'conversation.chat.turnTail',
     'conversation.chat.selection-actions',
     'sidebar.session.row.trailing',
+    'sidebar.right.tab.document.actions',
     'plugins.tab',
   ]);
-  assert.equal(registrations.length, 5);
+  assert.equal(registrations.length, 6);
 
   const status = registrations.find(({ options }) => options.id === 'dsh-speculative-predictive');
   assert.ok(status);
@@ -836,7 +837,7 @@ test('the optional tail and Quote surfaces can be absent without affecting input
     },
     register({ name }) { installed.push(name); },
   } });
-  assert.deepEqual(installed, ['conversation.input.dock', 'sidebar.session.row.trailing', 'plugins.tab']);
+  assert.deepEqual(installed, ['conversation.input.dock', 'sidebar.session.row.trailing', 'sidebar.right.tab.document.actions', 'plugins.tab']);
 });
 
 test('short waits stay quiet and forecasts expire without generating any draft', async t => {
@@ -2160,8 +2161,10 @@ test('3.1 turn tail maps real evidence, limits and forecasts to separate rows wi
     assert.ok(ids.includes(id), 'missing surface '+id);
   assert.equal(elements(tree,'button').length,0);
   const route = elements(tree,'div').find(el=>el.props.className==='route');
-  assert.equal(elements(route,'path').length,4);
-  assert.equal(elements(tree,'path').length,5);
+  const paths=elements(route,'path').filter(x=>x.props.pathLength===1);
+  assert.equal(paths.length,4);
+  assert.equal(elements(route,'path').length,5); // fork, merge and team icon
+  assert.equal(elements(tree,'path').length,6);
   assert.ok(elements(tree,'b').some(x=>x.children.join('').includes('L4–9 · 3 segments')));
   assert.ok(elements(tree,'i').some(x=>x.props.style?.width==='80%'));
   assert.match(elements(tree,'style')[0].children.join(''), /prefers-reduced-motion:no-preference/);
@@ -2369,4 +2372,153 @@ test('3.2 running and failed workers cannot be confused with proposed roles or c
   assert.doesNotMatch(render(),/Review results/);
   v.workers=['done','done'];
   assert.match(render(),/Review results/);
+});
+
+const findSurface = (tree,name) => elements(tree,'section').find(x=>x.props['data-scene']===name);
+
+test('4.0 a project forecast ranks verified scripts and withdraws on a contradictory edit',async t=>{
+  const c=motionComposer(t);
+  await c.render();
+  c.preview={state:'ready',files:['package.json'],project:{scripts:['test','lint'],links:2}};
+  const first=await c.type('请梳理当前仓库',900);
+  assert.match(first.props.view.phrase,/test、lint/);
+  assert.equal(findSurface(first,'project').props['data-phase'],'ready');
+  const revised=await c.type('请梳理当前仓库性能',900);
+  assert.match(revised.props.view.phrase,/瓶颈/);
+  assert.ok(findSurface(revised,'performance'));
+  assert.equal(findSurface(await c.type('不要分析项目'),'project'),undefined);
+  assert.equal(c.insertions.length,0);
+});
+
+test('4.0 revalidates a manifest when Tab races a project change',async t=>{
+  const c=motionComposer(t);
+  await c.render();
+  c.preview={state:'ready',files:['package.json'],project:{scripts:['test']}};
+  const v=await c.type('帮我分析这个项目',860);
+  assert.match(v.props.view.phrase,/test/);
+  const stop=c.mountMotion();
+  c.preview={state:'idle'};
+  assert.equal(c.key('Tab'),true);
+  await c.render(100);
+  stop();
+  assert.equal(c.insertions.length,0);
+});
+
+test('4.0 a forecast can use paths mentioned in a recent answer without marking them ready',async t=>{
+  const c=motionComposer(t);
+  exchange(c,{request:'分析代码',answer:'请检查 src/store.ts 和 test/store.test.ts。'});
+  await c.render();
+  const v=await c.type('评估当前项目',850);
+  assert.match(v.props.view.phrase,/store\.ts/);
+  assert.equal(findSurface(v,'project').props['data-phase'],'plan');
+  assert.doesNotMatch(v.props.view.phrase,/已预读/);
+});
+
+test('4.0 numeric forecasts plot only complete comparable measurements before sending',async t=>{
+  const c=motionComposer(t);
+  await c.render();
+  const graph=async s=>elements(await c.type(s,900),'figure').length;
+  assert.equal(await graph('销量：华东25件，华南60件'),1);
+  assert.equal(await graph('销量：华东25件，华南60元'),0);
+  assert.equal(await graph('销量：华东25件'),0);
+  assert.equal(await graph('销量：华东25件，华南60件，token=private'),0);
+  assert.equal(c.insertions.length,0);
+});
+
+test('4.0 maps isolated intents to distinct draft surfaces without a tool result',async t=>{
+  const c=motionComposer(t);
+  await c.render();
+  for(const [s,name] of [['团队分工','team'],['请润色这段','edit'],['安排旅行','trip'],['管理任务','tasks'],['分析表格','table'],
+    ['排查错误','debug'],['比较方案','compare'],['准备发布','release'],['生成工作流','flow'],['组装上下文','context'],
+    ['画函数 y=x²','plot'],['插件检查','skill'],['阅读测试','tests'],['查找文件','read']]){
+    const scene=findSurface(await c.type(s,520),name);
+    assert.equal(scene?.props['data-phase'],'plan',s);
+  }
+  assert.equal(c.insertions.length,0);
+});
+
+test('4.0 no draft workspace on menu, selection, private mode or quiet policy',async t=>{
+  const c=motionComposer(t);
+  await c.render();
+  c.menu=true;
+  assert.ok(!findSurface(await c.type('分析项目'),'project'));
+  c.menu=false;c.selected=true;
+  assert.ok(!findSurface(await c.type('分析这个项目'),'project'));
+  c.selected=false;c.data={director:{quiet:true}};
+  assert.ok(!findSurface(await c.type('分析这个项目性能',900),'performance'));
+  c.dialogueMode='private';
+  await c.render(5500);
+  assert.ok(!findSurface(await c.type('帮我分析这个项目'),'project'));
+});
+
+test('4.0 trace shows deduplicated candidates and separates compact context from mere plans',async t=>{
+  const c=motionComposer(t), v=traceFixture([{event:'exact',count:1,lines:4}]);
+  v.plan.team=undefined;
+  v.plan.sources=['task','skills','skills','read'];
+  c.preview={visual:v};
+  exchange(c,{request:'组装上下文',answer:'完成。'});
+  const tail=c.tail();
+  await c.render(900);
+  const w=tail().children.find(x=>x?.props?.draft?.visual);
+  const graph=()=>findSurface(w.type(w.props),'context');
+  assert.equal(graph().props['data-phase'],'plan');
+  assert.match(JSON.stringify(graph()),/sources merged/);
+  v.brief={fields:['task','skills'],compact:true};
+  assert.equal(graph().props['data-phase'],'ready');
+  assert.match(JSON.stringify(graph()),/Compact brief/);
+  assert.ok(elements(graph(),'i').some(i=>i.props.style?.width==='80%'));
+});
+
+test('4.0 real workers supersede role proposals and keep the failing path visible',async t=>{
+  const c=motionComposer(t),v=traceFixture();
+  v.budget.limits=[];
+  c.preview={visual:v};exchange(c,{request:'请规划并行团队'});
+  const tail=c.tail();await c.render(900);
+  const w=tail().children.find(x=>x?.props?.draft?.visual);
+  const graph=()=>findSurface(w.type(w.props),'team');
+  assert.equal(graph().props['data-phase'],'plan');
+  v.workers=['running','done'];
+  assert.equal(graph().props['data-phase'],'running');
+  v.workers=['failed','done'];
+  assert.equal(graph().props['data-phase'],'lost');
+  assert.doesNotMatch(JSON.stringify(graph()),/Review results/);
+});
+
+test('4.0 dependency diagram reflects edited links and manual completion',async t=>{
+  const {read,update}=await workspace(t,'管理任务','1. 调研\n2. 开发 依赖1\n3. 验收 依赖2','tasks');
+  const diagram=()=>elements(read(),'svg').find(n=>n.props.className==='ph-board-map');
+  assert.equal(elements(diagram(),'path').length,2);
+  update('select',1,'0');
+  assert.equal(elements(diagram(),'path').length,1);
+  elements(read(),'input').find(n=>n.props.type==='checkbox').props.onChange({target:{checked:true}});
+  assert.equal(elements(diagram(),'g').filter(n=>n.props['data-done']).length,1);
+});
+
+test('4.0 document header is scoped to the active workspace and cannot overwrite a changed draft', async t=>{
+  const c=motionComposer(t);
+  c.cwd='/workspace';
+  exchange(c,{request:'检查文件',answer:'检查 src/router.ts 和 test/router.test.ts。'});
+  await c.render();
+  const slot=c.bindings.get('sidebar.right.tab.document.actions').component;
+  const lens=absolutePath=>slot({sessionId:c.id,absolutePath});
+  assert.equal(lens('/workspace-other/src/router.ts'),null);
+  assert.equal(lens('/workspace/../other.ts'),null);
+  assert.equal(lens('/workspace/.env'),null);
+  const button=lens('/workspace/src/router.ts');
+  assert.match(button.props.title,/router.test.ts/);
+  await c.type('这是草稿');
+  button.props.onClick();
+  assert.equal(c.insertions.length,0);
+  assert.equal(lens('/workspace/src/router.ts'),null);
+});
+
+test('4.0 default receipt exposes only an observed hit for this fresh turn and goes away on typing', async t=>{
+  const c=motionComposer(t,{enabled:false});
+  const stream=exchange(c);
+  c.preview={receipt:'range'};
+  const v=await c.render(800);
+  assert.ok(stream);
+  assert.equal(v?.props['data-receipt'],'range');
+  assert.equal(c.insertions.length,0);
+  assert.equal((await c.type('hello'))?.props?.['data-receipt'],undefined);
 });

@@ -11,6 +11,20 @@ const REQUIRED_PRODUCT_CHECKS = [
 ];
 const MATRIX = [22, 24].flatMap(node => ['ubuntu-latest', 'windows-latest'].map(os => `Node ${node} on ${os}`));
 
+// Recordings live in the Release, not in the runtime archive. Their manifest
+// binds each distinct walkthrough to the exact package used in real DSH.
+export function verifiedWalkthroughs(product) {
+  const demo=product?.walkthroughs;
+  const valid=s=>typeof s==='string' && /^[a-f0-9]{64}$/.test(s);
+  if(!demo || !valid(product.packageSha256) || demo.packageSha256!==product.packageSha256 ||
+      !valid(demo.videoSha256) || !Array.isArray(demo.chapters)) return false;
+  const required=["01-input","02-answer","03-tools","04-context","05-table","06-team","07-resume","08-motion","09-plot","10-compare","11-edit","12-flow","13-trip","14-tasks","15-impact","16-debug","17-release","18-file"];
+  const clips=demo.chapters;
+  return required.every(id=>clips.some(c=>c?.id===id)) &&
+    clips.every(c=>c?.passed===true && valid(c.sha256) && Number.isSafeInteger(c.frames) && c.frames>=48) &&
+    new Set(clips.map(c=>c.id)).size===clips.length && new Set(clips.map(c=>c.sha256)).size===clips.length;
+}
+
 // The report commit may follow the tested commit. Compare the actual code
 // and workflow, allowing only the generated evidence records to differ.
 function matchesCandidate(root, sha) {
@@ -32,7 +46,7 @@ export async function evaluateReleaseEvidence({ root = process.cwd(), runTests =
   const checks = [], missing = [];
   const add = (id, ok, detail) => { checks.push({ id, ok: Boolean(ok), detail }); if (!ok) missing.push(id); };
 
-  add('final-version-3.2.0', pkg.version === '3.2.0', `version=${pkg.version}`);
+  add('final-version-4.0.0', pkg.version === '4.0.0', `version=${pkg.version}`);
   if (runTests) {
     // Bound simultaneous test processes on workstations. The default CI suite
     // still exercises Node's normal parallelism and all files run in both.
@@ -65,6 +79,7 @@ export async function evaluateReleaseEvidence({ root = process.cwd(), runTests =
   for (const key of REQUIRED_PRODUCT_CHECKS) {
     add(`product-${key}`, product?.checks?.[key] === true, `file=${existsSync(productF) ? 'present' : 'missing'} value=${String(product?.checks?.[key])}`);
   }
+  add('recorded-walkthroughs', verifiedWalkthroughs(product), 'distinct DSH recordings tied to the installed archive');
   add('product-evidence-fresh', Boolean(product?.verifiedAt), `verifiedAt=${product?.verifiedAt ?? 'none'}`);
 
   const approvalF = path.join(root, 'research/operator-approval.json');

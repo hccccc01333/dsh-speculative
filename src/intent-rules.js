@@ -135,6 +135,15 @@ export function deriveCandidates(text) {
     .slice(0, 3);
 }
 
+// Use only a fixed, workspace-relative manifest for an explicit review.
+// Existing security checks, retention policy and resource budgets still apply.
+export function projectMaterial(text) {
+  if (typeof text !== 'string' || text.length>180 ||
+      !/^(?:请)?(?:帮我)?(?:分析|检查|审查|梳理|评估)(?:一下)?(?:这个|当前|本|该)?(?:代码库|项目|仓库|工程)(?:的)?(?:架构|性能|依赖|安全|测试)?[。？]?$|^(?:review|analyze) (?:this |the )?(?:project|repository)$/i.test(text.trim())) return [];
+  return [{id:'file.read',capability:'file.read',title:'项目清单',arguments:{path:'package.json'},
+    confidence:.68,source:'rule'}];
+}
+
 export function deriveHistoryCandidates(text, paths) {
   const input = typeof text === 'string' ? text.trim() : '';
   if (input.length < 4) return [];

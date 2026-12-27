@@ -1773,3 +1773,23 @@ test('3.1 off, private, shadow and blocked turns do not reveal session visuals',
     });
   }
 });
+
+test('4.0 a project preview only returns verified script categories to the matching owner',async t=>{
+  const h=harness(t,{proactiveHints:true,idlePrepare:true});
+  await h.fetch('draft',{sessionId:'s:1',instanceId:'project',revision:1,phase:'plain',text:'帮我分析这个项目'});
+  await until(()=>h.calls.length);
+  await until(async()=>!(await h.fetch('stats')).prefetch.active);
+  const query=()=>h.fetch('next-intents',null,'&draftRevision=1&draftInstance=project');
+  const d=(await query()).draftPreview;
+  assert.deepEqual(d.files,['package.json']);
+  assert.deepEqual(d.project.scripts,['test']);
+  assert.doesNotMatch(JSON.stringify(d),/node --test|@local/);
+  h.identity='changed';
+  assert.equal((await query()).draftPreview.project,undefined);
+});
+test('4.0 a general project question cannot initiate implicit manifest reads without opt-in',async t=>{
+  const h=harness(t,{proactiveHints:false});
+  await h.fetch('draft',{sessionId:'s:1',instanceId:'plain',revision:1,phase:'plain',text:'帮我分析这个项目'});
+  await setImmediate();
+  assert.deepEqual(h.calls.map(c=>c.name),['files.list']);
+});

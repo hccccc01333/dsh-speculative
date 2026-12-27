@@ -1,5 +1,13 @@
 # Changelog
 
+## 4.0.0 — Predictive Harness (2026-12-27)
+
+- Stage task-specific layouts while typing. Preview comparable numeric data and polynomial curves before sending.
+- Revalidate project completions against read-only manifest evidence. Show a brief verified reuse receipt even when proactive hints are off.
+- Render turn-scoped material flows, assistant outlines, tool recovery, context sources, task dependencies and actual worker states. Resolve single-argument child events in DSH rc.5.
+- Offer a scoped draft from a DSH code document and resume authorized workspace plans on return.
+- Require per-scenario recording evidence tied to the tested package.
+
 ## 3.2.0 — Continuous predictions (2026-12-27)
 
 - Preview the next reply from visible streaming content. Complete and revise project prompts at the native caret.
