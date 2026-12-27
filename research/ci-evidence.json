@@ -2,57 +2,56 @@
   "schemaVersion": 1,
   "kind": "hosted-ci-evidence",
   "repository": "hccccc01333/dsh-speculative",
-  "runId": 52054565828,
-  "url": "https://github.com/hccccc01333/dsh-speculative/actions/runs/52054565828",
-  "headSha": "309f77f7929a0c8d49dc5b304246f417804b1211",
-  "branch": "qa/v2.2.0-acceptance-20261227",
+  "runId": 52064281705,
+  "url": "https://github.com/hccccc01333/dsh-speculative/actions/runs/52064281705",
+  "headSha": "e5b7e581667a5b8a51d8ae6d24897060e58c6772",
+  "branch": "qa/v2.4.0-acceptance-20261227",
   "conclusion": "success",
   "source": "GitHub Actions push run and per-job logs checked against the candidate SHA",
   "jobs": [
     {
-      "id": 160953212271,
-      "name": "Node 22 on windows-latest",
-      "conclusion": "success",
-      "tests": 409,
-      "passed": 409,
-      "failed": 0,
-      "cancelled": 0,
-      "skipped": 0,
-      "todo": 0
-    },
-    {
-      "id": 160953212425,
+      "id": 160984197886,
       "name": "Node 24 on windows-latest",
       "conclusion": "success",
-      "tests": 409,
-      "passed": 409,
+      "tests": 446,
+      "passed": 446,
       "failed": 0,
       "cancelled": 0,
       "skipped": 0,
       "todo": 0
     },
     {
-      "id": 160953212522,
+      "id": 160984198085,
       "name": "Node 22 on ubuntu-latest",
       "conclusion": "success",
-      "tests": 409,
-      "passed": 409,
+      "tests": 446,
+      "passed": 446,
       "failed": 0,
       "cancelled": 0,
       "skipped": 0,
       "todo": 0
     },
     {
-      "id": 160953212614,
+      "id": 160984198153,
+      "name": "Node 22 on windows-latest",
+      "conclusion": "success",
+      "tests": 446,
+      "passed": 446,
+      "failed": 0,
+      "cancelled": 0,
+      "skipped": 0,
+      "todo": 0
+    },
+    {
+      "id": 160984198154,
       "name": "Node 24 on ubuntu-latest",
       "conclusion": "success",
-      "tests": 409,
-      "passed": 409,
+      "tests": 446,
+      "passed": 446,
       "failed": 0,
       "cancelled": 0,
       "skipped": 0,
       "todo": 0
     }
-  ],
-  "observedAt": "2026-12-27T04:07:29.671Z"
+  ]
 }
