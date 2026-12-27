@@ -15,8 +15,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/hccccc01333/dsh-speculative/releases/tag/v1.7.0"><img alt="GitHub Release" src="https://img.shields.io/github/v/release/hccccc01333/dsh-speculative?style=flat-square&amp;logo=github&amp;logoColor=white&amp;color=2f6fed"></a>
-  <img alt="Tests" src="https://img.shields.io/badge/tests-297%20passed-2eaa72?style=flat-square&amp;logo=githubactions&amp;logoColor=white">
+  <a href="https://github.com/hccccc01333/dsh-speculative/releases/tag/v2.2.0"><img alt="GitHub Release" src="https://img.shields.io/github/v/release/hccccc01333/dsh-speculative?style=flat-square&amp;logo=github&amp;logoColor=white&amp;color=2f6fed"></a>
+  <img alt="Tests" src="https://img.shields.io/badge/tests-409%20passed-2eaa72?style=flat-square&amp;logo=githubactions&amp;logoColor=white">
   <img alt="DSH" src="https://img.shields.io/badge/DSH-0.3.0--rc.2%2B-2f6fed?style=flat-square">
   <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/github/license/hccccc01333/dsh-speculative?style=flat-square&amp;logo=opensourceinitiative&amp;logoColor=white&amp;color=2eaa72"></a>
 </p>
@@ -28,7 +28,7 @@
 </p>
 
 <p align="center">
-  <a href="README.zh.md">简体中文</a> · <a href="https://github.com/hccccc01333/dsh-speculative/releases/tag/v1.7.0">Release v1.7.0</a> · <a href="docs/FAQ.md">FAQ</a> · <a href="docs/PRIVACY.md">Privacy</a>
+  <a href="README.zh.md">简体中文</a> · <a href="https://github.com/hccccc01333/dsh-speculative/releases/tag/v2.2.0">Release v2.2.0</a> · <a href="docs/FAQ.md">FAQ</a> · <a href="docs/PRIVACY.md">Privacy</a>
 </p>
 
 <p align="center">
@@ -67,7 +67,7 @@ Foreground calls preempt background speculation. The speculation guard denies sh
 ```powershell
 # Optional: use an isolated profile first
 dsh --profile my-profile --from-default-profile sdk
-dsh plugin --profile my-profile add github:hccccc01333/dsh-speculative
+dsh plugin --profile my-profile add "github:hccccc01333/dsh-speculative#v2.2.0"
 dsh --profile my-profile --dump-config
 ```
 
@@ -76,7 +76,7 @@ The last command should list `dsh-speculative` with `enabled: true`.
 Desktop users can add the same GitHub package from the DSH plugin manager, or run:
 
 ```powershell
-dsh plugin --profile desktop add github:hccccc01333/dsh-speculative
+dsh plugin --profile desktop add "github:hccccc01333/dsh-speculative#v2.2.0"
 ```
 
 No environment variables and no local checkout path are required.
@@ -99,19 +99,19 @@ dsh plugin --profile my-profile remove '@local/dsh-speculative'
 
 Uninstalling does not automatically delete optional `.state` data files; remove them manually if desired. See [FAQ](docs/FAQ.md) for troubleshooting.
 
-## 2.2.0 · Adaptive prediction (in development)
+## 2.2.0 · Adaptive prediction
 
 After two completed development-to-verification transitions in a session, typing “Continue” can offer an editable regression plan. Enable proactive hints and local learning to try this. Observed project scripts, imports, tool failures and available skills influence the next suggestion.
 
 The headless runtime also reduces read depth, concurrency and waiting when preparation goes unused or verification offsets the expected benefit. [Decision rules and scope](docs/HARNESS_PREDICTION.md#v22-决策和学习)
 
-## 2.1.0 · Preparing for changes (in development)
+## 2.1.0 · Preparing for changes (included in 2.2.0)
 
 When a test directly imports a source file seen during a DSH search or read, a successful edit to that source can prepare the related test in the background. Review and regression planning share one bounded read, even without a chat client. No test command runs. Formal reads recheck the workspace, tools, file versions and requested range before reuse.
 
 With proactive hints enabled, typing “Review” can offer a completion with the verified test file count. Accepting it edits the draft only. [Service API, settings and verification](docs/HARNESS_PREDICTION.md)
 
-## 2.0.0 · Predictive Cognitive Layer (in development)
+## 2.0.0 · Predictive Cognitive Layer (included in 2.2.0)
 
 The [Harness prediction service](docs/HARNESS_PREDICTION.md) also runs in headless sessions. It ranks currently available tools and skills using task, project and calendar signals. A single eligible search result can trigger a bounded read ahead of the formal request. Shared history and additional model context are opt-in.
 
@@ -226,12 +226,12 @@ All optional. Full list and defaults live in `readConfig` in [`index.js`](index.
 
 Read the full [Privacy Notice](docs/PRIVACY.md).
 
-## Verification for 1.7.0
+## Verification for 2.2.0
 
 - Upgrading from 1.3.0? Install 1.3.1 or later and restart DSH. This fixes loading from `node_modules`.
-- All **297 tests** passed on Windows and Ubuntu with Node 22 and 24. [CI results](research/ci-evidence.json)
+- All **409 tests** passed on Windows and Ubuntu with Node 22 and 24. [CI results](research/ci-evidence.json)
 - The [release report](research/release-evidence.json) checks the tested commit against the CI and product evidence.
-- In an isolated DSH 0.3.0-rc.5 Web profile, we used Edge and a scripted local model to verify installation, enablement, disablement, removal, next-step suggestions, task recovery, saved workflows, Skill export, undo, read reuse and fallback after file changes. [Acceptance scope](research/product-release-evidence.json)
+- We tested installation, disabling, re-enabling, linked-profile removal, Chinese draft completion, corrections, verified reuse and fallback in DSH 0.3.0-rc.5 Web and headless profiles with a scripted local model. [Acceptance scope](research/product-release-evidence.json)
 
 ## Known limits
 

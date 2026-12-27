@@ -2,7 +2,7 @@
 
 DSH Speculative prepares local read-only tool results. Optional history and context features use DSH services. It does not have its own network service, telemetry endpoint, ads, or bundled model provider.
 
-## Harness prediction in the development version
+## Harness prediction in 2.2.0
 
 - Adaptive prediction keeps the last 16 completed task transitions as category and style labels in the session. A correction can suppress a category until the user returns to it. The read budget uses up to eight local timing samples per source and up to eight native read times. No new persistent store is created. Project summaries use recognized script names and counts of workspace dependencies. Script bodies stay out of recommendations.
 - A successful foreground search or read may reveal a local test import. A subsequent edit can cause a bounded read of the test file. The service keeps up to 128 references per tracked session, valid for five minutes. The current agent's trusted DSH plugins can request verified relative paths and line numbers. The optional draft completion and model context receive only a count for this feature. No tests are launched.

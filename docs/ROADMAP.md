@@ -1,6 +1,6 @@
 # DSH Speculative 实施路线
 
-从 V1.2.0 起步，先解决「准备状态能否相信」，再解决「何时值得提示」，最后扩展到会话协作和长期学习。V1.2.1 已通过[发布验收](https://github.com/hccccc01333/dsh-speculative/blob/v1.2.1/research/release-evidence.json)。V1.3.1 已通过[发布验收](https://github.com/hccccc01333/dsh-speculative/blob/v1.3.1/research/release-evidence.json)。V1.4 已通过[发布验收](https://github.com/hccccc01333/dsh-speculative/blob/v1.4.0/research/release-evidence.json)，V1.5 已通过[发布验收](https://github.com/hccccc01333/dsh-speculative/blob/v1.5.0/research/release-evidence.json)。V1.6 已通过[发布验收](https://github.com/hccccc01333/dsh-speculative/blob/v1.6.0/research/release-evidence.json)。V1.7 已通过[发布验收](https://github.com/hccccc01333/dsh-speculative/blob/v1.7.0/research/release-evidence.json)。V2.0 至 V2.2 为开发版。实际版本以 [package.json](../package.json) 和发布记录为准。
+从 V1.2.0 起步，先解决「准备状态能否相信」，再解决「何时值得提示」，最后扩展到会话协作和长期学习。V1.2.1 已通过[发布验收](https://github.com/hccccc01333/dsh-speculative/blob/v1.2.1/research/release-evidence.json)。V1.3.1 已通过[发布验收](https://github.com/hccccc01333/dsh-speculative/blob/v1.3.1/research/release-evidence.json)。V1.4 已通过[发布验收](https://github.com/hccccc01333/dsh-speculative/blob/v1.4.0/research/release-evidence.json)，V1.5 已通过[发布验收](https://github.com/hccccc01333/dsh-speculative/blob/v1.5.0/research/release-evidence.json)。V1.6 已通过[发布验收](https://github.com/hccccc01333/dsh-speculative/blob/v1.6.0/research/release-evidence.json)。V1.7 已通过[发布验收](https://github.com/hccccc01333/dsh-speculative/blob/v1.7.0/research/release-evidence.json)。V2.0 至 V2.2 的功能随 [v2.2.0](https://github.com/hccccc01333/dsh-speculative/releases/tag/v2.2.0) 一同发布。实际版本以 [package.json](../package.json) 和发布记录为准。
 
 [预测式运行时](HARNESS_PREDICTION.md) · [交互设计](FUTURE_UI.md) · [DSH 扩展点核查](DSH_EXTENSIONS.md) · [产品工程原则](../AGENTS.md)
 
@@ -19,8 +19,8 @@ DSH Speculative 的长期目标是成为 Harness 的预测式运行时。每个�
 | V1.6 Cognitive Augmentation | 潜在需求发现、预测式能力发现、遗忘补偿 | 预测式任务补全、返工与分歧预测、预测式个人纠错、预测式答案适配 | 预测式交互生成 |
 | V1.7 Future Memory | 个性化意图预测、行为转移学习 | 预测式任务恢复、工作流学习、工作流结晶、自动生成 Skill | 未来收件箱 |
 | V2.0 Predictive Cognitive Layer | 输入、对话、执行、认知辅助、记忆与画布联动 | 按运行证据调整默认策略 | — |
-| V2.1 Predictive Runtime（开发版） | 无界面事件感知、多步推演、共享准备、验证复用 | 跨功能复用同一任务计划 | 新能力按风险分级接入 |
-| V2.2 自适应决策（开发版） | 任务交接、收益估计、能力排序 | 对无收益的准备降频，利用反馈调整建议 | 本地学习与可控开销 |
+| V2.1 Predictive Runtime（2.2.0） | 无界面事件感知、多步推演、共享准备、验证复用 | 跨功能复用同一任务计划 | 新能力按风险分级接入 |
+| V2.2 自适应决策（2.2.0） | 任务交接、收益估计、能力排序 | 对无收益的准备降频，利用反馈调整建议 | 本地学习与可控开销 |
 
 ## 第一阶段 · V1.2.1
 
@@ -139,7 +139,7 @@ node --permission --allow-fs-read=* --test --test-isolation=none test/v121-prepa
 
 Windows 和 Ubuntu 上的 Node 22、24 均通过 297 项测试。隔离 DSH Web 验证了连续中断后的恢复、跨会话保存、清除后旧草稿按钮失效，以及手动安装后 Skill 仅供用户调用。详见[实机验收记录](https://github.com/hccccc01333/dsh-speculative/blob/v1.7.0/research/product-release-evidence.json)。
 
-## 第七阶段 · V2.0 预测式认知层（2.0.0 开发版）
+## 第七阶段 · V2.0 预测式认知层（随 2.2.0 发布）
 
 新版界面入口见[预测式界面设计手册](PREDICTIVE_UI.md)。画布突出一条主建议，其他方向保留在同一条分支线上。「•••」可设为优先、保留或取消。先点两个标题，再确认合并。「调整方向」收纳指令和原「磁场」的「查看关联」。当出现流程或未完成任务时，可展开「未来记忆」。
 
@@ -171,7 +171,7 @@ Windows 和 Ubuntu 上的 Node 22、24 均通过 297 项测试。隔离 DSH Web 
 
 [预测服务与实施边界](HARNESS_PREDICTION.md)已接入正式任务、步骤前工具和技能匹配、有限行为压缩、可选跨会话学习及单文件搜索后的预读。已增加同目录历史引用、上下文压力估计、工作区依赖线索和显式偏好。团队、工作流和插件提供候选方案，实际执行仍由宿主和用户决定。
 
-## 第八阶段 · V2.1 预测式运行时与编排（开发版）
+## 第八阶段 · V2.1 预测式运行时与编排（2.2.0）
 
 **首个验收场景是发现一次代码改动可能影响的测试。** 用户或 Agent 修改调度器后，即使没有打开聊天界面，插件也应能在下一次请求前准备相关测试的依据。用户转向其他任务时，后台及时停下。用户决定验证时，宿主只使用仍然有效的材料。
 
@@ -183,7 +183,7 @@ Windows 和 Ubuntu 上的 Node 22、24 均通过 297 项测试。隔离 DSH Web 
 | 4. 验证与交付 | 正式调用时重新检查权限、工作区、工具定义、文件版本和范围。输入框、上下文和其他插件按需使用同一份计划 | 修改文件、切换目录、撤销权限或卸载工具后，旧材料均不得复用。未命中时原生调用照常工作 |
 | 5. 核对实际收益 | 分开记录预测时间、准备完成时间、正式请求时间、实际命中、用户更正和任务结果 | 能区分猜对但未准备好、准备好却未使用、实际复用三种结果。以相同任务对照前台等待、额外开销和打扰次数 |
 
-五项均已接入开发版。当前支持 DSH 报告的本地修改和可观察的直接引用。参见[服务用法和开关对照](HARNESS_PREDICTION.md#改动后的测试准备)。全仓依赖解析、外部编辑器事件和离线监听均不在本轮范围。
+五项均已接入 2.2.0。当前支持 DSH 报告的本地修改和可观察的直接引用。参见[服务用法和开关对照](HARNESS_PREDICTION.md#改动后的测试准备)。全仓依赖解析、外部编辑器事件和离线监听均不在本轮范围。
 
 ### 新功能如何接入
 
@@ -191,7 +191,7 @@ Windows 和 Ubuntu 上的 Node 22、24 均通过 297 项测试。隔离 DSH Web 
 
 复用同一流程扩展到工作区恢复、上下文容量预测、失败后的替代路径、团队分工和输入补全。输入框接受只表示用户认可这段表达，不能作为启动团队、安装插件、发布或付费的授权。DSH 退出后的感知需要独立后台运行能力与用户许可，当前插件不承诺离线监听。
 
-## 第九阶段 · V2.2 预测决策与自适应学习（开发版）
+## 第九阶段 · V2.2 预测决策与自适应学习（2.2.0）
 
 在同一会话里反复经历「开发 → 验收」后，下一轮开发完成时输入「继续」，应能获得可编辑的回归计划补全。只要用户明确取消这一方向，停止重复推荐。用户不输入任何文字时，工具调度和预读仍然独立运行。
 

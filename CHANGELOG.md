@@ -1,18 +1,19 @@
 # Changelog
 
-## 2.2.0 — Adaptive prediction (unreleased)
+## 2.2.0 — Adaptive prediction (2026-12-27)
 
+- Fix short Chinese completions such as `继续` and `检查` when proactive hints are enabled.
 - Use recent native read, verification and preparation timings to limit speculative work per session. Back off after repeated unused reads and retry with a smaller range.
 - Learn completed task transitions, short expression preferences and corrections. Offer editable follow-up text after a matching task.
 - Use observed project signals to prioritize tools, skills, workflow, team and plugin proposals. Include unresolved checks in optional context within the existing size limits.
 
-## 2.1.0 — Predictive runtime and orchestration (unreleased)
+### Predictive runtime and orchestration (2.1 milestone)
 
 - Observe direct test imports and successful local changes in DSH. Share bounded preparation between review and regression paths, with cancellation and foreground verification.
 - Expose verified impact through the prediction service, optional context and editable draft completions. Record readiness, late requests, actual reuse, corrections and turn outcomes separately.
 - Match tool schemas from the live registry and propose alternatives after errors. Explicit resume requests can recover previous steps within the same workspace. Proposals carry no execution authority.
 
-## 2.0.0 — Predictive Cognitive Layer (unreleased)
+### Predictive Cognitive Layer (2.0 milestone)
 
 - Add opt-in workspace history references, pressure-aware context sizing, an optional host pruning request, dependency hints, proposed team roles and confirmed tool preferences.
 - Expose a scoped prediction service for DSH plugins and headless tasks. Rank available tools and skills before a step, learn recurring tool sequences and verify bounded glob-to-read preparation. Keep shared history and prompt additions off by default.
