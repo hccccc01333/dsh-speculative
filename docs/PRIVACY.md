@@ -92,3 +92,7 @@ You can delete these local `.state` files to remove persisted data. Removing the
 ## 4.1 local document and worker signals
 
 With proactive hints and idle preparation enabled, opening a supported code preview can request a bounded local read via DSH. The document endpoint receives the active workspace and relative filename. It returns aggregate line, declaration and import counts only after workspace, ownership and read-reference validation. The worker display uses allowlisted role categories and run positions. It checks exact line matches against short-lived hashes of distinct completed outputs. No child output, child identifier or worker prompt is sent in the visual payload. Draft table changes stay in the local editor until explicitly inserted or sent.
+
+## V5.0 optional host
+
+The local Web host retains a coarse task category for up to 60 seconds across pages, only with suggestions enabled. It does not copy the draft into a catalog or run a schedule. Repeated suffixes are derived from visible submissions during this page lifetime. A turn can hold 32 anonymous file numbers and 32 evidence events. Exact branch-line matches use ephemeral digests. When learning is enabled, the last four completed turns can retain event types within that same session. See [configuration and limits](HOST_INTEGRATION.md).

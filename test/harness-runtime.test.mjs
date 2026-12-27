@@ -981,3 +981,60 @@ test('4.1 roles follow the exact delegation, including reordered starts and expi
   run('1',ui);
   assert.equal((await r.visual(agent,2)).roles,undefined);
 });
+
+test('5.0 scoped evidence keeps reads and writes local, detaches snapshots and honors privacy',async t=>{
+  const {runtime:r,start}=setup({proactiveHints:true});
+  t.after(()=>r.close());
+  const agent=start('scope-book');
+  const tool=name=>r.observe({agent,name,toolStep:{}},{isError:false,value:{path:'feature.js'}});
+  tool('read');tool('edit');tool('read');
+  const events=await r.api.evidence(agent,1);
+  assert.deepEqual(events.map(e=>e.kind),['read','invalidate','refresh']);
+  events[0].file=33;
+  assert.equal((await r.visual(agent,1)).evidence[0].file,1);
+  assert.equal(await r.api.evidence({...agent},1),undefined);
+  assert.equal(await r.api.evidence(agent,2),undefined);
+  r.finish(agent.id,1,'completed');
+  r.begin(agent.id,2,'检查测试').bind(agent.cwd);
+  assert.deepEqual((await r.visual(agent,2)).previousActivity,[{turn:1,events:['read','invalidate','refresh']}]);
+  r.resetDialogue();
+  assert.equal(await r.api.evidence(agent,2),undefined);
+});
+test('5.0 explicit transfer links earlier output to its consumer and records quotation line',async t=>{
+  const {runtime:r,start}=setup({proactiveHints:true});
+  t.after(()=>r.close());
+  const agent=start('sequence');agent.session={id:agent.id};
+  const text='The module exposes exactly one endpoint.';
+  const info={parentSessionId:agent.id,runId:'hidden-1'};
+  r.worker('start',info);
+  r.worker('end',{...info,stopReason:'completed',lastAssistantMessage:[{type:'text',text}]});
+  const link=r.delegation({agent,arguments:{description:'后端',prompt:'Check these observations\n'+text}});
+  r.worker('start',{...info,runId:'hidden-2'},agent,link);
+  r.committed(agent.session,{type:'assistant/message',data:{turn:1,message:{content:[{type:'text',text:'Result:\n'+text}]}}});
+  const events=await r.api.evidence(agent,1);
+  assert.deepEqual(events[2].refs,[1]);
+  assert.equal(events.at(-1).line,2);
+  assert.doesNotMatch(JSON.stringify(events),/hidden|endpoint/);
+});
+test('5.0 evidence is unavailable without context suggestions',async t=>{
+  const {runtime:r,start}=setup({});
+  t.after(()=>r.close());
+  const agent=start('off');
+  r.observe({agent,name:'read',toolStep:{}},{isError:false,value:{path:'feature.js'}});
+  assert.equal(await r.api.evidence(agent,1),undefined);
+});
+test('5.0 late child termination updates only its original completed parent',async t=>{
+  const {runtime:r,start}=setup({proactiveHints:true});
+  t.after(()=>r.close());
+  const agent=start('worker-root');
+  const info={parentSessionId:agent.id,runId:'only-current'};
+  r.worker('start',info);
+  r.finish(agent.id,1,'completed');
+  assert.deepEqual((await r.visual(agent,1)).workers,['unknown']);
+  r.worker('start',{...info,runId:'after'});
+  r.worker('end',{...info,stopReason:'completed'});
+  assert.deepEqual((await r.visual(agent,1)).workers,['done']);
+  r.begin(agent.id,2,'continue').bind(agent.cwd);
+  r.worker('end',{...info,stopReason:'error'});
+  assert.equal((await r.visual(agent,2)).workers,undefined);
+});

@@ -1,5 +1,13 @@
 # Changelog
 
+## 5.0.0 — Predictive DSH Web integration (2026-12-27)
+
+- Compose a separate, fingerprint-checked Web runtime from a supported local DSH installation.
+- Mount predictions inside streaming replies and the home screen, rank local skill and plugin matches, and continue planning from the automation page.
+- Recognize recurring short submissions and animate acceptance by grapheme.
+- Trace file identities, read and edit events, context fields, branch transfers and committed quotations within the current turn.
+- Require 39 distinct walkthrough chapters and keep ordinary plugin mode available. See [host scope](docs/HOST_INTEGRATION.md).
+
 ## 4.1.0 — Edit before sending (2026-12-27)
 
 - Prepare editable workspaces from structured drafts and align requested sections with observed headings.

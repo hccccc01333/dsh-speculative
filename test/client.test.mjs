@@ -251,7 +251,7 @@ function composer(t, { enabled = true, placeholder = true } = {}) {
     const path = url.pathname.split('/').pop();
     const payload = options.body && JSON.parse(options.body);
     let result;
-    if (path === 'stats') result = { nextIntent: { proactiveHints: fixture.enabled, dialogueMode: fixture.dialogueMode ?? 'local' } };
+    if (path === 'stats') result = { dashboardSettings:{localLearning:fixture.learning===true}, nextIntent: { proactiveHints: fixture.enabled, dialogueMode: fixture.dialogueMode ?? 'local' } };
     if (path === 'draft') {
       posts.push(payload);
       result = { ok: true, revision: payload.revision };
@@ -2599,4 +2599,28 @@ test('4.1 pre-arranges only explicit requested headings, then fills matched ones
 test('4.1 each comparable column has its own series and unit',async t=>{
   const {read}=await workspace(t,'分析表格','|城市|销量|变化|\n|---|---|---|\n|甲|2|10%|\n|乙|4|12%|','table');
   assert.equal(elements(read(),'figure').length,2);
+});
+
+test('5.0 learns a repeated visible suffix in the active session only',async t=>{
+  const c=motionComposer(t);
+  c.learning=true;
+  await c.render();
+  const request='把会议结论按照负责人和交付日期分类';
+  exchange(c,{request});
+  const rows=c.chat.legacy.nodes;
+  rows.unshift({...rows[0],messageId:'earlier'});
+  const learned=await c.type('把会议结论按照',900);
+  assert.equal(learned.props.view.phrase,'负责人和交付日期分类');
+  const clean=c.mountMotion();assert.ok(c.key('Tab'));clean();
+  assert.equal(c.input.draft,request);
+});
+test('5.0 repetition never completes sensitive or destructive instructions',async t=>{
+  const c=motionComposer(t);
+  c.learning=true;
+  await c.render();
+  exchange(c,{request:'请把遗留的数据全部删除'});
+  const rows=c.chat.legacy.nodes;
+  rows.unshift({...rows[0],messageId:'earlier'});
+  const item=await c.type('请把遗留的',900);
+  assert.doesNotMatch(item?.props?.view?.phrase||'',/删除/);
 });

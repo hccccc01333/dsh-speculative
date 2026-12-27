@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { TurnEvidence } from './turn-evidence.js';
 import { randomUUID } from 'node:crypto';
 import { sha256Text } from '../hash.js';
 import { prepareResults, requestedResult } from '../planning/next-results.js';
@@ -60,7 +61,7 @@ export function createHarnessPrediction({ config, learning, getAgent, cwdOf, too
   const current = state => enabled() && state && sessions.get(state.id) === state;
   function cancel(state) {
     if (!state?.read) return;
-    if (!state.read.ready) stats.cancelled++;
+    if (!state.read.ready) {stats.cancelled++;state.book?.action('cancel');}
     state.read.ticket?.outcome(false);
     state.read.controller.abort();
     state.read = undefined;
@@ -337,6 +338,14 @@ export function createHarnessPrediction({ config, learning, getAgent, cwdOf, too
       }
       state.scope = scope;
       state.boundCwd = cwd;
+      if(config.proactiveHints && state.visualAllowed && !state.features.blocked && dialogueMode()!=='private'){
+        state.book??=new TurnEvidence();
+        if(learning() && old?.scope===scope && old.visualAllowed && old.agent?.deref()===agent &&
+          old.outcome==='completed' && old.book && old.turn<turn){
+          const summary=old.book.snapshot().map(e=>e.kind);
+          state.previousActivity=[...(old.previousActivity||[]),{turn:old.turn,events:summary}].slice(-4);
+        }
+      }
       if (state.pendingOffer) {
         const offer = state.pendingOffer;
         state.pendingOffer = undefined;
@@ -564,6 +573,7 @@ export function createHarnessPrediction({ config, learning, getAgent, cwdOf, too
     try {
       if (!s.agent || s.agent.deref() !== getAgent(id)) return;
     } catch { return; }
+    if(config.proactiveHints)s.book?.action(event==='exact'?'hit':event);
     const row = { event };
     if(event==='range' && Array.isArray(details.ranges) && details.ranges.length && details.ranges.length<=8 &&
         details.ranges.every(a=>Array.isArray(a) && a.length===2 && a.every(n=>Number.isSafeInteger(n) && n>0)))
@@ -592,20 +602,23 @@ export function createHarnessPrediction({ config, learning, getAgent, cwdOf, too
     const roles=[['ui',/布局|前端|界面|frontend|layout/i],['api',/接口|后端|服务端|backend|api\b/i],
       ['test',/回归|测试|tests?\b/i],['review',/审查|评审|review/i],['docs',/文档|docs?\b/i]];
     const matches=roles.filter(([,re])=>re.test(label));
-    return matches.length===1 ? {revision:s.revision,role:matches[0][0]}:undefined;
+    const sources=s.book?.delegated(exec.arguments?.prompt);
+    return matches.length===1||sources?.length ? {revision:s.revision,role:matches.length===1?matches[0][0]:undefined,sources}:undefined;
   }
   function worker(phase, info, parent = info?.parentSessionId && getAgent(info.parentSessionId), link) {
     const s = sessions.get(parent?.id);
     if (!current(s) || !config.proactiveHints || s.agent?.deref() !== parent || getAgent(s.id) !== parent ||
-        !s.visualAllowed || s.features.blocked || s.outcome !== 'running' || dialogueMode() === 'private' ||
+        !s.visualAllowed || s.features.blocked || dialogueMode() === 'private' ||
+        (s.outcome !== 'running' && !(phase==='end' && s.outcome==='completed' && s.workers?.get(info?.runId)==='running')) ||
         info?.parentSessionId !== s.id || !info.runId || typeof info.runId !== 'string' || info.runId.length > 256) return;
     const workers = s.workers ??= new Map();
     if (phase === 'start' && !workers.has(info.runId) && workers.size < 12) {
       workers.set(info.runId,'running');
+      s.book?.branch(workers.size,link?.revision===s.revision?link?.sources:[]);
       if(link?.revision===s.revision && ['ui','api','test','review','docs'].includes(link.role))
         (s.roles??=new Map()).set(info.runId,link.role);
     }
-    if (phase === 'end' && workers.get(info.runId) === 'running' && info.stopReason==='completed' &&
+    if (phase === 'end' && s.outcome==='running' && workers.get(info.runId) === 'running' && info.stopReason==='completed' &&
         Array.isArray(info.lastAssistantMessage)){
       const texts=info.lastAssistantMessage.filter(b=>b?.type==='text' && typeof b.text==='string');
       if(texts.length===1 && texts[0].text.trim().length>=10 && texts[0].text.length<=512){
@@ -613,8 +626,11 @@ export function createHarnessPrediction({ config, learning, getAgent, cwdOf, too
         signatures.set(info.runId,sha256Text(texts[0].text.trim()));
       }
     }
-    if (phase === 'end' && workers.get(info.runId) === 'running')
-      workers.set(info.runId, info.stopReason === 'completed' ? 'done' : info.stopReason === 'aborted' ? 'stopped' : 'failed');
+    if (phase === 'end' && workers.get(info.runId) === 'running'){
+      const status=info.stopReason === 'completed' ? 'done' : info.stopReason === 'aborted' ? 'stopped' : 'failed';
+      workers.set(info.runId,status);
+      s.book?.end([...workers.keys()].indexOf(info.runId)+1,status,s.outputs?.get(info.runId));
+    }
   }
   function visual(agent, turn) {
     return scoped(agent, s => {
@@ -638,6 +654,8 @@ export function createHarnessPrediction({ config, learning, getAgent, cwdOf, too
           matched: matched.filter(validName), expected: expected.filter(validName) };
       }
       if (!config.proactiveHints) return view;
+      if(s.book)view.evidence=s.book.snapshot();
+      if(s.previousActivity && learning())view.previousActivity=structuredClone(s.previousActivity);
       const q = orchestrate(p, s, learning(), available);
       if (s.workers?.size) view.workers = Array.from(s.workers.values(), status =>
         status === 'running' && !view.running ? 'unknown' : status);
@@ -663,6 +681,7 @@ export function createHarnessPrediction({ config, learning, getAgent, cwdOf, too
   const api = Object.freeze({
     version: 1,
     setPreference,
+    evidence: async (agent,turn) => (await visual(agent,turn))?.evidence,
     memory: agent => workspaceMemory(agent),
     controlMemory: async (agent, command) => command && await workspaceMemory(agent, command) || 'stale',
     plan: agent => verifiedPlan(agent),
@@ -765,6 +784,10 @@ export function createHarnessPrediction({ config, learning, getAgent, cwdOf, too
       void Promise.resolve(cwdOf(agent, signal)).then(cwd => { if (!signal.aborted) bind(cwd); }).catch(() => {});
     }
     const name = exec.name, ok = response?.isError === false;
+    if(state.visualAllowed && config.proactiveHints && dialogueMode()!=='private' && state.agent?.deref()===agent){
+      state.book?.tool(state.boundCwd,state.lastStep||state.events+1,name,response,exec.arguments,
+        mutation?changedPaths(name,exec.arguments,response?.value):undefined);
+    }
     if (state.receipt && state.agent?.deref() === agent) checkHandoff(state, exec, response, mutation);
     if (state.forecast) {
       if (ok && state.forecast.includes(name)) stats.matches++;
@@ -836,17 +859,22 @@ export function createHarnessPrediction({ config, learning, getAgent, cwdOf, too
         s.agent?.deref()!==getAgent(s.id) || getAgent(s.id)?.session?.id!==session.id)return;
     const blocks=event.data?.message?.content;
     if(!Array.isArray(blocks))return;
-    const lines=new Set();
+    const lines=new Map();
+    let index=0;
     for(const block of blocks.slice(0,12)){
       if(block?.type!=='text'||typeof block.text!=='string')continue;
       for(const text of block.text.slice(0,4096).split('\n').slice(0,64)){
-        if(text.trim().length>=10)lines.add(sha256Text(text.trim()));
+        index++;
+        if(text.trim().length>=10)lines.set(sha256Text(text.trim()),index);
       }
     }
     s.quoted??=new Set();
     Array.from(s.workers.keys()).forEach((key,i)=>{
       const hash=s.outputs.get(key);
-      if(hash && lines.has(hash) && [...s.outputs.values()].filter(v=>v===hash).length===1)s.quoted.add(i+1);
+      if(hash && lines.has(hash) && !s.quoted.has(i+1) && [...s.outputs.values()].filter(v=>v===hash).length===1){
+        s.quoted.add(i+1);
+        s.book?.quote(i+1,lines.get(hash));
+      }
     });
   }
   function edit(snapshot) {
@@ -864,6 +892,7 @@ export function createHarnessPrediction({ config, learning, getAgent, cwdOf, too
     releases.clear();
     invalidateHandoffs();
     for (const state of sessions.values()) {
+      state.book=state.previousActivity=undefined;
       state.roles=state.outputs=state.quoted=state.searchSizes=undefined;
       state.dialogue = state.guided = state.marks = state.workers = state.brief = undefined;
       state.visualAllowed = false;
@@ -919,6 +948,10 @@ export function createHarnessPrediction({ config, learning, getAgent, cwdOf, too
     const message = Object.freeze({ role: 'user', id: randomUUID(), source: Object.freeze({ kind: 'speculative-context' }),
       content: Object.freeze([Object.freeze({ type: 'text', text })]) });
     state.injected = true;
+    if(state.book && config.proactiveHints && dialogueMode()!=='private'){
+      const full=p.pressure?.mode==='prepare'?contextBrief({...p,pressure:{mode:'normal'}}):body;
+      state.book.context(step,JSON.parse(body),JSON.parse(full||body),p.references||0);
+    }
     state.briefSize=body.length;
     state.briefStep=step;
     state.brief = { compact: p.pressure?.mode === 'prepare', fields: Object.keys(JSON.parse(body)) };
