@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.4.0 — Two-way prediction (unreleased)
+## 2.4.0 — Two-way prediction (2026-12-27)
 
 - Keep the Web composer and Future Canvas inactive when the server plugin is disabled.
 - Preserve the new direction in punctuated corrections. Reject ambiguous, out-of-range or misnumbered option references.
@@ -9,7 +9,7 @@
 - Add local, private, shared-intent and guided modes. Share only fixed labels and optional outlines with explicit consent at subsequent native steps.
 - Guard stale attempts, revisions, withdrawn drafts and workspace changes. Pause conflicting speculative work without cancelling confirmed actions.
 
-## 2.3.0 — Workspace memory (unreleased)
+## 2.3.0 — Workspace memory (included in 2.4.0)
 
 - Opt in per workspace to resume planned, failed and interrupted work across restarts.
 - Learn task sequences, preferred response style and weekly patterns locally. Prioritize pinned and time-sensitive tasks.

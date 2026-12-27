@@ -1,6 +1,6 @@
 # DSH Speculative 实施路线
 
-从 V1.2.0 起步，先解决「准备状态能否相信」，再解决「何时值得提示」，最后扩展到会话协作和长期学习。V1.2.1 已通过[发布验收](https://github.com/hccccc01333/dsh-speculative/blob/v1.2.1/research/release-evidence.json)。V1.3.1 已通过[发布验收](https://github.com/hccccc01333/dsh-speculative/blob/v1.3.1/research/release-evidence.json)。V1.4 已通过[发布验收](https://github.com/hccccc01333/dsh-speculative/blob/v1.4.0/research/release-evidence.json)，V1.5 已通过[发布验收](https://github.com/hccccc01333/dsh-speculative/blob/v1.5.0/research/release-evidence.json)。V1.6 已通过[发布验收](https://github.com/hccccc01333/dsh-speculative/blob/v1.6.0/research/release-evidence.json)。V1.7 已通过[发布验收](https://github.com/hccccc01333/dsh-speculative/blob/v1.7.0/research/release-evidence.json)。V2.0 至 V2.2 的功能随 [v2.2.0](https://github.com/hccccc01333/dsh-speculative/releases/tag/v2.2.0) 一同发布。实际版本以 [package.json](../package.json) 和发布记录为准。
+从 V1.2.0 起步，先解决「准备状态能否相信」，再解决「何时值得提示」，最后扩展到会话协作和长期学习。V1.2.1 已通过[发布验收](https://github.com/hccccc01333/dsh-speculative/blob/v1.2.1/research/release-evidence.json)。V1.3.1 已通过[发布验收](https://github.com/hccccc01333/dsh-speculative/blob/v1.3.1/research/release-evidence.json)。V1.4 已通过[发布验收](https://github.com/hccccc01333/dsh-speculative/blob/v1.4.0/research/release-evidence.json)，V1.5 已通过[发布验收](https://github.com/hccccc01333/dsh-speculative/blob/v1.5.0/research/release-evidence.json)。V1.6 已通过[发布验收](https://github.com/hccccc01333/dsh-speculative/blob/v1.6.0/research/release-evidence.json)。V1.7 已通过[发布验收](https://github.com/hccccc01333/dsh-speculative/blob/v1.7.0/research/release-evidence.json)。V2.0 至 V2.2 的功能随 [v2.2.0](https://github.com/hccccc01333/dsh-speculative/releases/tag/v2.2.0) 一同发布。V2.3 工作区记忆和 V2.4 双向预测交互随 [v2.4.0](https://github.com/hccccc01333/dsh-speculative/releases/tag/v2.4.0) 发布。实际版本以 [package.json](../package.json) 和发布记录为准。
 
 [预测式运行时](HARNESS_PREDICTION.md) · [交互设计](FUTURE_UI.md) · [DSH 扩展点核查](DSH_EXTENSIONS.md) · [产品工程原则](../AGENTS.md)
 
@@ -21,8 +21,8 @@ DSH Speculative 的长期目标是成为 Harness 的预测式运行时。每个�
 | V2.0 Predictive Cognitive Layer | 输入、对话、执行、认知辅助、记忆与画布联动 | 按运行证据调整默认策略 | — |
 | V2.1 Predictive Runtime（2.2.0） | 无界面事件感知、多步推演、共享准备、验证复用 | 跨功能复用同一任务计划 | 新能力按风险分级接入 |
 | V2.2 自适应决策（2.2.0） | 任务交接、收益估计、能力排序 | 对无收益的准备降频，利用反馈调整建议 | 本地学习与可控开销 |
-| V2.3 工作区记忆（开发版） | 长期任务、习惯、日期和依赖关系 | 在新会话中接续同一项目的工作 | 逐目录确认与可控遗忘 |
-| V2.4 双向预测交互（开发版） | 同步感知公开回答与输入意图 | 回答时推演、编辑时调整、确认后接续 | 草稿隐私与原生步骤边界 |
+| V2.3 工作区记忆（随 V2.4 发布） | 长期任务、习惯、日期和依赖关系 | 在新会话中接续同一项目的工作 | 逐目录确认与可控遗忘 |
+| V2.4 双向预测交互（已发布） | 同步感知公开回答与输入意图 | 回答时推演、编辑时调整、确认后接续 | 草稿隐私与原生步骤边界 |
 
 ## 第一阶段 · V1.2.1
 
@@ -209,7 +209,7 @@ Windows 和 Ubuntu 上的 Node 22、24 均通过 297 项测试。隔离 DSH Web 
 
 [决策规则、使用边界与回归记录](HARNESS_PREDICTION.md#v22-决策和学习)。长期记忆和关系视图见下一阶段。多智能体实际执行仍由宿主控制。
 
-## 第十阶段 · V2.3 工作区长期记忆（2.3.0 开发版）
+## 第十阶段 · V2.3 工作区长期记忆（随 2.4.0 发布）
 
 一名用户在工作区 A 计划明天回归 V2.3，关闭 DSH 后在同目录的新会话输入「继续」。已开启长期记忆和主动提示时，输入框提供带版本号的回归计划草稿。切到工作区 B 后，即使两个项目有关联，也不能接续 A 的任务。
 
@@ -228,7 +228,7 @@ Windows 和 Ubuntu 上的 Node 22、24 均通过 297 项测试。隔离 DSH Web 
 
 ---
 
-## 第十一阶段 · V2.4 双向预测交互（2.4.0 开发版）
+## 第十一阶段 · V2.4 双向预测交互（2.4.0）
 
 | 能力 | 实现与回归重点 |
 | --- | --- |
