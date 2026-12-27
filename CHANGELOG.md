@@ -1,9 +1,10 @@
 # Changelog
 
-## 2.5.0 — Predictive task handoff (unreleased)
+## 2.5.0 — Predictive task handoff (2026-12-27)
 
 - Prepare one scoped follow-up from the completed turn and observed tool results. Rank tools, skills and workflow steps for the projected task, with team responsibilities where available.
 - Review the proposed draft under the answer or in Future Canvas. Recheck it before insertion and bind it only on a matching next submission.
+- Match relative and absolute file paths in the original workspace, including failed reads. Ignore same-named files in other directories.
 - Track formal results separately from confirmation. Report missing evidence, failures, interruptions and later edits without claiming that tests passed.
 
 ## 2.4.0 — Two-way prediction (2026-12-27)

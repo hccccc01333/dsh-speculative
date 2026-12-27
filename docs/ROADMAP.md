@@ -1,6 +1,6 @@
 # DSH Speculative 实施路线
 
-从 V1.2.0 起步，先解决「准备状态能否相信」，再解决「何时值得提示」，最后扩展到会话协作和长期学习。V1.2.1 已通过[发布验收](https://github.com/hccccc01333/dsh-speculative/blob/v1.2.1/research/release-evidence.json)。V1.3.1 已通过[发布验收](https://github.com/hccccc01333/dsh-speculative/blob/v1.3.1/research/release-evidence.json)。V1.4 已通过[发布验收](https://github.com/hccccc01333/dsh-speculative/blob/v1.4.0/research/release-evidence.json)，V1.5 已通过[发布验收](https://github.com/hccccc01333/dsh-speculative/blob/v1.5.0/research/release-evidence.json)。V1.6 已通过[发布验收](https://github.com/hccccc01333/dsh-speculative/blob/v1.6.0/research/release-evidence.json)。V1.7 已通过[发布验收](https://github.com/hccccc01333/dsh-speculative/blob/v1.7.0/research/release-evidence.json)。V2.0 至 V2.2 的功能随 [v2.2.0](https://github.com/hccccc01333/dsh-speculative/releases/tag/v2.2.0) 一同发布。V2.3 工作区记忆和 V2.4 双向预测交互随 [v2.4.0](https://github.com/hccccc01333/dsh-speculative/releases/tag/v2.4.0) 发布。实际版本以 [package.json](../package.json) 和发布记录为准。
+从 V1.2.0 起步，先解决「准备状态能否相信」，再解决「何时值得提示」，最后扩展到会话协作和长期学习。V1.2.1 已通过[发布验收](https://github.com/hccccc01333/dsh-speculative/blob/v1.2.1/research/release-evidence.json)。V1.3.1 已通过[发布验收](https://github.com/hccccc01333/dsh-speculative/blob/v1.3.1/research/release-evidence.json)。V1.4 已通过[发布验收](https://github.com/hccccc01333/dsh-speculative/blob/v1.4.0/research/release-evidence.json)，V1.5 已通过[发布验收](https://github.com/hccccc01333/dsh-speculative/blob/v1.5.0/research/release-evidence.json)。V1.6 已通过[发布验收](https://github.com/hccccc01333/dsh-speculative/blob/v1.6.0/research/release-evidence.json)。V1.7 已通过[发布验收](https://github.com/hccccc01333/dsh-speculative/blob/v1.7.0/research/release-evidence.json)。V2.0 至 V2.2 的功能随 [v2.2.0](https://github.com/hccccc01333/dsh-speculative/releases/tag/v2.2.0) 一同发布。V2.3 工作区记忆和 V2.4 双向预测交互随 [v2.4.0](https://github.com/hccccc01333/dsh-speculative/releases/tag/v2.4.0) 发布。预测式任务接力随 [v2.5.0](https://github.com/hccccc01333/dsh-speculative/releases/tag/v2.5.0) 发布。实际版本以 [package.json](../package.json) 和发布记录为准。
 
 [预测式运行时](HARNESS_PREDICTION.md) · [交互设计](FUTURE_UI.md) · [DSH 扩展点核查](DSH_EXTENSIONS.md) · [产品工程原则](../AGENTS.md)
 
@@ -23,7 +23,7 @@ DSH Speculative 的长期目标是成为 Harness 的预测式运行时。每个�
 | V2.2 自适应决策（2.2.0） | 任务交接、收益估计、能力排序 | 对无收益的准备降频，利用反馈调整建议 | 本地学习与可控开销 |
 | V2.3 工作区记忆（随 V2.4 发布） | 长期任务、习惯、日期和依赖关系 | 在新会话中接续同一项目的工作 | 逐目录确认与可控遗忘 |
 | V2.4 双向预测交互（已发布） | 同步感知公开回答与输入意图 | 回答时推演、编辑时调整、确认后接续 | 草稿隐私与原生步骤边界 |
-| V2.5 预测式任务接力（开发版） | 正式任务、工具结果和项目线索 | 提前准备下一项任务，在确认后接续 | 复查工作区、能力与实际执行结果 |
+| V2.5 预测式任务接力（已发布） | 正式任务、工具结果和项目线索 | 提前准备下一项任务，在确认后接续 | 复查工作区、能力与实际执行结果 |
 
 ## 第一阶段 · V1.2.1
 
@@ -241,7 +241,7 @@ Windows 和 Ubuntu 上的 Node 22、24 均通过 297 项测试。隔离 DSH Web 
 
 [交互配置与边界](HARNESS_PREDICTION.md#v24-双向预测交互) · [状态回归](../test/dialogue.test.mjs) · [运行时](../test/harness-runtime.test.mjs) · [宿主](../test/v121-integration.test.mjs) · [界面](../test/client.test.mjs)
 
-## 第十二阶段 · V2.5 预测式任务接力（2.5.0 开发版）
+## 第十二阶段 · V2.5 预测式任务接力（2.5.0）
 
 | 阶段 | 验收条件 |
 | --- | --- |
