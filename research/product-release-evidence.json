@@ -2,10 +2,10 @@
   "schemaVersion": 2,
   "kind": "product-release-evidence",
   "releaseVersion": "2.2.0",
-  "testedCommit": "359fa433b288279be7a8ca351fc97e316498776f",
+  "testedCommit": "309f77f7929a0c8d49dc5b304246f417804b1211",
   "runtimeTestedCommit": "359fa433b288279be7a8ca351fc97e316498776f",
   "lifecycleTestedCommit": "359fa433b288279be7a8ca351fc97e316498776f",
-  "packageSha256": "35fe19abbbdc748125733c725e6665e5d70af3d575e3fdd957c7cccc5ccb6810",
+  "packageSha256": "4ebc54d5f916f81d84c1320e43ec30c9ff3104a1f7f1480b05b5406f8f191ae2",
   "scope": "Windows, Node 24.19.0, DSH 0.3.0-rc.5. Isolated CLI and Web profiles, headless Edge, local scripted provider and synthetic fixtures. Hosted Node 22 and 24 on Windows and Ubuntu.",
   "checks": {
     "install": true,
@@ -36,7 +36,8 @@
     "uiVerified": "A real Web session reproduced a missing short Chinese prefix. After the fix, accepting the offered suffix left the composer editable and the completed-turn count unchanged at five. The earlier 40/60 share result appeared on follow-up. A 420-pixel layout showed the canvas in dark mode and the prepared hint fit its 381-pixel container. Canvas insertion wrote the selected direction to the draft.",
     "regression": [
       "The short Chinese handoff test failed on the original client with an empty draft, then passed with narrowly scoped opted-in short prefixes. Disabled hints and unrelated short inputs remained excluded.",
-      "Final local default-parallel suite and all four hosted jobs passed 409 tests. Hosted logs contain the tested SHA. CI tested the normal cleanup behavior. Local regression fixtures were retained in an isolated temporary directory."
+      "Final local default-parallel suite and all four hosted jobs passed 409 tests. Hosted logs contain the tested SHA. CI tested the normal cleanup behavior. Local regression fixtures were retained in an isolated temporary directory.",
+      "Final release documentation was tested on the hosted matrix. Installed the final tarball offline into another DSH headless profile and verified the bundle configuration. All 139 shipped files matched the checkout, comparing parsed manifests. Only six Markdown files differed from the accepted Web package."
     ]
   },
   "knownLimits": [
@@ -44,5 +45,6 @@
     "The final formal read took 6 ms enabled, 5 ms disabled and 13 ms after invalidation in a single synthetic scenario. Preparation lead time is not time saved.",
     "The uninstall check covers a linked profile. pnpm required separate cleanup of the verified residual junction. Stress checks cover finite runs."
   ],
-  "verifiedAt": "2026-12-27T03:56:31.289Z"
+  "verifiedAt": "2026-12-27T04:07:29.671Z",
+  "acceptancePackageSha256": "35fe19abbbdc748125733c725e6665e5d70af3d575e3fdd957c7cccc5ccb6810"
 }

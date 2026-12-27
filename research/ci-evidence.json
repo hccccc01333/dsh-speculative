@@ -2,57 +2,57 @@
   "schemaVersion": 1,
   "kind": "hosted-ci-evidence",
   "repository": "hccccc01333/dsh-speculative",
-  "runId": 52053198742,
-  "url": "https://github.com/hccccc01333/dsh-speculative/actions/runs/52053198742",
-  "headSha": "359fa433b288279be7a8ca351fc97e316498776f",
+  "runId": 52054565828,
+  "url": "https://github.com/hccccc01333/dsh-speculative/actions/runs/52054565828",
+  "headSha": "309f77f7929a0c8d49dc5b304246f417804b1211",
   "branch": "qa/v2.2.0-acceptance-20261227",
   "conclusion": "success",
   "source": "GitHub Actions push run and per-job logs checked against the candidate SHA",
   "jobs": [
     {
-      "id": 160948850918,
+      "id": 160953212271,
       "name": "Node 22 on windows-latest",
       "conclusion": "success",
       "tests": 409,
       "passed": 409,
       "failed": 0,
-      "skipped": 0,
       "cancelled": 0,
+      "skipped": 0,
       "todo": 0
     },
     {
-      "id": 160948851186,
-      "name": "Node 24 on ubuntu-latest",
-      "conclusion": "success",
-      "tests": 409,
-      "passed": 409,
-      "failed": 0,
-      "skipped": 0,
-      "cancelled": 0,
-      "todo": 0
-    },
-    {
-      "id": 160948851204,
+      "id": 160953212425,
       "name": "Node 24 on windows-latest",
       "conclusion": "success",
       "tests": 409,
       "passed": 409,
       "failed": 0,
-      "skipped": 0,
       "cancelled": 0,
+      "skipped": 0,
       "todo": 0
     },
     {
-      "id": 160948851252,
+      "id": 160953212522,
       "name": "Node 22 on ubuntu-latest",
       "conclusion": "success",
       "tests": 409,
       "passed": 409,
       "failed": 0,
-      "skipped": 0,
       "cancelled": 0,
+      "skipped": 0,
+      "todo": 0
+    },
+    {
+      "id": 160953212614,
+      "name": "Node 24 on ubuntu-latest",
+      "conclusion": "success",
+      "tests": 409,
+      "passed": 409,
+      "failed": 0,
+      "cancelled": 0,
+      "skipped": 0,
       "todo": 0
     }
   ],
-  "observedAt": "2026-12-27T03:56:31.289Z"
+  "observedAt": "2026-12-27T04:07:29.671Z"
 }
