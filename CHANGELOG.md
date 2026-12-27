@@ -1,11 +1,11 @@
 # Changelog
 
-## 3.0.0 — Inline predictions (unreleased)
+## 3.0.0 — Inline predictions (2026-12-27)
 
 - Show local completions at the native DSH Web caret and opt-in predictions after a reply. Accept a phrase with Right, the full suggestion with Tab or a tap, and dismiss with Escape.
 - Animate calculation, preparation and insertion with a reduced-motion alternative. Keep selection, composition, native commands and sending under host control.
 - Switch the answer preview between relevant tests and change excerpts. Distinguish text from the last answer, validated file reads and unexecuted task plans.
-- Revalidate draft, selection, session and plan before insertion. Preserve the rest of the line, let DSH handle undo and wait for edits after full acceptance.
+- Revalidate draft, selection, session and plan before insertion. Preserve the rest of the line, let DSH handle undo and wait for edits after full acceptance. Clipped predictions release navigation keys.
 
 ## 2.5.0 — Predictive task handoff (2026-12-27)
 

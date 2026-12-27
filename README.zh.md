@@ -15,8 +15,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/hccccc01333/dsh-speculative/releases/tag/v2.5.0"><img alt="GitHub Release" src="https://img.shields.io/github/v/release/hccccc01333/dsh-speculative?style=flat-square&amp;logo=github&amp;logoColor=white&amp;color=2f6fed"></a>
-  <img alt="Tests" src="https://img.shields.io/badge/tests-460%20passed-2eaa72?style=flat-square&amp;logo=githubactions&amp;logoColor=white">
+  <a href="https://github.com/hccccc01333/dsh-speculative/releases/tag/v3.0.0"><img alt="GitHub Release" src="https://img.shields.io/github/v/release/hccccc01333/dsh-speculative?style=flat-square&amp;logo=github&amp;logoColor=white&amp;color=2f6fed"></a>
+  <img alt="Tests" src="https://img.shields.io/badge/tests-473%20passed-2eaa72?style=flat-square&amp;logo=githubactions&amp;logoColor=white">
   <img alt="DSH" src="https://img.shields.io/badge/DSH-0.3.0--rc.2%2B-2f6fed?style=flat-square">
   <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/github/license/hccccc01333/dsh-speculative?style=flat-square&amp;logo=opensourceinitiative&amp;logoColor=white&amp;color=2eaa72"></a>
 </p>
@@ -28,7 +28,7 @@
 </p>
 
 <p align="center">
-  <a href="README.md">English</a> · <a href="https://github.com/hccccc01333/dsh-speculative/releases/tag/v2.5.0">Release v2.5.0</a> · <a href="docs/FAQ.md">常见问题</a> · <a href="docs/PRIVACY.md">隐私说明</a>
+  <a href="README.md">English</a> · <a href="https://github.com/hccccc01333/dsh-speculative/releases/tag/v3.0.0">Release v3.0.0</a> · <a href="docs/FAQ.md">常见问题</a> · <a href="docs/PRIVACY.md">隐私说明</a>
 </p>
 
 <p align="center">
@@ -67,7 +67,7 @@ DSH Speculative 把这些等待时间拿来做提前准备，**但绝不改变�
 ```powershell
 # 可选：先建一个独立 profile 试
 dsh --profile my-profile --from-default-profile sdk
-dsh plugin --profile my-profile add "github:hccccc01333/dsh-speculative#v2.5.0"
+dsh plugin --profile my-profile add "github:hccccc01333/dsh-speculative#v3.0.0"
 dsh --profile my-profile --dump-config
 ```
 
@@ -76,7 +76,7 @@ dsh --profile my-profile --dump-config
 Desktop 用户可以在 DSH 插件管理器里添加同一个 GitHub 包，或执行：
 
 ```powershell
-dsh plugin --profile desktop add "github:hccccc01333/dsh-speculative#v2.5.0"
+dsh plugin --profile desktop add "github:hccccc01333/dsh-speculative#v3.0.0"
 ```
 
 不需要环境变量，也不依赖本地仓库路径。
@@ -99,13 +99,11 @@ dsh plugin --profile my-profile remove '@local/dsh-speculative'
 
 卸载不会自动删除可选 `.state` 数据文件；需要时手动删除。更多问题看 [FAQ](docs/FAQ.md)。
 
-## 3.0.0 · 行内预测（开发版）
+## 3.0.0 · 行内预测
 
 在 DSH Web 输入「先看」，停笔后查看光标旁的浅色续写。按 **→** 插入一段，按 **Tab** 或点击「接受」填入剩余文字，按 **Esc** 忽略。只在显示分段提示时接管方向键。发送仍由你控制。
 
 基础补全默认在本地运行。在「插件 → Speculative」开启「上下文预测与下一步建议」并保存，可在回复完成后看到下一句，还可随输入预览相关文件、改动片段和任务计划。切到「私密输入」可关闭草稿预测。[交互范围与兼容性](docs/PREDICTIVE_UI.md#v30)
-
-本节适用于当前源码，前面的安装命令仍指向已发布的版本。
 
 ## 2.5.0 · 预测式任务接力
 
@@ -247,12 +245,12 @@ Dashboard 预设保存后立即作用于运行时：
 
 完整说明见 [隐私说明](docs/PRIVACY.md)。
 
-## 2.5.0 验收范围
+## 3.0.0 验收范围
 
 - 使用 1.3.0 的用户请升级到 1.3.1 或更高版本并重启 DSH，以修复从 `node_modules` 加载失败的问题。
-- Windows 和 Ubuntu 上的 Node 22、24 四组 CI 均通过 460 项测试。[查看 CI 记录](research/ci-evidence.json)
+- Windows 和 Ubuntu 上的 Node 22、24 四组 CI 均通过 473 项测试。[查看 CI 记录](research/ci-evidence.json)
 - [发布检查](research/release-evidence.json)会核对候选提交、CI 和实机验收记录。
-- 在 DSH 0.3.0-rc.5 的隔离 Web 和无界面环境中，使用本地模拟模型检查安装、启停、联接卸载、工作区记忆、双向预测、草稿隐私、任务接力和结果核对、预读复用和文件变更后的自动回退。[查看验收范围](research/product-release-evidence.json)
+- 在 DSH 0.3.0-rc.5 的隔离 Web 和无界面环境中，使用本地模拟模型检查安装、启停、联接卸载、行内及句中插入、滚动、原生撤销、草稿隐私、任务接力、预读复用和文件变更后的自动回退。[查看验收范围](research/product-release-evidence.json)
 
 ## 已知限制
 
